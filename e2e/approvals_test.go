@@ -19,15 +19,15 @@ import (
 )
 
 const (
-	approveOn = "document.querySelector('#ask .approve') !== null"
-	fix       = "fix: the lexer - submit pushes, opens the PR and merges it"
+	approveOn  = "document.querySelector('#ask .approve') !== null"
+	draftTitle = "fix: the lexer - submit pushes, opens the PR and merges it"
 )
 
 // drafts has the session of task three wait for the approval of a draft, and opens its task.
 func (p *page) drafts() (id string) {
 	p.t.Helper()
 	p.h.programs.sums("One job does both. The docs need their own change.")
-	id = p.h.review("S3", agtermtest.Review{Tag: "draft", Title: fix,
+	id = p.h.review("S3", agtermtest.Review{Tag: "draft", Title: draftTitle,
 		Cards: []agtermtest.Card{remark(0, "**Size**\n\ncode: +107 -19 in 3 files\ntests: +46 in 1 file")}})
 	p.openTask("three")
 	p.until(approveOn + " && document.getElementById('ask').getBoundingClientRect().top >= 0")
@@ -74,11 +74,15 @@ func TestReview_OpensFromItsTaskAndLeavesTheCountOnceItIsPutAside(t *testing.T) 
 	assert.Equal(t, idOf("S3"), h.app.Requests("session.select")[0].Target)
 	p.quiet()
 
+	// its session shows it now
+	assert.Empty(t, h.overHub())
+	p.press("Enter")
+	p.untilHere("the review is over the hub again", func() bool { return h.overHub() == id })
 	h.claude("S3").run("answered", fmt.Sprint(h.task(three).Need))
 	h.app.ChangeReview(id, func(r *agtermtest.Review) { r.Notes = []agtermtest.Note{{Text: "a"}, {Text: "b"}} })
 	h.putsAside(id)
 	p.until("document.getElementById('attention').hidden")
-	assert.Equal(t, []string{"Put aside · 2 notes"}, p.texts(rowOf("three")+" .phase"))
+	assert.Equal(t, []string{"Put aside · 2 notes"}, p.texts(".task.focus .phase"))
 	assert.Equal(t, "Put aside · 2 notes", p.attr("#ask", "data-name"))
 	assert.Zero(t, p.count(".task.needs"))
 	assert.Contains(t, p.text(".task.focus p"), "Release plan")
@@ -125,7 +129,7 @@ func TestReview_ASummaryThatComesDuringAPressLeavesTheButtonAlone(t *testing.T) 
 		<-summed
 		return json.Marshal(row{"result": "One job does both."})
 	})
-	id := h.review("S3", agtermtest.Review{Tag: "draft", Title: "Release plan", Cards: release()})
+	id := h.review("S3", agtermtest.Review{Tag: "draft", Title: "Release plan", Cards: releaseCards()})
 	p.openTask("three")
 	p.holdsDown("#ask .send")
 	var came atomic.Bool
@@ -146,7 +150,7 @@ func TestReview_ThatHasToBeOpenedSaysWhatIsOnIt(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
 	h.programs.sums("One job does <b>both</b>, see https://example.com/a")
-	id := h.review("S3", agtermtest.Review{Tag: "draft", Title: "Release plan", Cards: release()})
+	id := h.review("S3", agtermtest.Review{Tag: "draft", Title: "Release plan", Cards: releaseCards()})
 	p.openTask("three")
 	p.until("document.querySelector('#ask .about-it')?.textContent.includes('One job')")
 	assert.Zero(t, p.count("#ask :is(a, b, form, input)"))
@@ -237,7 +241,7 @@ func TestDraft_OutOfSightIsShownBeforeItIsApproved(t *testing.T) {
 	p.until("document.getElementById('talk').scrollHeight > 1.5 * document.getElementById('talk').clientHeight")
 	p.quiet()
 	p.scrollsToTheStart()
-	id := h.approves("S3", fix)
+	id := h.approves("S3", draftTitle)
 	p.until(approveOn)
 	p.press("Meta+Enter")
 	p.until("document.querySelector('#ask .approve').getBoundingClientRect().bottom <= document.getElementById('talk').getBoundingClientRect().bottom")

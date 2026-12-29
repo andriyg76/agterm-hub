@@ -42,7 +42,7 @@ func (h *hub) undelivers() {
 	})
 }
 
-// failedReply sends the user's own answer to a question of task three, held where the page cannot see it fail.
+// sendsReply sends the user's own answer to a question of task three, held where the page cannot see it fail.
 func (p *page) sendsReply() {
 	p.t.Helper()
 	p.isAsked("S3", "Push it?", "Yes", "No")
@@ -78,7 +78,7 @@ func (p *page) pickGoes() {
 	}
 }
 
-func (h *hub) failed() int {
+func (h *hub) failedTexts() int {
 	h.t.Helper()
 	return len(h.entries(store.Filter{States: []string{store.StateFailed}}))
 }
@@ -162,7 +162,7 @@ func TestUndelivered_APickStaysAPick(t *testing.T) {
 			p.click("#lines .unsent button")
 			p.rounds()
 			assert.Empty(p.t, p.box())
-			assert.Equal(p.t, 1, h.failed())
+			assert.Equal(p.t, 1, h.failedTexts())
 			h.app.EndReview(id, false)
 		},
 	} {
@@ -188,7 +188,7 @@ func TestUndelivered_PuttingAPickBackLeavesATextForAnotherTaskWhereItIs(t *testi
 	p.click(".task .unsent button")
 	p.until(openTitle + " === 'three' && " + back + " && (" + picked + ") === 'yes'")
 	assert.Equal(t, "Draft: half a thought", p.text(".task .held"))
-	assert.Zero(t, h.failed())
+	assert.Zero(t, h.failedTexts())
 	p.openTask("one")
 	assert.Equal(t, []string{"half a thought", "half a thought"}, []string{p.box(), h.draft(store.ViewTasks, 0, one)})
 }
@@ -197,7 +197,7 @@ func TestTalk_ATextPassedOnDoesNotMoveWhatIsRead(t *testing.T) {
 	// a text sent to another task counted as sent here
 	h := newHub(t)
 	p, one, two, _ := h.three()
-	p.longTalk("one")
+	p.fillsTalk("one")
 	p.eval("document.getElementById('talk').scrollTop = 200")
 	p.quiet()
 	entry := h.asked("shorten the title").ID

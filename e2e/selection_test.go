@@ -27,8 +27,8 @@ func (p *page) holdsDown(selector string) {
 
 func (p *page) letsGo() { p.t.Helper(); require.NoError(p.t, p.Mouse().Up()) }
 
-// marks selects the first word of an element with a double click.
-func (p *page) marks(selector string) {
+// marksWord selects the first word of an element with a double click.
+func (p *page) marksWord(selector string) {
 	p.t.Helper()
 	p.waitFor(selector)
 	require.NoError(p.t, p.Locator(selector).First().Click(playwright.LocatorClickOptions{ClickCount: new(2), Position: &playwright.Position{X: 8, Y: 8}}))
@@ -43,10 +43,10 @@ func (h *hub) finishes(session, text string) {
 	c.deaf()
 }
 
-func rowOf(title string) string { return fmt.Sprintf(".task:has(h3:text-is(%s))", quoted(title)) }
+func rowTitled(title string) string { return fmt.Sprintf(".task:has(h3:text-is(%s))", quoted(title)) }
 
-// longTalk gives a task a conversation taller than its panel, and opens it.
-func (p *page) longTalk(title string) {
+// fillsTalk gives a task a conversation taller than its panel, and opens it.
+func (p *page) fillsTalk(title string) {
 	p.t.Helper()
 	for i := range 18 {
 		p.h.claude("S1").run("stage", "planning", fmt.Sprintf("step %d ", i)+strings.Repeat("long ", 50))
@@ -119,7 +119,7 @@ func TestSelection_HoldsBackTheNewsOfAnOpenTask(t *testing.T) {
 	h := newHub(t)
 	p, one, _, _ := h.three()
 	p.openTask("one")
-	p.marks("#inspect .words")
+	p.marksWord("#inspect .words")
 	h.claude("S1").run("finish", "merged")
 	p.rounds()
 	assert.Equal(t, "one", p.str("String(getSelection()).trim()"), "it can still be copied")
@@ -133,7 +133,7 @@ func TestPress_OnARowIsKeptWhileTheListHasNews(t *testing.T) {
 	h := newHub(t)
 	p, _, _, three := h.three()
 	for _, one := range []struct{ row, session, who, count string }{{"one", "S2", "two", "1 needs you"}, {"three", "S1", "one", "2 need you"}} {
-		p.holdsDown(rowOf(one.row))
+		p.holdsDown(rowTitled(one.row))
 		h.claude(one.session).run("need", "Which color?", "Yes", "No")
 		p.until("document.getElementById('attention').textContent === " + quoted(one.count))
 		p.letsGo()
@@ -172,10 +172,10 @@ func TestPress_TheListGoesOnAfterTextWasDraggedOutOfIt(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
 	p.openTask("one")
-	p.marks(rowOf("one") + " h3")
+	p.marksWord(rowTitled("one") + " h3")
 	p.until("String(getSelection()) === 'one'")
 	p.eval("document.addEventListener('dragstart', () => { window.dragged = true; })")
-	require.NoError(t, p.Locator(rowOf("one")+" h3").Hover(playwright.LocatorHoverOptions{Position: &playwright.Position{X: 8, Y: 8}}))
+	require.NoError(t, p.Locator(rowTitled("one")+" h3").Hover(playwright.LocatorHoverOptions{Position: &playwright.Position{X: 8, Y: 8}}))
 	require.NoError(t, p.Mouse().Down())
 	// webkit takes a drag of selected text for one only after it was held a moment
 	p.eval("new Promise((done) => later(done, 200))")
@@ -226,7 +226,7 @@ func TestPress_AnAnswerOfTheSupervisorMovesNothingUnderIt(t *testing.T) {
 	h.work("S1", "one", "app")
 	h.work("S2", "two", "web")
 	p := h.open(look{height: 360})
-	p.holdsDown(rowOf("two"))
+	p.holdsDown(rowTitled("two"))
 	h.boss.run("say", entry, strings.Repeat("Which project?\n\n", 6))
 	h.claude("S1").run("need", "Which color?")
 	p.until("!document.getElementById('attention').hidden")
@@ -258,7 +258,7 @@ func TestPress_OnTheTextOfAButtonIsKeptWhileThePageHasNews(t *testing.T) {
 	p, _, _, _ := h.three()
 	h.work("S4", "four", "app")
 	h.finishes("S4", "done")
-	p.longTalk("one")
+	p.fillsTalk("one")
 	p.eval("document.getElementById('talk').scrollTop = 200")
 	h.claude("S1").run("stage", "planning", "one more")
 	h.claude("S3").run("need", "Which size?")
@@ -292,7 +292,7 @@ func TestPress_AQuestionThatComesOrGoesDoesNotMoveARowAway(t *testing.T) {
 		p.openTask("task 1")
 		p.until(fmt.Sprintf("!!document.querySelector('#ask #box') === %t", !one.asks))
 		p.eval("document.getElementById('board').scrollTop = 9999")
-		p.holdsDown(rowOf(one.row))
+		p.holdsDown(rowTitled(one.row))
 		if one.asks {
 			h.claude("S1").run("need", "Which color?", "Yes", "No")
 		} else {
@@ -356,7 +356,7 @@ func TestLight_ARefusedInputIsMadeUpByTheNextOne(t *testing.T) {
 func TestRow_OpensItsSessionWithAnIcon(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	p.click(rowOf("three") + " .terminal")
+	p.click(rowTitled("three") + " .terminal")
 	p.untilHere("the session is selected", func() bool { s, _ := h.app.Session("S3"); return s.Selected })
 	p.quiet()
 	assert.Empty(t, p.title())

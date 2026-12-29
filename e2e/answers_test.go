@@ -18,7 +18,7 @@ func TestAnswer_APromptThePageCannotAnswerLeadsToItsSession(t *testing.T) {
 	p, _, _, _ := h.three()
 	h.claude("S1").shows("Which file?\n> \n", true)
 	selected := func() bool { s, _ := h.app.Session("S1"); return s.Selected }
-	p.click(rowOf("one") + " .answer-there")
+	p.click(rowTitled("one") + " .answer-there")
 	p.untilHere("the session is selected", selected)
 	h.app.Select("HUB")
 	p.openTask("one")

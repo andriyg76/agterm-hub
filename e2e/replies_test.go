@@ -22,21 +22,21 @@ const (
   ...['ask', 'talk'].map((id) => document.getElementById(id).getBoundingClientRect()), document.querySelector('#ask :is(.choice, .field, .row)')?.getBoundingClientRect().top)`
 )
 
-// reply is a text of the user on its way to a task, with the question it answers.
-type reply struct {
+// sentReply is a text of the user on its way to a task, with the question it answers.
+type sentReply struct {
 	text       string
 	task, need int64
 }
 
 // replies are the texts of the user that wait for their sessions.
-func (h *hub) replies() []reply {
+func (h *hub) replies() []sentReply {
 	h.t.Helper()
 	all, err := h.record.Undelivered(h.t.Context(), h.window)
 	require.NoError(h.t, err)
-	res := []reply{}
+	res := []sentReply{}
 	for _, one := range all {
 		if one.Kind == store.MailUser {
-			res = append(res, reply{one.Text, *one.Task, one.Need})
+			res = append(res, sentReply{one.Text, *one.Task, one.Need})
 		}
 	}
 	return res
@@ -64,7 +64,7 @@ func TestPick_IsForTheQuestionItWasPickedAt(t *testing.T) {
 	assert.Equal(t, []string{"", ""}, []string{p.box(), p.str(picked)})
 	p.press("Alt+Digit1", "Enter")
 	p.until(sentOut)
-	assert.Equal(t, []reply{{"No", three, h.task(three).Asked}}, h.replies())
+	assert.Equal(t, []sentReply{{"No", three, h.task(three).Asked}}, h.replies())
 }
 
 func TestPick_StaysAtItsTaskAndGoesWithItsQuestion(t *testing.T) {
@@ -92,7 +92,7 @@ func TestPick_StaysAtItsTaskAndGoesWithItsQuestion(t *testing.T) {
 	assert.Equal(t, []string{"", ""}, []string{p.box(), p.str(picked)})
 	p.press("Alt+Digit1", "Enter")
 	p.until(sentOut)
-	assert.Equal(t, []reply{{"Yes", one, h.task(one).Asked}}, h.replies())
+	assert.Equal(t, []sentReply{{"Yes", one, h.task(one).Asked}}, h.replies())
 }
 
 func TestPick_IsNotKeptForLater(t *testing.T) {
@@ -213,7 +213,7 @@ func TestReply_StaysAtItsTaskUnderAReview(t *testing.T) {
 	p.asksFor("Push it?")
 	p.press("Enter")
 	p.until(sentOut)
-	assert.Equal(t, []reply{{"Yes", three, h.task(three).Asked}}, h.replies())
+	assert.Equal(t, []sentReply{{"Yes", three, h.task(three).Asked}}, h.replies())
 }
 
 func TestReply_BegunBeforeTheQuestionCameAnswersItOnlyOnceThatWasSeen(t *testing.T) {
@@ -235,7 +235,7 @@ func TestReply_BegunBeforeTheQuestionCameAnswersItOnlyOnceThatWasSeen(t *testing
 	assert.Empty(t, h.replies())
 	p.press("Enter")
 	p.until(sentOut)
-	assert.Equal(t, []reply{{"yes", three, h.task(three).Asked}}, h.replies())
+	assert.Equal(t, []sentReply{{"yes", three, h.task(three).Asked}}, h.replies())
 }
 
 func TestReply_AnEnterBeforeTheQuestionWasDrawnOnlyShowsIt(t *testing.T) {
@@ -255,7 +255,7 @@ func TestReply_AnEnterBeforeTheQuestionWasDrawnOnlyShowsIt(t *testing.T) {
 	p.waitFor("#ask #box")
 	p.press("Enter")
 	p.until(sentOut)
-	assert.Equal(t, []reply{{"yes", three, h.task(three).Asked}}, h.replies())
+	assert.Equal(t, []sentReply{{"yes", three, h.task(three).Asked}}, h.replies())
 }
 
 func TestReply_UnderADialogStaysAtItsTask(t *testing.T) {
@@ -280,7 +280,7 @@ func TestQuestion_ThatCameWhileTheUserReadAboveIsBroughtIntoView(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
 	p.size(1291, 520)
-	p.longTalk("one")
+	p.fillsTalk("one")
 	p.scrollsUp()
 	h.claude("S1").permits("touch made.txt", "Create an empty file")
 	p.until(formOn + " && document.getElementById('jump-to').textContent === 'Needs your answer ↓'")
@@ -299,7 +299,7 @@ func TestQuestion_ThatCameWhileTheUserReadAboveIsBroughtIntoView(t *testing.T) {
 func TestPick_NotInAQuestionOutOfSight(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	p.longTalk("one")
+	p.fillsTalk("one")
 	p.scrollsUp()
 	h.claude("S1").run("need", "Push it?", "Yes", "No")
 	p.until("document.querySelector('#ask .choice') !== null && !document.getElementById('jump-to').hidden")
@@ -313,7 +313,7 @@ func TestPick_NotInAQuestionOutOfSight(t *testing.T) {
 func TestQuestion_ThatIsReplacedStaysInSightWithItsBox(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	p.longTalk("one")
+	p.fillsTalk("one")
 	p.isAsked("S1", "Commit it?", "Yes", "No")
 	p.eval("document.getElementById('talk').scrollTop = 1e6")
 	p.types("ye")
@@ -388,7 +388,7 @@ func TestPick_StaysOverARedrawAndTheProgressOfItsTask(t *testing.T) {
 	assert.Contains(t, p.text(".task.focus"), "Push it?")
 	p.press("Enter")
 	p.until(sentOut)
-	assert.Equal(t, []reply{{"yes", one, h.task(one).Asked}}, h.replies())
+	assert.Equal(t, []sentReply{{"yes", one, h.task(one).Asked}}, h.replies())
 }
 
 func TestPick_WithTheArrowsAndSpace(t *testing.T) {
@@ -412,7 +412,7 @@ func TestPick_WithTheArrowsAndSpace(t *testing.T) {
 	assert.Equal(t, []string{"box", "yesx"}, []string{p.str(at), p.box()})
 	p.press("Backspace", "Enter")
 	p.until(sentOut)
-	assert.Equal(t, []reply{{"yes", one, h.task(one).Asked}}, h.replies())
+	assert.Equal(t, []sentReply{{"yes", one, h.task(one).Asked}}, h.replies())
 }
 
 func TestReply_TheArrowsAndAPastedTextStayInTheBox(t *testing.T) {
@@ -490,7 +490,7 @@ func TestDetails_ATaskThatCannotBeReadShowsThoseOfNoOther(t *testing.T) {
 func TestReply_IsBroughtIntoViewWhenARoundReadsItBeforeTheAnswerToTheSend(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	p.longTalk("one")
+	p.fillsTalk("one")
 	p.scrollsUp()
 	gate := make(chan struct{})
 	h.front.edits("/api/send", func(map[string]any) { <-gate })

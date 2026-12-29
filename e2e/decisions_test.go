@@ -38,26 +38,26 @@ const (
   ...['#ask .now-asked', '#talk'].map((s) => document.querySelector(s).getBoundingClientRect()))`
 )
 
-// release are three questions of a review about one release, with a remark between them.
-func release() []agtermtest.Card {
+// releaseCards are three questions of a review about one release, with a remark between them.
+func releaseCards() []agtermtest.Card {
 	parts := decide(11, "Which parts?", "docs", "tests")
 	parts.Multi, parts.Options[0].Checked = true, true
 	return []agtermtest.Card{decide(5, "Merge `it`?", "Hold: no post", "Merge with `squash` (Recommended): one commit"),
 		remark(5, "not sure"), parts, decide(0, "What name?")}
 }
 
-// plan are two questions of a review, the second with boxes to tick.
-func plan() []agtermtest.Card {
+// planCards are two questions of a review, the second with boxes to tick.
+func planCards() []agtermtest.Card {
 	parts := decide(0, "Which parts?", "docs", "tests")
 	parts.Multi = true
 	return []agtermtest.Card{decide(0, "Merge `it`?", "Hold", "Merge (Recommended)"), parts}
 }
 
-// decides has the session of task three wait with a review that asks these, or release, and opens its task.
+// decides has the session of task three wait with a review that asks these, or releaseCards, and opens its task.
 func (p *page) decides(cards ...agtermtest.Card) (id string) {
 	p.t.Helper()
 	if cards == nil {
-		cards = release()
+		cards = releaseCards()
 	}
 	return p.decidesOn(cards, nil)
 }
@@ -258,7 +258,7 @@ func TestDecisions_TheArrowsTurnTheQuestions(t *testing.T) {
 func TestDecisions_TheFirstKeysLeadFromTheBoxToTheAnswers(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	h.review("S3", agtermtest.Review{Cards: release()})
+	h.review("S3", agtermtest.Review{Cards: releaseCards()})
 	p.until("!document.getElementById('attention').hidden")
 	for _, key := range []string{"ArrowDown", "ArrowUp"} {
 		p.press("Tab")
@@ -311,7 +311,7 @@ func TestDecisions_OneQuestionHasTheSameKeys(t *testing.T) {
 func TestDecisions_TabGoesOnToTheNextTask(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	h.review("S1", agtermtest.Review{Cards: release()})
+	h.review("S1", agtermtest.Review{Cards: releaseCards()})
 	h.review("S3", agtermtest.Review{Title: "Second"})
 	p.until("document.getElementById('attention').textContent.startsWith('2')")
 	for _, title := range []string{"one", "three", "one"} {
@@ -446,7 +446,7 @@ func TestDecisions_NeverGoToTheReviewThatTookThePlaceOfTheirs(t *testing.T) {
 	p, _, _, _ := h.three()
 	id := p.decides(decide(5, "Merge `it`?", "Hold", "Merge"))
 	p.press("Alt+Digit2")
-	p.marks("#ask .opens")
+	p.marksWord("#ask .opens")
 	h.app.EndReview(id, false)
 	other := h.review("S3", agtermtest.Review{Title: "Release plan", Cards: []agtermtest.Card{decide(5, "Delete `it`?", "Hold", "Merge")}})
 	p.rounds()
@@ -478,7 +478,7 @@ func TestDecisions_ThatComeAfterTheShortCardHaveToBeSeen(t *testing.T) {
 	p, _, _, _ := h.three()
 	p.size(1000, 420)
 	h.app.Fail(agtermtest.Fault{Cmd: "review.show", Times: -1, Refuse: "it cannot be read"})
-	h.review("S3", agtermtest.Review{Title: "Release plan", Cards: release()})
+	h.review("S3", agtermtest.Review{Title: "Release plan", Cards: releaseCards()})
 	p.openTask("three")
 	p.until("document.querySelector('#ask .send') !== null")
 	assert.Zero(t, p.count("#ask form"))
@@ -491,7 +491,7 @@ func TestDecisions_FitAPhone(t *testing.T) {
 	h := newHub(t)
 	h.trio()
 	p := h.open(phone)
-	h.review("S3", agtermtest.Review{Title: "Release plan", Cards: release()})
+	h.review("S3", agtermtest.Review{Title: "Release plan", Cards: releaseCards()})
 	p.tap(".task h3:text-is('three')")
 	p.until(cardOn)
 	p.fitsAFinger()
@@ -512,7 +512,7 @@ func TestDecisions_WhatWasBegunStaysAsTheReviewChanges(t *testing.T) {
 	// a note written on the review drew the card anew without what was not submitted yet
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	id := p.decides(plan()...)
+	id := p.decides(planCards()...)
 	p.click("#ask .choice >> text=Hold")
 	p.click("#ask .choice >> text=docs")
 	p.click("#ask fieldset:last-of-type .choice >> text=Something else")
@@ -531,7 +531,7 @@ func TestDecisions_WhatWasBegunStaysAsTheReviewChanges(t *testing.T) {
 func TestDecisions_ARefusalKeepsWhatWasPickedAndSaysWhy(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	id := p.decides(plan()...)
+	id := p.decides(planCards()...)
 	p.click("#ask .choice >> text=Hold")
 	p.click("#ask .choice >> text=docs")
 	p.noNews(func() {
@@ -556,7 +556,7 @@ func TestDecisions_ACardThatChangedBeforeTheRefusalKeepsWhatWasPicked(t *testing
 	// news between a press and its answer drew the card from the review alone
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	id := p.decides(plan()...)
+	id := p.decides(planCards()...)
 	p.click("#ask .choice >> text=Hold")
 	p.click("#ask .choice >> text=docs")
 	release := h.front.hold("/api/decide")
@@ -574,7 +574,7 @@ func TestDecisions_ACardThatChangedBeforeTheRefusalKeepsWhatWasPicked(t *testing
 func TestDecisions_ACardThatWentBeforeTheRefusalLeavesNothingBehind(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	id := p.decides(plan()...)
+	id := p.decides(planCards()...)
 	p.click("#ask .choice >> text=Hold")
 	p.click("#ask .choice >> text=docs")
 	release := h.front.hold("/api/decide")
@@ -593,10 +593,10 @@ func TestDecisions_PicksOlderThanTheReviewAreNotBroughtBack(t *testing.T) {
 		t.Run(press, func(t *testing.T) {
 			h := newHub(t)
 			p, _, _, _ := h.three()
-			id := p.decides(plan()...)
+			id := p.decides(planCards()...)
 			p.click("#ask .choice >> text=Hold")
 			if strings.HasPrefix(press, "#menu") {
-				p.menu(rowOf("three"))
+				p.menu(rowTitled("three"))
 			}
 			// the server has a newer answer than the page, as between two rounds
 			p.noNews(func() {
@@ -615,7 +615,7 @@ func TestDecisions_PicksOlderThanTheReviewAreNotBroughtBack(t *testing.T) {
 func TestDecisions_PicksTheServerLeftOutAreGoneAfterNewsDuringThePressToo(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	id := p.decides(plan()...)
+	id := p.decides(planCards()...)
 	p.click("#ask .choice >> text=Hold")
 	release := h.front.hold("/api/review")
 	defer release()
@@ -631,10 +631,10 @@ func TestDecisions_PicksTheServerLeftOutAreGoneAfterNewsDuringThePressToo(t *tes
 func TestDecisions_PicksStayWhileSelectedTextHoldsTheCardBack(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	id := p.decides(plan()...)
+	id := p.decides(planCards()...)
 	p.click("#ask .choice >> text=Hold")
 	p.eval("document.activeElement.blur()")
-	p.marks("#ask .review")
+	p.marksWord("#ask .review")
 	h.answersThere(id, nil)
 	p.rounds()
 	p.eval("document.querySelector('#ask .opens .send').click()")
@@ -647,7 +647,7 @@ func TestDecisions_PicksStayWhileSelectedTextHoldsTheCardBack(t *testing.T) {
 func TestDecisions_ACardThatIsNotOpenFollowsItsReview(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	id := p.decides(plan()...)
+	id := p.decides(planCards()...)
 	p.click("#ask .choice >> text=Hold")
 	p.click("#ask .choice >> text=docs")
 	p.openTask("one")
@@ -655,7 +655,7 @@ func TestDecisions_ACardThatIsNotOpenFollowsItsReview(t *testing.T) {
 		h.answersThere(id, given)
 		p.rounds()
 	}
-	p.menu(rowOf("three"))
+	p.menu(rowTitled("three"))
 	p.choose("Put it aside")
 	p.isPutAside("three")
 	p.openTask("three")
@@ -667,7 +667,7 @@ func TestDecisions_ACardThatIsNotOpenFollowsItsReview(t *testing.T) {
 func TestDecisions_ARefusalStaysOnTheCardOfItsTask(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	id := p.decides(plan()...)
+	id := p.decides(planCards()...)
 	p.click("#ask .choice >> text=Hold")
 	p.click("#ask fieldset:last-of-type .choice >> text=Something else")
 	p.types("the docs")
@@ -691,7 +691,7 @@ func TestDecisions_ARefusalStaysOnTheCardOfItsTask(t *testing.T) {
 func TestDecisions_AnAnswerThatComesInUnderAPressOnSubmitIsNotSubmitted(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	id := p.decidesOn(plan(), map[string]agtermtest.Reply{"A1": pickOf("Hold"), "A2": pickOf("docs")})
+	id := p.decidesOn(planCards(), map[string]agtermtest.Reply{"A1": pickOf("Hold"), "A2": pickOf("docs")})
 	p.holdsDown("#ask .decide")
 	h.answersThere(id, map[string]agtermtest.Reply{"A1": pickOf("Merge"), "A2": pickOf("docs")})
 	p.rounds()
@@ -703,7 +703,7 @@ func TestDecisions_AnAnswerThatComesInUnderAPressOnSubmitIsNotSubmitted(t *testi
 func TestDecisions_NoAnswerIsAskedForThatTheReviewHasByNow(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	id := p.decides(plan()...)
+	id := p.decides(planCards()...)
 	p.click("#ask .choice >> text=Hold")
 	p.press("Meta+Enter")
 	p.until(cardSaid + ".startsWith('" + pickFirst + "')")
@@ -732,7 +732,7 @@ func TestDecisions_ThatChangedWhileSelectedTextHeldTheCardAreSeenBeforeASubmit(t
 	h.trio()
 	h.talksLong("S3")
 	p := h.open()
-	id := p.decidesOn(plan(), map[string]agtermtest.Reply{"A1": pickOf("Hold"), "A2": pickOf("docs")})
+	id := p.decidesOn(planCards(), map[string]agtermtest.Reply{"A1": pickOf("Hold"), "A2": pickOf("docs")})
 	p.until("document.getElementById('talk').scrollHeight > 1.5 * document.getElementById('talk').clientHeight")
 	const got = "[...document.querySelectorAll('#ask .got')].map((n) => n.textContent).join()"
 	before := p.str(got)
@@ -761,7 +761,7 @@ func TestDecisions_AnAnswerThatChangedOutOfSightIsSeenBeforeASubmit(t *testing.T
 	h.trio()
 	h.talksLong("S3")
 	p := h.open()
-	id := p.decidesOn(plan(), map[string]agtermtest.Reply{"A1": pickOf("Hold"), "A2": pickOf("docs")})
+	id := p.decidesOn(planCards(), map[string]agtermtest.Reply{"A1": pickOf("Hold"), "A2": pickOf("docs")})
 	p.until("document.getElementById('talk').scrollHeight > 1.5 * document.getElementById('talk').clientHeight")
 	p.quiet()
 	p.scrollsToTheStart()
@@ -775,8 +775,8 @@ func TestDecisions_AnAnswerThatChangedOutOfSightIsSeenBeforeASubmit(t *testing.T
 	assert.Equal(t, "Merge", answersOf(h.submitted(id))["A1"])
 }
 
-// tall is a question with boxes to tick that is higher than its panel.
-func tall() agtermtest.Card {
+// tallCard is a question with boxes to tick that is higher than its panel.
+func tallCard() agtermtest.Card {
 	var parts []string
 	for n := range 40 {
 		parts = append(parts, fmt.Sprintf("part %d", n))
@@ -789,7 +789,7 @@ func tall() agtermtest.Card {
 func TestDecisions_AnAnswerThatChangedOverTheQuestionTypedInIsSeenBeforeASubmit(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	id := p.decides(plan()[0], tall())
+	id := p.decides(planCards()[0], tallCard())
 	p.click("#ask .choice >> text=Hold")
 	p.click("#ask fieldset:last-of-type .choice >> text=Something else")
 	p.types("the docs")
@@ -820,7 +820,7 @@ func TestDecisions_AnAnswerThatChangedOverTheQuestionTypedInIsSeenBeforeASubmit(
 func TestDecisions_AChangedAnswerThatWasOpenedHoldsNoSubmitBack(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	id := p.decidesOn([]agtermtest.Card{tall(), plan()[0]}, map[string]agtermtest.Reply{"A1": pickOf("part 1"), "A2": pickOf("Hold")})
+	id := p.decidesOn([]agtermtest.Card{tallCard(), planCards()[0]}, map[string]agtermtest.Reply{"A1": pickOf("part 1"), "A2": pickOf("Hold")})
 	folds := func(n int) string { return fmt.Sprintf("document.querySelectorAll('#ask .fold')[%d]", n) }
 	p.eval(folds(0) + ".click()")
 	h.answersThere(id, map[string]agtermtest.Reply{"A1": pickOf("part 1"), "A2": pickOf("Merge")})
@@ -838,7 +838,7 @@ func TestDecisions_AChangedAnswerThatWasOpenedHoldsNoSubmitBack(t *testing.T) {
 func TestDecisions_AreSubmittedForTheTaskThatHasTheReviewNow(t *testing.T) {
 	h := newHub(t)
 	p, _, _, three := h.three()
-	id := p.decides(plan()...)
+	id := p.decides(planCards()...)
 	p.click("#ask .choice >> text=Hold")
 	h.change(func(ctx context.Context, s *store.Store) error { return s.Halt(ctx, h.task(three), true) })
 	p.until("document.querySelectorAll('.task').length === 2")
@@ -855,7 +855,7 @@ func TestDecisions_AreSubmittedForTheTaskThatHasTheReviewNow(t *testing.T) {
 func TestDecisions_ThatNobodyConfirmedStayOnTheCard(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
-	id := p.decides(plan()...)
+	id := p.decides(planCards()...)
 	p.click("#ask .choice >> text=Hold")
 	p.click("#ask .choice >> text=docs")
 	h.app.Fail(agtermtest.Fault{Cmd: "review.submit", Drop: true, Undone: true})
@@ -877,7 +877,7 @@ func TestDecisions_AReviewThatCannotOpenHereSaysSoOnItsCard(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()
 	h.app.Fail(agtermtest.Fault{Cmd: "review.move", Refuse: "overlay already open"})
-	id := p.decides(plan()...)
+	id := p.decides(planCards()...)
 	p.click("#ask .choice >> text=Hold")
 	p.click("#ask .opens button")
 	p.says("The review cannot open here: overlay already open")
@@ -885,7 +885,7 @@ func TestDecisions_AReviewThatCannotOpenHereSaysSoOnItsCard(t *testing.T) {
 	assert.Equal(t, map[string]string{"A1": "Hold"}, h.kept(id))
 	p.quiet()
 	h.app.Fail(agtermtest.Fault{Cmd: "review.later", Drop: true, Undone: true})
-	p.menu(rowOf("three"))
+	p.menu(rowTitled("three"))
 	p.choose("Put it aside")
 	p.until(cardSaid + ".startsWith('agterm did not confirm this')")
 	p.isTicked("Hold")
