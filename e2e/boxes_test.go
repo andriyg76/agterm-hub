@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -213,6 +214,66 @@ func TestBoxes_OnlyANewTaskBegunAtACompletedOneIsSeparateWork(t *testing.T) {
 	assert.Equal(t, []any{"after a look at another one", int64(0), ""}, last())
 }
 
+// continues has a completed task go on with a text in that session, which has no Claude yet.
+func (h *hub) continues(task int64, text, session string) {
+	h.t.Helper()
+	entry := h.asked(text).ID
+	h.change(func(ctx context.Context, s *store.Store) error {
+		if err := s.Forward(ctx, store.Forwarding{Window: h.window, Entry: entry, Task: task, Brief: "go on"}); err != nil {
+			return err
+		}
+		return s.BindSession(ctx, task, store.Opened{Session: idOf(session), Pane: "P-" + session, Parent: h.task(task).Parent})
+	})
+}
+
+func TestBoxes_ATextBegunBeforeTheSessionWasReadyWaitsForIt(t *testing.T) {
+	h := newHub(t)
+	p, one, _, _ := h.three()
+	h.over("S1")
+	h.session(agtermtest.Session{ID: "S9", Name: "one", Cwd: h.project("app")})
+	h.continues(one, "now the docs", "S9")
+	p.openTask("one")
+	p.until("document.getElementById('about').textContent.includes('Assigning')")
+	p.sends("and the footer")
+	p.until("[...document.querySelectorAll('#lines .you')].some((n) => n.textContent.includes('and the footer') && n.querySelector('.wait')?.textContent === 'Waiting for the session')")
+	p.types("and the header")
+	c := h.claude("S9")
+	c.listen()
+	p.untilHere("the task has its conversation", func() bool { return h.task(one).Conversation != "" })
+	p.press("Enter")
+	p.until(boxSent)
+	want := []string{"now the docs", "and the footer", "and the header"}
+	p.untilHere("the session has all three", func() bool {
+		all, at := strings.Join(c.got(), "\n")+c.takes(), 0
+		for _, one := range want {
+			next := strings.Index(all[at:], one)
+			if next < 0 {
+				return false
+			}
+			at += next
+		}
+		return true
+	})
+}
+
+func TestBoxes_AContinuedTaskWhoseClaudeDidNotStartIsStartedAgain(t *testing.T) {
+	h := newHub(t)
+	p, one, _, _ := h.three()
+	h.over("S1")
+	h.continues(one, "now the docs", "GONE")
+	p.until("[...document.querySelectorAll('.task')].some((n) => n.textContent.includes('Its Claude did not start'))")
+	p.openTask("one")
+	p.click("#about button:text-is('Start again')")
+	p.untilHere("a new session has the text", func() bool {
+		id := h.task(one).Session
+		h.mu.Lock()
+		c := h.claudes[id]
+		h.mu.Unlock()
+		return c != nil && strings.Contains(strings.Join(c.got(), "\n"), "now the docs")
+	})
+	p.until("document.querySelector('.task .phase.works') !== null && !document.getElementById('about').textContent.includes('did not start')")
+}
+
 func TestBoxes_ATaskIsNotTakenOffTheListWhileItsBoxHasAText(t *testing.T) {
 	h := newHub(t)
 	p, one, _, _ := h.three()
@@ -226,7 +287,6 @@ func TestBoxes_ATaskIsNotTakenOffTheListWhileItsBoxHasAText(t *testing.T) {
 	p.press("Control+u")
 	p.quiet()
 	p.eval("() => { window.boxes = []; const at = document.getElementById('bound'), look = () => { window.boxes.push(at.textContent); requestAnimationFrame(look); }; look(); }")
-	// the row is gone before the page has the answer
 	gone, answered := make(chan struct{}), make(chan struct{})
 	h.front.stand("/api/drop", func(w http.ResponseWriter, r *http.Request) {
 		h.off(one)
@@ -381,7 +441,6 @@ func TestBoxes_ATextSentFromMovedWorkIsNotUnsentAgain(t *testing.T) {
 }
 
 func TestBoxes_BeforeTheRowsAreHere(t *testing.T) {
-	// at one with a text there and one for new work, both saved
 	start := func(t *testing.T, text string) (*page, int64) {
 		h := newHub(t)
 		p, one, _, _ := h.three()
@@ -467,13 +526,11 @@ func TestBoxes_EachTaskAndTheOneForNewWorkKeepTheirOwnText(t *testing.T) {
 		p.until(pasted + " === 0 && " + boxIs + "'a new one'")
 	}
 
-	// a search finds a task by the text in its box
 	p.press("Control+f")
 	p.types("blue")
 	p.until(rowCount + " === 1")
 	p.openTask("one")
 	assert.Equal(t, []string{"one"}, p.titles())
-	// over a look at Chat it is still for that task
 	p.click("#to-chat")
 	p.press("Escape")
 	assert.Equal(t, []string{"make it blue", "To · app · one"}, []string{p.box(), p.bound()})
@@ -526,7 +583,6 @@ func TestBoxes_UnderTheCompletedFilterWorkThatGoesOnIsSeen(t *testing.T) {
 		assert.Equal(t, []any{"make it blue", two}, []any{sent.Text, sent.Task})
 		assert.Equal(t, []string{"one", "three", "two"}, p.titles())
 		assert.Equal(t, "to-tasks", p.str(openTab))
-		// and new work
 		p.press("Escape")
 		p.click("#to-done")
 		p.sends("a fourth thing")

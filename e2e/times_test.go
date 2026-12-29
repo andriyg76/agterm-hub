@@ -46,7 +46,6 @@ func TestTimes_ARowSaysHowLongItsTaskRunsAndNotWhenItLastReported(t *testing.T) 
 	p.openTask("one")
 	p.until("document.querySelector('#about .state')?.textContent.includes('reported 17m ago')")
 
-	// the time a question waits is not that of the task, and a result ends it
 	h.joined(three)
 	h.claude("S1").run("need", "Which one?")
 	h.claude("S2").run("moved", "another session")

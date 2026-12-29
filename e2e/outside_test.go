@@ -26,8 +26,8 @@ func (p *page) wished(task int64, front bool) (code int) {
 	p.t.Helper()
 	got := make(chan int, 1)
 	go func() {
-		code, _, _ := p.h.send("/api/open-task", map[string]any{"task": task, "front": front})
-		got <- code
+		status, _, _ := p.h.send("/api/open-task", map[string]any{"task": task, "front": front})
+		got <- status
 	}()
 	p.untilHere("the request is answered", func() bool {
 		select {
@@ -110,7 +110,6 @@ func TestOutside_ATaskTakesATextOnlyWhereThereIsABox(t *testing.T) {
 	})
 	assert.Equal(t, http.StatusOK, p.wished(one, true))
 
-	// nor does it take the user back from one he opened meanwhile
 	p.eval(`() => { new MutationObserver((_, watch) => {
   if (document.querySelector('#inspect h2')?.textContent.trim() !== 'three') return;
   watch.disconnect();
@@ -150,7 +149,6 @@ func TestOutside_ATaskDoesNotOpenAfterTheRequestIsOver(t *testing.T) {
 	p.eval(largeOpen)
 	p.wishedInVain(one, func(giveUp func()) {
 		p.rounds()
-		// the last the page heard is that somebody waits
 		p.noNews(func() {
 			giveUp()
 			p.eval("() => document.getElementById('large').close()")

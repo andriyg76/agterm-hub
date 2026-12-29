@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -160,7 +161,6 @@ func TestDay_DrawsTheTenProjectsWithTheMostWork(t *testing.T) {
 	assert.Equal(t, want, p.texts(".hours .place"))
 	assert.Equal(t, "12", p.text(".figures b"))
 	assert.Equal(t, "the 10 most active of 12 projects", p.text(".calm h3 span"))
-	// the hours are those of the drawn ones
 	hours := p.texts(".scale span")
 	assert.Equal(t, "12:00", hours[0])
 	assert.LessOrEqual(t, hours[len(hours)-1], "14:00")
@@ -169,7 +169,7 @@ func TestDay_DrawsTheTenProjectsWithTheMostWork(t *testing.T) {
 func TestDay_EachPressOnBarsThatOverlapOpensTheNextTask(t *testing.T) {
 	t.Run("one wholly behind others", func(t *testing.T) {
 		for _, width := range []int{1700, 800} {
-			t.Run(fmt.Sprint(width), func(t *testing.T) {
+			t.Run(strconv.Itoa(width), func(t *testing.T) {
 				h := dayHub(t)
 				p := h.dayPage(15, look{width: width}, building("Task 0", "app", 3, 2), building("Task 1", "app", 3, 2), building("Task 2", "app", 3, 2))
 				opened := []string{""}
@@ -274,7 +274,6 @@ func TestDay_IsThatOfTheNewestResult(t *testing.T) {
 		}
 		figures := p.texts(".figures b")
 		assert.Equal(t, "2", figures[0])
-		// a minute can end between the two clocks
 		assert.Contains(t, []string{told(late + 12*time.Minute), told(late + 11*time.Minute)}, figures[1])
 		assert.Contains(t, []string{told(late), told(late - time.Minute)}, figures[2])
 		assert.Equal(t, "00:00", p.texts(".scale span")[0])
@@ -292,7 +291,6 @@ func TestDay_ATaskFiledLongAgoOpensAndLeavesNoRowInCompleted(t *testing.T) {
 	assert.True(t, p.sees("#inspect"))
 	p.press("Escape")
 	p.until("document.getElementById('inspect').hidden")
-	// both within one round, so that the server is never asked for the task
 	p.eval(`() => { document.querySelector('.runs i').click(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); }`)
 	p.until("document.getElementById('inspect').hidden")
 	p.quiet()

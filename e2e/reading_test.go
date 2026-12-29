@@ -361,7 +361,6 @@ func TestReading_TheEndComesBackOnceAQuestionWent(t *testing.T) {
 }
 
 func TestReading_ATallQuestionShowsItsStart(t *testing.T) {
-	// each starts at the end of a long conversation
 	start := func(t *testing.T) (*page, *claude, int64) {
 		h := newHub(t)
 		p, one, _, _ := h.three()

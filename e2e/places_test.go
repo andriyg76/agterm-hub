@@ -5,6 +5,7 @@ package e2e
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -142,7 +143,7 @@ func TestPlaces_AnAnswerOverTheBoxStaysUnseenWhileTheOpenTaskWaitsForItsRow(t *t
 			p.types(text)
 			p.savesPlace(func(at *store.Place) { at.Task = three })
 			p.empty()
-			h.boss.run("answer", fmt.Sprint(h.asked("what runs?").ID), "Nothing.")
+			h.boss.run("answer", strconv.FormatInt(h.asked("what runs?").ID, 10), "Nothing.")
 			p.beforeTheRows(func() {
 				p.until(boxIs + quoted(text) + " && document.getElementById('new-count').textContent === '1'")
 				p.quiet()

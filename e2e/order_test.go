@@ -73,7 +73,6 @@ func TestOrder_TheWayUpFromTheBoxLeadsToTheNewestCompletedTask(t *testing.T) {
 		assert.Equal(t, step[1], p.title(), step[0])
 	}
 	p.press("Escape", "Control+s")
-	// Enter in a search opens the newest match
 	p.press("Control+f")
 	p.types("app")
 	p.until(rowCount + " === 2")
@@ -156,7 +155,6 @@ func TestOrder_CompletedStaysAtItsEndWhileTheBoxUnderItGrows(t *testing.T) {
 	p.quiet()
 	assert.True(t, p.is(listEnd))
 
-	// and Tasks opens at its top after a filter typed there
 	p.press("Control+f")
 	p.types("task")
 	p.until(rowCount + " === 10 && " + listEnd)
@@ -170,17 +168,13 @@ func TestOrder_NewWorkSentFromAMovedTaskShowsItsRowInANarrowWindow(t *testing.T)
 	p, _ := h.crowd(look{width: 700})
 	h.claude("S20").run("moved", "Session X has it")
 	p.click(".task:has(h3:text-is('task 20'))")
-	p.until(openTitle + " === 'task 20' && document.getElementById('inspect').textContent.includes('Session X has it')")
+	p.until(openTitle + " === 'task 20' && document.getElementById('field').matches('.starts') && document.querySelector('#about .phase')?.textContent === 'Moved'")
 	p.types("go on")
 	p.click("#to-done")
 	p.focus("#box")
 	p.press("Enter")
-	// it moved before the text was begun, so the first press can be enough
-	p.until("document.getElementById('field').matches('.starts') && " + boxFree)
-	if p.box() != "" {
-		p.press("Enter")
-	}
 	p.until(boxSent)
+	assert.Len(t, h.front.posts("/api/send"), 1)
 	p.until(openTitle + " === '' && document.getElementById('board').textContent.includes('go on')")
 	p.quiet()
 	assert.True(t, p.is(listEnd))
@@ -201,7 +195,6 @@ func TestOrder_WhatTheUserReadsInCompletedStaysOnScreen(t *testing.T) {
 	assert.True(t, p.is(seen))
 	p.press("Escape")
 
-	// a row stays where it is when one over it goes on
 	p.eval("() => { document.getElementById('board').scrollTop = 80; }")
 	p.quiet()
 	const at = "[...document.querySelectorAll('.task')].find((n) => n.textContent.includes('task 6')).getBoundingClientRect().top"
@@ -287,7 +280,6 @@ func TestOrder_EachListHasItsOwnAlsoAfterARestart(t *testing.T) {
 	assert.Equal(t, "under 1", icon())
 	p.click("#to-tasks")
 	assert.Equal(t, "flat 0", icon())
-	// chat has no order, and the key changes none there
 	p.press("Control+j", "Control+s")
 	p.savesPlace(func(at *store.Place) { at.View, at.Sorted, at.TasksSorted = "chat", true, false })
 	p.press("Control+j")
@@ -346,7 +338,6 @@ func TestOrder_TasksInOneListStandAsTheyWereGiven(t *testing.T) {
 	assert.Equal(t, []string{"one", "two", "three", "a fourth thing"}, p.titles())
 	assert.Zero(t, p.num(grouped))
 
-	// an open one keeps its row once it is filed
 	h.claude("S1").run("finish", "done")
 	p.openTask("one")
 	h.sql("UPDATE tasks SET archived = ? WHERE id = ?", store.Now(), one)

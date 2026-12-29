@@ -64,7 +64,6 @@ func TestOlder_CompletedShowsAllTasksOnceAskedFor(t *testing.T) {
 	p.until(rowCount + " === 1")
 	assert.Equal(t, "false", p.str(allPressed))
 
-	// a search says that there are more
 	p.fill("#query", "two")
 	p.until("document.querySelector('#board .empty')?.textContent === 'No task completed in the last 24 hours has “two”.'")
 	p.press("Control+l")
@@ -132,7 +131,6 @@ func TestOlder_ATextThatIsNotSavedStaysWithIt(t *testing.T) {
 		h := newHub(t)
 		p, ids := h.olderShown()
 		h.front.stand("/api/draft", broken)
-		// in one step, so the answer to the press of the button comes after the task is open
 		p.eval("(row) => { document.getElementById('every').click(); document.querySelector(row).click(); }", rowOf(ids[0]))
 		assert.Equal(t, "one", p.title())
 		p.types("and the docs")
@@ -212,11 +210,32 @@ func TestOlder_AMentionIsALinkWhileAllAreShown(t *testing.T) {
 	}
 	p.click("#every")
 	p.openTask("one")
-	// with a text the task stays open while the others go
 	p.types("and the docs")
 	p.until(mentions + " === 1")
 	p.click("#every")
 	p.until(rowCount + " === 2 && " + mentions + " === 0")
 	p.click("#every")
 	p.until(rowCount + " === 3 && " + mentions + " === 1")
+}
+
+func TestOlder_AllButtonsFitTheBarBesideFourViewsOrTheOneForWorkspacesGivesWay(t *testing.T) {
+	h := newHub(t, setup{name: "work and development"})
+	h.atForge()
+	h.many()
+	h.claude("S4").run("need", "Push it?")
+	p := h.open()
+	p.until("!document.getElementById('attention').hidden && !document.getElementById('to-github').hidden && document.getElementById('window').textContent !== ''")
+	p.click("#to-done")
+	p.quiet()
+	const wide = `(() => { for (const id of ['tasks-count', 'done-count', 'github-count', 'new-count']) document.getElementById(id).textContent = '10';
+  document.getElementById('attention').firstChild.textContent = '10';
+  return document.querySelector('header').scrollWidth; })()`
+	for _, width := range []int{1300, 1006, 1005, 961, 960, 951, 950, 841, 840, 821, 801, 776, 756, 721, 720, 611, 610, 600, 581, 580, 521, 520, 471, 470, 416, 415, 401, 400, 360} {
+		p.size(width, 700)
+		p.until(fmt.Sprintf("innerWidth === %d", width))
+		assert.Equal(t, width >= 1006, p.sees("#full"), "%d wide", width)
+		assert.LessOrEqual(t, p.num(wide), float64(width))
+	}
+	p.press("Control+p")
+	assert.Equal(t, "false", p.attr("#full", "aria-pressed"))
 }

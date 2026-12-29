@@ -117,7 +117,6 @@ func TestCursor_ABoxThatComesBackTakesTheKeyboardFromNothingInUse(t *testing.T) 
 			p.openTask("three")
 			p.eval("() => { " + tellsFocus + " }")
 			over := p.hidesTheBox("a review", "S3")
-			// webkit takes the cursor off a hidden field a moment later
 			p.until("!(" + inTheBox + ")")
 			p.eval(one.uses)
 			p.eval("() => { window.taken = false; }")
