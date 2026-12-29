@@ -5,6 +5,7 @@ package e2e
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -147,9 +148,9 @@ func (b *browser) page(k kind) (*tab, error) {
 	}
 	t := &tab{Page: page, kind: k, of: b}
 	page.OnPageError(func(err error) {
-		// webkit's words for a request that a load of the page cut off, which the page does itself after a setup. None goes
-		// to another server
-		if strings.HasSuffix(err.Error(), "due to access control checks.") {
+		// webkit has the same words for a request to another address and for one of the page itself that its reload cut off
+		own, _ := url.Parse(page.URL())
+		if strings.Contains(err.Error(), "/"+own.Host+"/api/") && strings.HasSuffix(err.Error(), "due to access control checks.") {
 			return
 		}
 		t.mu.Lock()
