@@ -100,7 +100,7 @@ header h1, .window { overflow:hidden; text-overflow:ellipsis }
 .tab.on > span { background:color-mix(in srgb, var(--blue) 32%, transparent) }
 .tab > #new-count { background:var(--fill); color:var(--on) }
 /* the room of a number that is not there, half on each side: the name stands in the middle and no view moves */
-.tab:has(> span:empty)::before, .tab > span:empty { content:""; min-width:0; width:calc((var(--room) - var(--gap)) / 2); padding:0 }
+.tab.bare::before, .tab > span:empty { content:""; min-width:0; width:calc((var(--room) - var(--gap)) / 2); padding:0 }
 
 .workspace { flex:1; min-height:0; display:grid; grid-template:minmax(0,1fr) auto / minmax(0,1fr) clamp(460px, (1 - var(--split)) * 100cqw, 100cqw - 360px) }
 @media not (pointer: coarse) {
@@ -2490,6 +2490,10 @@ code { font-family:var(--mono); font-size:.92em }
     renew(at, build());
     return true;
   }
+  // the number of a view. webkit keeps the room of :has(:empty) once a number comes, so a class says that there is none
+  function putCount(id, count) {
+    if (put($(id), count, () => [count])) $(id).parentElement.classList.toggle('bare', count === '');
+  }
   // what one visit to a task keeps still: where its conversation starts and where the unread part began
   let visit = null, planOpen = false, ended = false, stood = 0;
   const talk = $('talk');
@@ -3780,7 +3784,7 @@ code { font-family:var(--mono); font-size:.92em }
       const b = $(`to-${id}`);
       b.hidden = countOf(id) === undefined || touch && id !== at;
       b.classList.toggle('on', view === 'attention' && id === at);
-      put($(`${id}-count`), countOf(id) ?? '', () => [countOf(id) ?? '']);
+      putCount(`${id}-count`, countOf(id) ?? '');
     }
     $('forges').hidden = !touch || counts.length < 2;
     if ($('forges').contains(pressed)) drawn = '';
@@ -4075,7 +4079,7 @@ code { font-family:var(--mono); font-size:.92em }
   const isNew = (c) => c.new > (seenChats[c.id] || 0);
   function drawNews() {
     const news = state.chats.filter(isNew).length || '';
-    put($('new-count'), news, () => [news]);
+    putCount('new-count', news);
   }
   // how long a text over the box stays once he had all of it before him, and those whose time runs
   const SAID_MS = 30000, leaving = new Set();
@@ -4474,9 +4478,9 @@ code { font-family:var(--mono); font-size:.92em }
     drawDetail();
     drawOverview();
     const today = completed().filter((t) => day(t.reported) === 'Today').length || '';
-    put($('done-count'), today, () => [today]);
+    putCount('done-count', today);
     const total = state.tasks.filter((t) => !t.snoozed).length || '';
-    put($('tasks-count'), total, () => [total]);
+    putCount('tasks-count', total);
     drawBox();
     // the box has its height by now, and markChats looks at what this shows
     if (moves) placeChat(openedChat());
