@@ -71,7 +71,7 @@ func (h *hub) newClaude(session, conversation string) *claude {
 	if conversation == "" {
 		conversation = "C-" + s.Left.ID
 	}
-	c := &claude{h: h, session: session, pane: s.Left.ID, conversation: conversation, log: filepath.Join(h.root, "logs", conversation+".jsonl")}
+	c := &claude{h: h, session: session, pane: s.Left.ID, conversation: conversation, log: filepath.Join(h.params.Home, ".claude", "projects", "app", conversation+".jsonl")}
 	h.claudes[session] = c
 	c.hook(hooks.SessionStart, row{"source": "startup"})
 	return c
