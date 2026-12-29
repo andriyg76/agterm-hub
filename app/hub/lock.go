@@ -66,11 +66,15 @@ func take(path string) (*Lock, error) {
 func handed(path string) *Lock {
 	fd, err := strconv.Atoi(os.Getenv(handedLock))
 	_ = os.Unsetenv(handedLock)
-	if err != nil || fd < 0 {
+	if err != nil || fd <= int(os.Stderr.Fd()) {
 		return nil
 	}
 	var own, there syscall.Stat_t
 	if syscall.Fstat(fd, &own) != nil || syscall.Stat(path, &there) != nil || own.Dev != there.Dev || own.Ino != there.Ino {
+		return nil
+	}
+	// a lock that is held already is taken again, while an open file without it says nothing
+	if syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		return nil
 	}
 	syscall.CloseOnExec(fd)

@@ -111,8 +111,8 @@ func (p Params) path(name string) string { return filepath.Join(p.Folder, name) 
 // Socket is where the server of a state folder listens.
 func Socket(folder string) string { return filepath.Join(folder, "hub.sock") }
 
-// Run serves until the context ends, or until no window has had a hub for a while. It is ErrRunning when another
-// server has the state folder, and ErrNewer when the caller has to start the program anew, which is a newer one by then.
+// Run serves until the context ends, or until no window has had a hub for a while. The caller has the Lock
+// of the state folder. It is ErrNewer when the caller has to start the program anew, which is a newer one by then.
 func Run(ctx context.Context, p Params) (err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
