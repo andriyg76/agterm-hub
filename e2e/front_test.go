@@ -272,8 +272,7 @@ func (f *front) themed(colors []string) {
 	defer f.mu.Unlock()
 	f.head = ""
 	if len(colors) > 0 {
-		f.head = "<script>{ const theme = new CSSStyleSheet(); theme.replaceSync(':where(html) { " + css.String() +
-			"}'); document.adoptedStyleSheets = [theme]; }</script>"
+		f.head = "<style>:where(html) { " + css.String() + "}</style>"
 	}
 }
 

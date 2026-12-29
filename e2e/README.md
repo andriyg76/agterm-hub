@@ -41,7 +41,7 @@ hub use `h := h.at(t)`.
 | File | Helpers |
 |---|---|
 | `hub_test.go` | tasks: `work`, `trio`, `three`, `many`; folders: `project`, `checkout` (with an origin); the record: `task`, `tasks`, `lines`, `entries`, `newest`, `draft`, `drafts`, `savedPlace`; writing past the server: `change`, `sql`; `post`, `round`, `restart` |
-| `claude_test.go` | the Claude of a session: `h.claude("S1")`, `h.boss` for the supervisor. Its transcript (`talk`, `adds` with `prompt`, `said`, `calls`, `returned`, `ended`), its commands (`run`, `try`), its hooks (`hook`), its mail (`takes` at work, `listen` and `got` when idle, `deaf`) |
+| `claude_test.go` | the Claude of a session: `h.claude("S1")`, `h.boss` for the supervisor. Its transcript (`talk`, `adds` with `prompt`, `said`, `calls`, `returned`, `ended`), its commands (`run`, `try`), its hooks (`hook`), its mail (`takes` at work, `listen` and `got` when idle, `deaf`). Once the server started another one in a session, `h.claude` gives that one |
 | `dialogs_test.go` | `asks` for a question dialog, `permits` for a permission, `shows` for any other screen, `onKeys` and `typed` for what is typed there |
 | `reviews_test.go` | `review` with `decide` and `remark`, `approves` for a draft, `submitted`, `overHub` |
 | `chats_test.go` | `asked`, `answered` |
@@ -64,8 +64,8 @@ A test waits for a state, never for a time.
 - `p.rounds()` lets the page ask twice, before saying that something did *not* change. `p.quiet()` waits until nothing is
   asked for and drafts are saved.
 - `p.noNews(func() { ... })` keeps the state of the page as it is during some steps.
-- `p.click` presses once the element itself can be hit, and again when the page drew it anew under the press. An error of
-  the page fails the test. For one that is expected read `p.wrong()`, which forgets it.
+- `p.click` presses once the element itself can be hit. A press that hit it and gave no click fails the test, since the
+  page lost it. So does an error of the page. For one that is expected read `p.wrong()`, which forgets it.
 - The clock of autopilot takes 3 s at least (`autopilot-seconds`). It is the only true wait.
 - A page is used again by the next test. What a test changes in `window` ends with its next load.
 

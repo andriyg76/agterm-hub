@@ -3,8 +3,11 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"maps"
 	"net"
 	"os"
@@ -27,6 +30,7 @@ type claude struct {
 	log                         string // its transcript
 
 	mu        sync.Mutex
+	prompts   int      // how many dialogs it had
 	mail      []string // every text it got, newest last
 	listening context.CancelFunc
 }
@@ -44,8 +48,30 @@ func (h *hub) claude(session string) *claude {
 		c.h = h
 		return c
 	}
+	return h.newClaude(session, "")
+}
+
+// starts has a new Claude take the place of the one in a session, in the conversation it is to resume or one of its own.
+func (h *hub) starts(session, command string) *claude {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	conversation := ""
+	if old := h.claudes[session]; old != nil {
+		old.leaves()
+		conversation = old.conversation + "+"
+	}
+	if _, resumed, ok := strings.Cut(command, " --resume "); ok {
+		conversation = strings.Trim(strings.Fields(resumed)[0], "'")
+	}
+	return h.newClaude(session, conversation)
+}
+
+func (h *hub) newClaude(session, conversation string) *claude {
 	s, _ := h.app.Session(session)
-	c := &claude{h: h, session: session, pane: s.Left.ID, conversation: "C-" + s.Left.ID, log: filepath.Join(h.root, "logs", "C-"+s.Left.ID+".jsonl")}
+	if conversation == "" {
+		conversation = "C-" + s.Left.ID
+	}
+	c := &claude{h: h, session: session, pane: s.Left.ID, conversation: conversation, log: filepath.Join(h.root, "logs", conversation+".jsonl")}
 	h.claudes[session] = c
 	c.hook(hooks.SessionStart, row{"source": "startup"})
 	return c
@@ -98,25 +124,30 @@ func ended(seconds ...float64) row {
 }
 
 // talk puts these rows into the transcript in place of all others.
-func (c *claude) talk(rows ...row) { c.h.t.Helper(); c.write(os.O_TRUNC, rows) }
+func (c *claude) talk(rows ...row) { c.h.t.Helper(); require.NoError(c.h.t, c.write(os.O_TRUNC, rows)) }
 
 // adds puts these rows at the end of the transcript.
-func (c *claude) adds(rows ...row) { c.h.t.Helper(); c.write(os.O_APPEND, rows) }
-
-func (c *claude) write(how int, rows []row) {
+func (c *claude) adds(rows ...row) {
 	c.h.t.Helper()
-	require.NoError(c.h.t, os.MkdirAll(filepath.Dir(c.log), 0o700))
-	var data strings.Builder
+	require.NoError(c.h.t, c.write(os.O_APPEND, rows))
+}
+
+func (c *claude) write(how int, rows []row) error {
+	var data bytes.Buffer
 	for _, one := range rows {
-		line, err := json.Marshal(one)
-		require.NoError(c.h.t, err)
-		data.Write(append(line, '\n'))
+		if err := json.NewEncoder(&data).Encode(one); err != nil {
+			return err
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(c.log), 0o700); err != nil {
+		return err
 	}
 	file, err := os.OpenFile(c.log, os.O_CREATE|os.O_WRONLY|how, 0o600)
-	require.NoError(c.h.t, err)
-	_, err = file.WriteString(data.String())
-	require.NoError(c.h.t, err)
-	require.NoError(c.h.t, file.Close())
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(data.Bytes())
+	return errors.Join(err, file.Close())
 }
 
 // hook tells the server of something in this Claude, with more fields of its payload, and gives the reply.
@@ -126,25 +157,37 @@ func (c *claude) hook(name string, more ...row) hooks.Reply {
 }
 
 // ask runs a hook as its process does. It says that Claude has the reply unless that is empty.
-func (c *claude) ask(ctx context.Context, name string, more ...row) (reply hooks.Reply, err error) {
+func (c *claude) ask(ctx context.Context, name string, more ...row) (hooks.Reply, error) {
+	conn, err := c.tell(ctx, name, more...)
+	if err != nil {
+		return hooks.Reply{}, err
+	}
+	return c.hears(ctx, conn)
+}
+
+func (c *claude) tell(ctx context.Context, name string, more ...row) (net.Conn, error) {
 	payload := row{"session_id": c.conversation, "transcript_path": c.log, "hook_event_name": name}
 	for _, one := range more {
 		maps.Copy(payload, one)
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {
-		return reply, err
+		return nil, err
 	}
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", c.h.socket())
 	if err != nil {
-		return reply, err
+		return nil, err
 	}
-	defer conn.Close()
-	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
 	event := hooks.Event{Hook: name, Window: c.h.window, Session: c.session, PaneID: c.pane, Slot: "left", At: store.Now(), Payload: data}
 	if err = json.NewEncoder(conn).Encode(map[string]hooks.Event{"hook": event}); err != nil {
-		return reply, err
+		return nil, errors.Join(err, conn.Close())
 	}
+	return conn, nil
+}
+
+func (c *claude) hears(ctx context.Context, conn net.Conn) (reply hooks.Reply, err error) {
+	defer conn.Close()
+	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
 	if err = json.NewDecoder(conn).Decode(&reply); err != nil || reply == (hooks.Reply{}) {
 		return reply, err
 	}
@@ -155,6 +198,14 @@ func (c *claude) ask(ctx context.Context, name string, more ...row) (reply hooks
 	// the server closes it once the mail counts as delivered
 	_, _ = conn.Read(make([]byte, 1))
 	return reply, nil
+}
+
+// dialog is the id of its next tool call that waits for the user.
+func (c *claude) dialog(kind string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.prompts++
+	return fmt.Sprintf("%s%d", kind, c.prompts)
 }
 
 func (c *claude) keep(reply hooks.Reply) {

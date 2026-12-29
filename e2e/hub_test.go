@@ -118,6 +118,11 @@ func newHub(t *testing.T, more ...setup) *hub {
 	h.session(agtermtest.Session{ID: "HUB", Name: "agterm-hub", Cwd: root, Selected: true})
 	require.NoError(t, h.pen.SaveHub(t.Context(), store.Hub{Window: h.window, Machine: machine, Socket: h.app.Socket(), Session: idOf("HUB"), Pane: "P-HUB", Launcher: "claude"}))
 	h.front = newFront(t)
+	// before the page is open, so that it is left while its server still runs, also when a test starts another one
+	t.Cleanup(func() {
+		h.front.close()
+		require.NoError(t, h.stop())
+	})
 	h.serve()
 	h.items = h.sqlite("items.db")
 	h.boss = h.claude("HUB")
@@ -149,10 +154,6 @@ func (h *hub) serve() {
 		cancel()
 		h.front.conns.CloseIdleConnections()
 		return <-ended
-	})
-	h.t.Cleanup(func() {
-		h.front.close()
-		require.NoError(h.t, h.stop())
 	})
 	h.eventually("the server has the page of the window", func() bool {
 		select {
@@ -282,7 +283,7 @@ func atPrompt(id string) agtermtest.Pane {
 	return agtermtest.Pane{ID: id, Lead: "leader", Foreground: []string{"claude"}, Screen: "────────────\n❯ \n────────────\n", Cursor: 2}
 }
 
-// play is a Claude in each pane that the server has one started in. It listens to its mail.
+// play is a Claude in each left pane that the server has one started in. It listens to its mail.
 func (h *hub) play(c agtermtest.Command) {
 	if c.Cmd == "session.type" || c.Cmd == "session.paste" {
 		h.mu.Lock()
@@ -292,14 +293,15 @@ func (h *hub) play(c agtermtest.Command) {
 			do(text)
 		}
 	}
-	if c.Cmd != "session.restart" {
+	s, _ := h.app.Session(c.Session)
+	if c.Cmd != "session.restart" || c.Pane != s.Left.ID {
 		return
 	}
-	h.app.ChangeSession(c.Session, func(s *agtermtest.Session) { s.Left = atPrompt(s.Left.ID) })
-	go func() {
-		own := h.claude(c.Session)
-		own.listen()
-	}()
+	h.app.ChangeSession(c.Session, func(s *agtermtest.Session) {
+		s.Left.Screen, s.Left.Cursor = idleScreen, 2
+	})
+	command, _ := c.Args["command"].(string)
+	go h.starts(c.Session, command).listen()
 }
 
 // checkout is the folder of a project named app or owner/app, whose origin is at that host, github.com by default.

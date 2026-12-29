@@ -30,8 +30,8 @@ const (
 	place     = "document.getElementById('thread').scrollTop"
 )
 
-// spot is where a click hits the element, null while it cannot be hit. A press that hits something else does nothing,
-// and one whose element the page draws anew or moves before its release gives no click: both are made again.
+// spot is where a click hits the element, null while it cannot be hit. A press that hits something else does nothing and is
+// made again. One that hit it and gives no click is lost, as a press of the user would be.
 const spot = `(own) => {
   const at = own.closest('button, [role=button], a, [role=link]') ?? own;
   if (!own.checkVisibility({ visibilityProperty: true }) || at.matches(':disabled') || own.closest('[inert]')) return null;
@@ -51,7 +51,7 @@ const spot = `(own) => {
     clicked ||= ['click', 'contextmenu'].includes(e.type) && at.contains(e.target);
   };
   for (const type of types) window.addEventListener(type, look, true);
-  window.landed = () => { for (const type of types) window.removeEventListener(type, look, true); return clicked; };
+  window.landed = () => { for (const type of types) window.removeEventListener(type, look, true); return hit && !clicked ? 'lost' : clicked; };
   return spot;
 }`
 
@@ -121,6 +121,7 @@ func (p *page) back() {
 		pages.drop(p.tab)
 		return
 	}
+	_ = p.tab.wrong() // webkit tells of a request that the leave cut off as an error
 	pages.give(p.tab)
 }
 
@@ -308,7 +309,9 @@ func (p *page) hit(selector string, press func(x, y float64) error) {
 		}
 		require.NoError(p.t, press(number(where[0]), number(where[1])))
 		// a page that is left by the press has nothing more to say
-		if landed, err := p.Evaluate("window.landed ? landed() : true"); err != nil || landed == true {
+		landed, err := p.Evaluate("window.landed ? landed() : true")
+		require.NotEqual(p.t, "lost", landed, "the page lost a press on "+selector)
+		if err != nil || landed == true {
 			return
 		}
 	}

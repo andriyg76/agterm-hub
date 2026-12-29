@@ -228,3 +228,9 @@ func TestOverview_TheLogGoesOnPastMidnight(t *testing.T) {
 	h.claude("S1").run("finish", "done")
 	p.until("document.querySelector('#events .day')?.textContent === 'Yesterday'")
 }
+
+func TestPage_HasTheColorsOfATheme(t *testing.T) {
+	h := newHub(t)
+	p := h.open(look{theme: []string{"#102030", "#ffffff"}})
+	assert.Equal(t, "#102030", strings.TrimSpace(p.str("getComputedStyle(document.documentElement).getPropertyValue('--agterm-background')")))
+}

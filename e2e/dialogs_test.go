@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 
 	"github.com/stretchr/testify/require"
@@ -43,22 +45,25 @@ func choice(text string, answers ...string) question {
 // page, which ends the dialog, and returns it by the words of each question.
 func (c *claude) asks(words string, questions ...question) (answers func() map[string]string) {
 	c.h.t.Helper()
-	const id = "ASK1"
+	id := c.dialog("ASK")
 	input := row{"questions": questions}
 	c.talk(prompt("go"), said(words), calls(id, "AskUserQuestion", input))
 	about := row{"tool_name": "AskUserQuestion", "tool_use_id": id, "tool_input": input}
 	c.hook(hooks.Tool, about)
-	c.shows(questionScreen(questions...), true)
 
 	got := make(chan string, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	c.h.t.Cleanup(cancel)
 	delete(about, "tool_use_id") // the hook of the dialog does not have it
+	// before the dialog is on the screen, or the server could take it for one that no hook holds
+	conn, err := c.tell(ctx, hooks.Permission, about)
+	require.NoError(c.h.t, err)
+	c.shows(questionScreen(questions...), true)
 	go func() {
-		reply, err := c.ask(ctx, hooks.Permission, about)
+		reply, err := c.hears(ctx, conn)
 		if err == nil && reply.Stdout != "" {
 			c.shows(idleScreen, false)
-			c.adds(returned(id))
+			_ = c.write(os.O_APPEND, []row{returned(id)})
 			c.hook(hooks.ToolDone, row{"tool_name": "AskUserQuestion", "tool_use_id": id})
 		}
 		got <- reply.Stdout
@@ -149,14 +154,18 @@ func (c *claude) shows(screen string, waits bool) {
 	})
 }
 
-// permits has a Claude wait with the prompt for a command. The first key takes the prompt away, as in its terminal.
+// permits has a Claude wait with the prompt for a command. A key of one of its rows or Esc takes it away, as in its terminal.
 func (c *claude) permits(command, about string) {
 	c.h.t.Helper()
-	const id = "RUN1"
+	id := c.dialog("RUN")
 	c.talk(prompt("go"), said(about), calls(id, "Bash", row{"command": command, "description": about}))
-	c.h.onKeys(c.session, func(string) {
+	c.h.onKeys(c.session, func(keys string) {
+		if !slices.Contains([]string{"1", "2", "3", "\x1b"}, keys) {
+			return
+		}
+		c.h.onKeys(c.session, nil)
 		c.shows(idleScreen, false)
-		c.adds(returned(id))
+		_ = c.write(os.O_APPEND, []row{returned(id)})
 	})
 	c.hook(hooks.Permission, row{"tool_name": "Bash", "tool_input": row{"command": command, "description": about}})
 	c.shows(permission(command, about), true)
