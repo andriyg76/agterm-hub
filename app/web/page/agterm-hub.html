@@ -1742,12 +1742,15 @@ code { font-family:var(--mono); font-size:.92em }
   // bringing the words for one question into the answer to another
   function freshBox() {
     const next = box.cloneNode(), had = document.activeElement === box, from = box.selectionStart, to = box.selectionEnd, top = box.scrollTop;
+    // its first moment in the page has other buttons, which gives the text above more room, and webkit then moves that text
+    const over = ['talk', 'dialogue', 'events', 'thread'].map((id) => [$(id), $(id).scrollTop]);
     next.value = box.value;
     box.replaceWith(next);
     box = next;
     if (had) box.focus({ preventScroll: true });
     box.setSelectionRange(from, to);
     box.scrollTop = top;
+    for (const [n, at] of over) n.scrollTop = at;
     closeSkills();
   }
   // his text goes as an edit, so ⌘Z brings it back; a likely answer he only picked is not his, and leaves for good
