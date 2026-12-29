@@ -4,7 +4,32 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/umputun/agterm-hub/app/agterm"
+	"github.com/umputun/agterm-hub/app/agterm/agtermtest"
+	"github.com/umputun/agterm-hub/app/screen"
+	"github.com/umputun/agterm-hub/app/sessions"
 )
+
+func TestPanes_AKeyGoesToThePaneThatWasRead(t *testing.T) {
+	// the sides can change places between the look and the key
+	app := agtermtest.Start(t)
+	client := agterm.New(app.Socket())
+	id := app.AddSession(agtermtest.Session{Left: agtermtest.Pane{ID: "P1", Screen: "one", Cursor: 1}, Right: &agtermtest.Pane{ID: "P2", Screen: "two", Cursor: 2}})
+	p := panes{sessions.Terminal(client), client}
+	at := screen.Pane{Window: app.Window(), Session: id, Slot: agterm.Left, ID: "P2"}
+	text, err := p.Text(t.Context(), at)
+	require.NoError(t, err)
+	assert.Equal(t, "two", text)
+	column, err := p.Caret(t.Context(), at)
+	require.NoError(t, err)
+	assert.Equal(t, 2, column)
+	require.NoError(t, p.Type(t.Context(), at, "1"))
+	typed := app.Requests("session.type")
+	require.Len(t, typed, 1)
+	assert.Equal(t, "P2", typed[0].Args["paneID"])
+}
 
 func TestReported_ATextToAnotherSessionIsNoReport(t *testing.T) {
 	// a session that answered a note counted as one that stopped without a word

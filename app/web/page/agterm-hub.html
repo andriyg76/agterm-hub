@@ -2671,7 +2671,7 @@ code { font-family:var(--mono); font-size:.92em }
   // what he does not see from where he reads: the question at the end, or what came in under it
   function drawJump() {
     const b = $('jump-to'), ask = $('ask'), asks = ask.childElementCount > 0;
-    if (!$('large').open && !limitsOpen() && !dragging()) {
+    if (!overlaid() && !limitsOpen() && !dragging()) {
       const shown = askShown(), at = talk.getBoundingClientRect(), f = openForm();
       if (shown) {
         askSeen = asked;

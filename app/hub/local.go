@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -110,9 +111,9 @@ type panes struct {
 	client *agterm.Client
 }
 
-// Type sends a text as key presses.
+// Type sends a text as key presses, to the pane that was read, also when the two sides changed places since.
 func (p panes) Type(ctx context.Context, at screen.Pane, keys string) error {
-	return p.client.Type(ctx, agterm.Input{Window: at.Window, Session: at.Session, Pane: at.Slot, Text: keys}) //nolint:wrapcheck // agterm says it well
+	return p.client.Type(ctx, agterm.Input{Window: at.Window, Session: at.Session, Pane: cmp.Or(at.ID, at.Slot), Text: keys}) //nolint:wrapcheck // agterm says it well
 }
 
 // reveal shows a file in Finder.

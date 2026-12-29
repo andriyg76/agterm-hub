@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"time"
 
@@ -158,7 +159,14 @@ func Run(ctx context.Context, p Params) (err error) {
 	err = <-ends
 	cancel()
 	s.leave(&parts)
-	return err
+	for {
+		select {
+		case more := <-ends:
+			err = errors.Join(err, more)
+		default:
+			return err
+		}
+	}
 }
 
 // leave gives what is at work some time to end, such as a session that is being opened.
@@ -201,7 +209,13 @@ func (s *Server) close() error { return errors.Join(s.forges.Close(), s.store.Cl
 func (s *Server) watch(ctx context.Context) error {
 	ticker := time.NewTicker(cmp.Or(s.Looks, looksEvery))
 	defer ticker.Stop()
-	settings := newWatched(s.Config, func() { s.forges.Set(s.forgeSettings()) })
+	asked := s.forgeSettings()
+	settings := newWatched(s.Config, func() {
+		if now := s.forgeSettings(); !reflect.DeepEqual(now, asked) {
+			asked = now
+			s.forges.Set(now)
+		}
+	})
 	s.resume(ctx)
 	close(s.taken)
 	looked := time.Now()

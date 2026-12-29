@@ -1,6 +1,7 @@
 {
   "name": "agterm-hub",
   "owner": {"name": "agterm-hub"},
+  "description": "The page of agterm-hub, a companion of agterm",
   "plugins": [
     {
       "name": "agterm-hub",

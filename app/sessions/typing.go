@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -60,7 +61,7 @@ func (t terminal) Tail(ctx context.Context, p screen.Pane, lines int) (string, e
 }
 
 func (t terminal) read(ctx context.Context, p screen.Pane, lines int) (string, error) {
-	text, err := t.Agterm.Text(ctx, agterm.TextRequest{Window: p.Window, Session: p.Session, Pane: p.Slot, Lines: lines})
+	text, err := t.Agterm.Text(ctx, agterm.TextRequest{Window: p.Window, Session: p.Session, Pane: cmp.Or(p.ID, p.Slot), Lines: lines})
 	if err != nil {
 		return "", fmt.Errorf("read the pane: %w", err)
 	}
@@ -69,7 +70,7 @@ func (t terminal) read(ctx context.Context, p screen.Pane, lines int) (string, e
 
 // Caret is the column of the caret.
 func (t terminal) Caret(ctx context.Context, p screen.Pane) (int, error) {
-	column, err := t.Cursor(ctx, p.Window, p.Session, p.Slot)
+	column, err := t.Cursor(ctx, p.Window, p.Session, cmp.Or(p.ID, p.Slot))
 	if err != nil {
 		return 0, fmt.Errorf("read the caret: %w", err)
 	}
