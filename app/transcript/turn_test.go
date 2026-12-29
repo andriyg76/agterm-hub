@@ -1,0 +1,218 @@
+package transcript
+
+import (
+	"encoding/json"
+	"slices"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func turnFrom(t *testing.T, cut bool, asked *Asked, rows ...fields) Turn {
+	t.Helper()
+	return turnOf(withoutNotices(eventsOf(t, rows...)), cut, asked)
+}
+
+func calls(t Turn) []string {
+	res := make([]string, 0, len(t.Calls))
+	for _, c := range t.Calls {
+		res = append(res, c.ID+" "+c.Name+" "+c.Command())
+	}
+	return res
+}
+
+func asks(t Turn) []string {
+	res := []string{}
+	if t.Ask != nil {
+		for _, q := range t.Ask.Questions {
+			res = append(res, q.Text)
+		}
+	}
+	return res
+}
+
+func TestTurn_Running(t *testing.T) {
+	rows := []fields{endedAt(0), userAt(1, "fix the bug"), claudeAt(2, callBlock("a", "Bash", fields{"command": "go test"}), callBlock("b", "Read", fields{"file_path": "/x"})),
+		resultAt(3, "a", false), saidAt(4, "tests pass")}
+	got := turnFrom(t, false, nil, rows...)
+	assert.Equal(t, Running, got.State)
+	assert.Equal(t, []Text{{Text: "fix the bug", At: base + 1}}, got.Typed)
+	assert.Equal(t, []any{"tests pass", base + 4.0, base + 1.0, 0.0}, []any{got.Said, got.SaidAt, got.Started, got.Ended})
+	assert.Equal(t, []string{"b Read "}, calls(got))
+	assert.True(t, got.Answered("a"))
+	assert.False(t, got.Answered("b"))
+
+	got = turnFrom(t, false, nil, append(slices.Clip(rows), userAt(5, "next task"))...)
+	assert.Equal(t, []any{"", 0.0}, []any{got.Said, got.SaidAt})
+	assert.Equal(t, "next task", got.LastTyped().Text)
+	assert.Len(t, got.Typed, 2)
+}
+
+func TestTurn_Ended(t *testing.T) {
+	got := turnFrom(t, false, nil, userAt(0, "do it"), saidAt(1, "Done."), endedAt(2))
+	assert.Equal(t, []any{Ended, base + 2.0, "Done.", Cut("")}, []any{got.State, got.Ended, got.Said, got.Cut})
+}
+
+func TestTurn_BuiltInCommandStartsNone(t *testing.T) {
+	got := turnFrom(t, false, nil, userAt(0, "do it"), endedAt(1), userAt(2, "<command-name>/model</command-name>"))
+	assert.Equal(t, []any{Ended, "do it"}, []any{got.State, got.LastTyped().Text})
+}
+
+func TestTurn_CallThatOnlyStartedIsOpen(t *testing.T) {
+	begun := rowAt(1, "call-started", fields{"toolUseId": "a", "name": "Bash", "input": fields{"command": "go test"}})
+	other := claudeAt(2, callBlock("b", "Read", fields{}))
+	call := claudeAt(3, callBlock("a", "Bash", fields{"command": "go test"}))
+	for name, tt := range map[string]struct {
+		rows []fields
+		want []string
+	}{
+		"only started":           {[]fields{begun}, []string{"a Bash go test"}},
+		"with its row":           {[]fields{begun, other, call}, []string{"a Bash go test", "b Read "}},
+		"with its result":        {[]fields{begun, call, resultAt(4, "a", false)}, []string{}},
+		"in a turn that is over": {[]fields{begun, endedAt(4)}, []string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, calls(turnFrom(t, false, nil, append([]fields{userAt(0, "fix it")}, tt.rows...)...)))
+		})
+	}
+}
+
+func TestTurn_OpenQuestions(t *testing.T) {
+	ask := callBlock("q", "AskUserQuestion", fields{"questions": []any{
+		fields{"question": "Rebase?", "header": "Git", "options": []any{fields{"label": "Yes", "description": "rewrites history"}, fields{"label": "No"}}},
+		fields{"question": "Which?", "header": "Pick", "multiSelect": true}}})
+	rows := []fields{userAt(0, "go"), claudeAt(1, textBlock("checking history"), callBlock("b", "Bash", fields{"command": "git log"})), resultAt(2, "b", false),
+		saidAt(3, "the branch is behind."), claudeAt(4, textBlock("two ways to fix it."), ask)}
+	got := turnFrom(t, false, nil, rows...)
+	assert.Equal(t, &Ask{ID: "q", Context: "the branch is behind.\n\ntwo ways to fix it.", Questions: []Question{
+		{Text: "Rebase?", Header: "Git", Options: []Option{{Label: "Yes", About: "rewrites history"}, {Label: "No"}}},
+		{Text: "Which?", Header: "Pick", Multi: true, Options: []Option{}}}}, got.Ask)
+	assert.Empty(t, got.Calls)
+
+	got = turnFrom(t, false, nil, append(slices.Clip(rows), resultAt(5, "q", false))...)
+	assert.Nil(t, got.Ask)
+	assert.True(t, got.Answered("q"))
+}
+
+func TestTurn_QuestionAHookReported(t *testing.T) {
+	asked := &Asked{ID: "q", At: base + 10, Input: json.RawMessage(`{"questions":[{"question":"Merge it?","options":[{"label":"Yes"}]}]}`)}
+	starts, says, asking := userAt(1, "fix"), saidAt(8, "It is fixed."), claudeAt(9, askBlock("Merge it?"))
+	tests := []struct {
+		name string
+		rows []fields
+		cut  bool
+		open bool
+	}{
+		{"only reported", []fields{starts, says}, false, true},
+		{"in the log too", []fields{starts, says, asking}, false, true},
+		{"beside the end of another call", []fields{starts, says, resultAt(12, "other", false)}, false, true},
+		{"answered", []fields{starts, says, asking, resultAt(20, "q", false)}, false, false},
+		{"answered with its row out of sight", []fields{resultAt(12, "other", false)}, true, false},
+		{"answered before a part without times", []fields{{"type": "assistant"}}, true, false},
+		{"closed", []fields{starts, says, userAt(20, "[Request interrupted by user]")}, false, false},
+		{"the turn ended", []fields{starts, says, endedAt(20)}, false, false},
+		{"another turn", []fields{starts, says, userAt(20, "next")}, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := turnFrom(t, tt.cut, asked, tt.rows...)
+			if !tt.open {
+				assert.Nil(t, got.Ask)
+				return
+			}
+			assert.Equal(t, &Ask{ID: "q", Context: "It is fixed.", Questions: []Question{{Text: "Merge it?", Options: []Option{{Label: "Yes"}}}}}, got.Ask)
+		})
+	}
+}
+
+func TestTurn_QuestionClosedWithoutAnAnswer(t *testing.T) {
+	ask, refused := claudeAt(1, askBlock("Merge?")), resultAt(2, "q", true)
+	cut, closed := userAt(4, []any{textBlock("[Request interrupted by user]")}), userAt(4, []any{textBlock("[Request interrupted by user for tool use]")})
+	for name, tt := range map[string]struct {
+		rows []fields
+		want bool
+	}{
+		"closed":                           {[]fields{refused, closed}, true},
+		"refused by a check":               {[]fields{refused, cut}, false},
+		"another call after a refused one": {[]fields{refused, saidAt(3, "Then this."), closed}, false},
+		"a turn after it":                  {[]fields{refused, closed, userAt(5, "go on")}, false},
+		"answered":                         {[]fields{resultAt(2, "q", false), closed}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := turnFrom(t, false, nil, append([]fields{userAt(0, "fix"), ask}, tt.rows...)...)
+			if !tt.want {
+				assert.Empty(t, got.Unanswered)
+				return
+			}
+			assert.Equal(t, []Question{{Text: "Merge?", Options: []Option{{Label: "Yes"}}}}, got.Unanswered)
+			assert.Equal(t, []any{Stopped, Interrupted, base + 4.0}, []any{got.State, got.Cut, got.Ended})
+		})
+	}
+}
+
+func TestTurn_NewOneDropsWhatTheLastOneSaid(t *testing.T) {
+	got := turnFrom(t, false, nil, userAt(0, "one"), saidAt(1, "One is done"), endedAt(2), userAt(3, "two"), userAt(4, "[Request interrupted by user]"))
+	assert.Equal(t, []any{Stopped, Interrupted, "two", "", base + 4.0}, []any{got.State, got.Cut, got.LastTyped().Text, got.Said, got.Ended})
+}
+
+func TestTurn_CutOffByAnAPIError(t *testing.T) {
+	failed := saidAt(2, "API Error: overloaded")
+	failed["isApiErrorMessage"] = true
+	got := turnFrom(t, false, nil, userAt(0, "go"), failed)
+	assert.Equal(t, []any{Stopped, APIError, base + 2.0}, []any{got.State, got.Cut, got.Ended})
+	assert.Equal(t, Ended, turnFrom(t, false, nil, userAt(0, "go"), failed, endedAt(3)).State)
+	assert.Equal(t, Running, turnFrom(t, false, nil, userAt(0, "go"), failed, userAt(3, "again")).State)
+}
+
+func TestTurn_StartedByAReportOfAnAgent(t *testing.T) {
+	report := userAt(2, "the report")
+	report["isMeta"], report["promptSource"] = true, "system"
+	got := turnFrom(t, false, nil, userAt(0, "do it"), endedAt(1), report, claudeAt(3, askBlock("Ship?")))
+	assert.Equal(t, []any{Running, "do it", 0.0}, []any{got.State, got.LastTyped().Text, got.Ended})
+	assert.Equal(t, []string{"Ship?"}, asks(got))
+}
+
+func TestTurn_TextsAreToldByWhereTheyWereTyped(t *testing.T) {
+	got := turnFrom(t, false, nil, userAt(0, "do it"), attachedAt(1, testLabels.User+" use blue"), attachedAt(2, testLabels.Forward+"> shorter"),
+		userAt(3, wokenBy("← done")), queuedAt(4, "human", "and green"))
+	assert.Equal(t, []Text{{Text: "do it", At: base}, {Text: "use blue", At: base + 1, Page: true}, {Text: "and green", At: base + 4}}, got.Typed)
+}
+
+func TestTurn_Noticed(t *testing.T) {
+	note := testLabels.Notice + " a task began"
+	for name, tt := range map[string]struct {
+		mail string
+		want bool
+	}{"only a note": {note, true}, "with other mail": {note + "\n\n← done", true}, "no note": {"← done", false}} {
+		t.Run(name, func(t *testing.T) {
+			got := turnFrom(t, false, nil, userAt(0, "go"), endedAt(1), userAt(2, wokenBy(tt.mail)))
+			assert.Equal(t, []any{Running, tt.want}, []any{got.State, got.Noticed})
+			assert.False(t, turnFrom(t, false, nil, userAt(0, wokenBy(tt.mail)), endedAt(1), userAt(2, "go")).Noticed)
+		})
+	}
+}
+
+func TestTurn_WithoutItsStart(t *testing.T) {
+	bash, interrupt := claudeAt(1, callBlock("b", "Bash", fields{"command": "make x"})), userAt(2, "[Request interrupted by user]")
+	tests := []struct {
+		name  string
+		rows  []fields
+		cut   bool
+		state State
+		calls []string
+		asks  []string
+	}{
+		{"words", []fields{saidAt(1, "busy")}, true, Unknown, []string{}, []string{}},
+		{"words of a whole log", []fields{saidAt(1, "busy")}, false, None, []string{}, []string{}},
+		{"a question", []fields{claudeAt(1, askBlock("Ship?"))}, true, Unknown, []string{}, []string{"Ship?"}},
+		{"a call", []fields{bash}, true, Unknown, []string{"b Bash make x"}, []string{}},
+		{"cut off", []fields{bash, interrupt}, true, Stopped, []string{}, []string{}},
+		{"ended", []fields{bash, endedAt(2)}, true, Ended, []string{}, []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := turnFrom(t, tt.cut, nil, tt.rows...)
+			assert.Equal(t, []any{tt.state, 0.0, tt.calls, tt.asks}, []any{got.State, got.Started, calls(got), asks(got)})
+		})
+	}
+}
