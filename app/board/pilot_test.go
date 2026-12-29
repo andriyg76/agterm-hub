@@ -645,6 +645,17 @@ func TestPilot_ShownClockFollowsTheUserAtOnce(t *testing.T) {
 	})
 }
 
+func TestPilot_AnAnsweredQuestionDoesNotAskTheUserBeforeTheRoundEnds(t *testing.T) {
+	// the page read the state between the end of the clock and the new row, and showed the question as the user's
+	inWindow(t, func(b *bench) {
+		task := cFlown(b)
+		cAsks(b, task, "Now?", "Yes (Recommended)")
+		cPass(b, 5)
+		b.pilot.clocks.Drop(task.ID)
+		assert.NotNil(t, b.shows(StateQuery{}).Tasks[0].Clock)
+	})
+}
+
 func TestPilot_PressAfterTheSwitchWentOffLeavesTheTaskWithIt(t *testing.T) {
 	inWindow(t, func(b *bench) {
 		require.NoError(t, b.SwitchPilot(b.ctx(), true))

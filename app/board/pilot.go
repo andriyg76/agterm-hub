@@ -558,9 +558,9 @@ func (p *pilot) fresh(ctx context.Context, r *Row) (*Row, error) {
 			return r, err
 		}
 		switch now, ok := p.clocks.Now(r.ID); {
-		case !ok || !on:
+		case !on:
 			clock = nil
-		case now.State == autopilot.Running && now.Until != clock.Until:
+		case ok && now.State == autopilot.Running && now.Until != clock.Until:
 			clock = &Clock{State: clock.State, Until: now.Until, Choice: clock.Choice}
 		}
 	}
