@@ -1,14 +1,15 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/go-pkgz/routegroup"
 
@@ -46,6 +47,10 @@ func post[T any](s *Server, do func(ctx context.Context, win Window, req T) (any
 		data, err := body(r, bodyMax)
 		if err != nil {
 			s.refuse(w, r, err)
+			return
+		}
+		if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
+			s.refuse(w, r, malformedError("the request body must be an object"))
 			return
 		}
 		var req T
@@ -118,7 +123,8 @@ func (s *Server) readRoutes(r *routegroup.Bundle) {
 		return win.Details(ctx, number(r, "id"))
 	}))
 	r.HandleFunc("GET /skills", get(s, func(ctx context.Context, win Window, r *http.Request) (any, error) {
-		return win.Skills(ctx, number(r, "task"))
+		list, err := win.Skills(ctx, number(r, "task"))
+		return append([]board.Skill{}, list...), err
 	}))
 	r.HandleFunc("GET /limits", get(s, func(ctx context.Context, win Window, _ *http.Request) (any, error) {
 		return win.Limits(ctx)
@@ -262,13 +268,19 @@ func (s *Server) taskRoutes(r *routegroup.Bundle) {
 
 func (s *Server) questionRoutes(r *routegroup.Bundle) {
 	r.HandleFunc("POST /answer", post(s, func(ctx context.Context, win Window, req board.Answer) (any, error) {
+		if req.Picks == nil && req.Choice == nil {
+			return nil, malformedError("the answer names no option")
+		}
 		takeOver(win, req.Task)
 		res, err := win.Answer(ctx, req)
 		return result{Result: res}, answered(ctx, win, req.Task, err)
 	}))
 	r.HandleFunc("POST /press", post(s, func(ctx context.Context, win Window, req board.Answer) (any, error) {
+		if req.Choice == nil {
+			return nil, malformedError("the answer names no option")
+		}
 		takeOver(win, req.Task)
-		res, err := win.Press(ctx, req.Task, req.Key, req.Choice)
+		res, err := win.Press(ctx, req.Task, req.Key, *req.Choice)
 		return result{Result: res}, answered(ctx, win, req.Task, err)
 	}))
 	r.HandleFunc("POST /close", act(s, func(ctx context.Context, win Window, req board.Close) error {
@@ -327,10 +339,12 @@ func (s *Server) placeRoutes(r *routegroup.Bundle) {
 		return win.OpenFile(ctx, req.Path)
 	}))
 	r.HandleFunc("POST /web", act(s, func(ctx context.Context, win Window, req placeArgs) error {
-		if !strings.HasPrefix(req.URL, "http://") && !strings.HasPrefix(req.URL, "https://") {
+		// url.Parse makes the scheme lowercase and refuses control characters
+		at, err := url.Parse(req.URL)
+		if err != nil || at.Scheme != "http" && at.Scheme != "https" || at.Host == "" {
 			return malformedError("only web addresses open here")
 		}
-		return win.OpenWeb(ctx, req.URL)
+		return win.OpenWeb(ctx, at.String())
 	}))
 	r.HandleFunc("POST /revmux", act(s, func(ctx context.Context, win Window, req placeArgs) error {
 		if !revmuxPage.MatchString(req.URL) {
@@ -357,6 +371,8 @@ func (s *Server) placeRoutes(r *routegroup.Bundle) {
 	}))
 }
 
+var repoName = regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
+
 func (s *Server) itemRoutes(r *routegroup.Bundle) {
 	type forge struct {
 		Forge string `json:"forge"`
@@ -373,6 +389,12 @@ func (s *Server) itemRoutes(r *routegroup.Bundle) {
 			return refused(win.BeginAll(ctx, req.Items, req.Text, req.Pilot)), nil
 		}
 		return done{OK: true}, win.Begin(ctx, req.Item, req.Text, req.Pilot)
+	}))
+	r.HandleFunc("POST /review-link", act(s, func(ctx context.Context, win Window, req board.Linked) error {
+		if !repoName.MatchString(req.Repo) || !slices.Contains([]string{"pull", "issues", "discussions"}, req.Kind) || req.Number < 1 {
+			return malformedError("no such item")
+		}
+		return win.ReviewLink(ctx, req)
 	}))
 	r.HandleFunc("POST /hide", act(s, func(ctx context.Context, win Window, req itemArgs) error {
 		return win.Hide(ctx, req.Item, req.Changed, true)

@@ -125,6 +125,9 @@ import (
 //			RevealFunc: func(ctx context.Context, path string) error {
 //				panic("mock out the Reveal method")
 //			},
+//			ReviewLinkFunc: func(ctx context.Context, item board.Linked) error {
+//				panic("mock out the ReviewLink method")
+//			},
 //			SaveDraftFunc: func(ctx context.Context, draft store.Draft) error {
 //				panic("mock out the SaveDraft method")
 //			},
@@ -305,6 +308,9 @@ type WindowMock struct {
 
 	// RevealFunc mocks the Reveal method.
 	RevealFunc func(ctx context.Context, path string) error
+
+	// ReviewLinkFunc mocks the ReviewLink method.
+	ReviewLinkFunc func(ctx context.Context, item board.Linked) error
 
 	// SaveDraftFunc mocks the SaveDraft method.
 	SaveDraftFunc func(ctx context.Context, draft store.Draft) error
@@ -640,6 +646,13 @@ type WindowMock struct {
 			// Path is the path argument value.
 			Path string
 		}
+		// ReviewLink holds details about calls to the ReviewLink method.
+		ReviewLink []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Item is the item argument value.
+			Item board.Linked
+		}
 		// SaveDraft holds details about calls to the SaveDraft method.
 		SaveDraft []struct {
 			// Ctx is the ctx argument value.
@@ -843,6 +856,7 @@ type WindowMock struct {
 	lockRestartClock sync.RWMutex
 	lockRestore      sync.RWMutex
 	lockReveal       sync.RWMutex
+	lockReviewLink   sync.RWMutex
 	lockSaveDraft    sync.RWMutex
 	lockSaveImage    sync.RWMutex
 	lockSavePlace    sync.RWMutex
@@ -2187,6 +2201,42 @@ func (mock *WindowMock) RevealCalls() []struct {
 	mock.lockReveal.RLock()
 	calls = mock.calls.Reveal
 	mock.lockReveal.RUnlock()
+	return calls
+}
+
+// ReviewLink calls ReviewLinkFunc.
+func (mock *WindowMock) ReviewLink(ctx context.Context, item board.Linked) error {
+	if mock.ReviewLinkFunc == nil {
+		panic("WindowMock.ReviewLinkFunc: method is nil but Window.ReviewLink was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		Item board.Linked
+	}{
+		Ctx:  ctx,
+		Item: item,
+	}
+	mock.lockReviewLink.Lock()
+	mock.calls.ReviewLink = append(mock.calls.ReviewLink, callInfo)
+	mock.lockReviewLink.Unlock()
+	return mock.ReviewLinkFunc(ctx, item)
+}
+
+// ReviewLinkCalls gets all the calls that were made to ReviewLink.
+// Check the length with:
+//
+//	len(mockedWindow.ReviewLinkCalls())
+func (mock *WindowMock) ReviewLinkCalls() []struct {
+	Ctx  context.Context
+	Item board.Linked
+} {
+	var calls []struct {
+		Ctx  context.Context
+		Item board.Linked
+	}
+	mock.lockReviewLink.RLock()
+	calls = mock.calls.ReviewLink
+	mock.lockReviewLink.RUnlock()
 	return calls
 }
 

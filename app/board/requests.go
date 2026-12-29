@@ -39,7 +39,7 @@ type Answer struct {
 	Task   int64  `json:"task"`
 	Key    string `json:"key"` // the prompt the user saw
 	Picks  []Pick `json:"picks"`
-	Choice int    `json:"choice"`
+	Choice *int   `json:"choice"`
 }
 
 // Pick is the answer to one question of a dialog: places of options from 0, or words of the user's own.
@@ -68,6 +68,13 @@ type CardAnswer struct {
 	Picks []string `json:"picks"`
 	Text  string   `json:"text"`
 	None  bool     `json:"none"`
+}
+
+// Linked is a PR, an issue or a discussion at GitHub a link on the page leads to.
+type Linked struct {
+	Repo   string `json:"repo"` // owner/name
+	Kind   string `json:"kind"` // as in the address
+	Number int    `json:"number"`
 }
 
 // Refusal is why one of several tasks or items was left out.

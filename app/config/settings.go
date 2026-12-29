@@ -16,11 +16,14 @@ type Settings struct {
 	UserName  string   `set:"user-name" group:"You" title:"Your name" about:"How the texts for the agents call you. Empty for “the user”."`
 	OwnOwners []string `set:"own-owners" group:"You" title:"Your accounts" about:"Owners left out of the short name of a repo, such as your GitHub account."`
 
-	Claude      []string `set:"claude" group:"Agents" title:"Claude Code" default:"claude" about:"Commands that start Claude Code. The first one is for new tasks. Add COMMAND=FOLDER when one uses another config folder than ~/.claude."`
-	Codex       string   `set:"codex" group:"Agents" title:"Codex" default:"codex" about:"Command that starts Codex."`
-	Agy         string   `set:"agy" group:"Agents" title:"Antigravity" default:"agy" about:"Command that starts the Antigravity CLI."`
-	PeerAgent   bool     `set:"peer-agent" group:"Agents" title:"Second agent" default:"true" about:"A new task gets the agent that runs beside Claude in the project’s own session."`
-	AccountFull int      `set:"account-full" group:"Agents" title:"Switch accounts at" default:"0" min:"0" max:"100" unit:"%" about:"A new task starts on the next Claude command once the week of the first one is used this far. 0 never switches."`
+	Claude           []string `set:"claude" group:"Agents" title:"Claude Code" default:"claude" about:"Commands that start Claude Code. The first one is for new tasks. Add COMMAND=FOLDER when one uses another config folder than ~/.claude."`
+	Codex            string   `set:"codex" group:"Agents" title:"Codex" default:"codex" about:"Command that starts Codex."`
+	Agy              string   `set:"agy" group:"Agents" title:"Antigravity" default:"agy" about:"Command that starts the Antigravity CLI."`
+	PeerAgent        bool     `set:"peer-agent" group:"Agents" title:"Second agent" default:"false" about:"A new task gets the agent that runs beside Claude in the project’s own session."`
+	PermissionMode   string   `set:"permission-mode" group:"Agents" title:"Permission mode" kind:"choice" of:"own,default,acceptEdits,plan,auto" default:"own" about:"The mode a new Claude session starts in. Own is the one of your Claude settings."`
+	LimitsCommand    string   `set:"limits-command" group:"Agents" title:"Weekly limits" about:"A command that prints how much of its week each account has used, as docs/settings.md says. Empty for no limits on the page."`
+	DeliveredCommand string   `set:"delivered-command" group:"Agents" title:"After a delivery" about:"A command that runs after a session took a text from the page. Empty for none."`
+	AccountFull      int      `set:"account-full" group:"Agents" title:"Switch accounts at" default:"0" min:"0" max:"100" unit:"%" about:"A new task starts on the next Claude command once the week of the first one is used this far. 0 never switches."`
 
 	SupervisorCommand string `set:"supervisor-command" group:"Supervisor" title:"Command" about:"Command that starts the Claude under the page. Empty for the first one of Claude Code."`
 	SupervisorModel   string `set:"supervisor-model" group:"Supervisor" title:"Model" about:"Model of that Claude. Empty for the default of the command."`
@@ -40,7 +43,11 @@ type Settings struct {
 	GitlabHosts  []string `set:"gitlab-hosts" group:"GitHub and GitLab" title:"GitLab hosts" default:"gitlab.com" about:"Hosts that run GitLab."`
 	GiteaHosts   []string `set:"gitea-hosts" group:"GitHub and GitLab" title:"Gitea hosts" about:"Hosts that run Gitea or Forgejo."`
 	ForgeMinutes int      `set:"forge-minutes" group:"GitHub and GitLab" title:"Look every" default:"10" min:"2" max:"1440" unit:"min" about:"How often they are read. A press on the time of the last look reads them at once."`
-	Judge        string   `set:"judge" group:"GitHub and GitLab" title:"Judge" kind:"choice" of:"claude,codex,rules" default:"claude" about:"Who decides whether an item needs you. Claude and Codex read its thread, on your subscription. Rules go by who wrote last and send nothing anywhere."`
+	Judge        string   `set:"judge" group:"GitHub and GitLab" title:"Judge" kind:"choice" of:"claude,codex,agy,jev,rules" default:"claude" about:"Who decides whether an item of a public repo at GitHub needs you. The agents read its thread on your subscription, jev is a service that needs a key, and rules go by who wrote last and send nothing anywhere."`
+	JudgePrivate string   `set:"judge-private" group:"GitHub and GitLab" title:"Judge of private repos" kind:"choice" of:"same,claude,codex,agy,jev,rules" default:"same" about:"The same for private repos at GitHub. With jev as the judge, same is claude, so private threads go to jev only when you choose it here."`
+	JudgeGitlab  string   `set:"judge-gitlab" group:"GitHub and GitLab" title:"Judge of GitLab issues" kind:"choice" of:"same,claude,codex,agy,jev,rules" default:"same" about:"The same for GitLab. With jev as the judge, same is claude."`
+	JudgeModels  []string `set:"judge-models" group:"GitHub and GitLab" title:"Models of the judges" default:"claude=haiku" about:"AGENT=MODEL for each agent that shall not judge with its default model."`
+	JevKeyFile   string   `set:"jev-key-file" group:"GitHub and GitLab" title:"Key for jev" about:"Path of a file that holds the key and nothing else."`
 
 	Summaries    bool   `set:"summaries" group:"Reviews" title:"Say what a review is about" default:"true" about:"A Claude without tools writes one or two sentences on the card of a review and of a long command. A draft can only be approved on its card with them."`
 	SummaryModel string `set:"summary-model" group:"Reviews" title:"Model" default:"sonnet" about:"Model that writes them."`
@@ -88,6 +95,10 @@ func (o Option) clean(value string) (string, error) {
 	value = strings.TrimSpace(value)
 	if strings.ContainsFunc(value, func(r rune) bool { return r < ' ' || r == 0x7f }) {
 		return "", fmt.Errorf("%s has to be one line", o.Title)
+	}
+	// the file quotes with it, and no setting needs one
+	if strings.Contains(value, "`") {
+		return "", fmt.Errorf("%s cannot have a backtick in it", o.Title)
 	}
 	switch o.Kind {
 	case "number":

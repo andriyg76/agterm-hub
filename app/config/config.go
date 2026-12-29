@@ -228,6 +228,9 @@ func parse(data []byte) ([]Option, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse: %w", err)
 	}
+	if names := file.SectionStrings(); len(names) > 1 {
+		return nil, fmt.Errorf("the file has no sections, so take [%s] out", names[1])
+	}
 	opts := options()
 	for _, key := range file.Section("").Keys() {
 		i := slices.IndexFunc(opts, func(o Option) bool { return o.Name == key.Name() })
@@ -288,7 +291,7 @@ func withLine(text, name, line string) string {
 
 // quoted keeps the parser from taking a quote or a backslash in a value for its own.
 func quoted(value string) string {
-	if strings.ContainsAny(value, "\"'`\\") && !strings.Contains(value, "`") {
+	if strings.ContainsAny(value, `"'\`) {
 		return "`" + value + "`"
 	}
 	return value

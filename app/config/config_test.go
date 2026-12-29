@@ -28,7 +28,9 @@ func TestLoad_RefusesWhatItCannotUse(t *testing.T) {
 		{"out of range", "autopilot-seconds = 0", "Autopilot waits has to be a number from 3 to 600"},
 		{"no number", "file-minutes = soon", "Completed tasks stay has to be a number"},
 		{"no switch", "summaries = perhaps", "is either true or false"},
-		{"no such choice", "judge = me", "Judge is one of claude, codex, rules"},
+		{"a section", "[page]\nfile-minutes = 9", "take [page] out"},
+		{"a backtick", "user-name = a`b", "cannot have a backtick"},
+		{"no such choice", "judge = me", "Judge is one of claude, codex, agy, jev, rules"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

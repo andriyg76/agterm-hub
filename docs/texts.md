@@ -1,0 +1,108 @@
+# Texts
+
+What the hub tells the supervisor and the sessions stands in text files that are built into the program. A file of the
+same name in the `texts` folder of your settings takes the place of the built-in one. A change counts from the next text
+on; the supervisor reads its rules when it starts.
+
+A text of yours that has an error is left out: the log says why, and the built-in one is used.
+
+## How they are written
+
+They are Markdown or plain text with [placeholders of Go templates](https://pkg.go.dev/text/template). These work in
+every text:
+
+| Placeholder | What it gives |
+|---|---|
+| `{{.User}}` | the setting `user-name`, or “the user” |
+| `{{cap .User}}` | the same with a capital, for the start of a sentence |
+| `{{.Hub}}` | the path of the hub’s program, for a command |
+| `{{.Typed}}` | the label on a text that was typed to a session |
+| `{{template "NAME" .}}` | another text of this list, by its name without `.md` |
+
+Two limits to know:
+
+- A session gets most of these by a hook, and Claude Code shows it 10,000 characters of what all its hooks add at once.
+  A text that is much longer than the built-in one can push another one out of sight.
+- The labels that start a mail, such as “From the user, typed in agterm-hub:”, are no texts of this list. The hub finds
+  its own mail in the transcripts by them.
+
+## The supervisor
+
+| Text | What it is for |
+|---|---|
+| `supervisor.md` | the rules of the Claude under the page: its commands, what is work and what is a question |
+| `chat.md` | the subagent that answers the questions of one chat, with the head Claude Code wants in such a file |
+
+## A session at work
+
+| Text | What it is for |
+|---|---|
+| `report.md` | a new task: the commands that say where it stands, how to ask, how to finish |
+| `followed.md` | a session that was at work already and was added to the page |
+| `joined.md` | a session another program opened and added: it is asked for its result alone |
+| `continues.md` | a completed task that goes on in a new session. Ends with `report.md` |
+| `passed-on.md` | the same, for a text the supervisor passed on. Ends with `continues.md` |
+| `resumed.md` | a paused task that goes on in the same conversation |
+| `past.md` | stands before the record of another task that a session looks up |
+| `read-all.md` | stands before a record too long to be shown at once |
+| `decide.md` | what autopilot answers when the session recommended nothing |
+
+## With a text you type
+
+| Text | What it is for |
+|---|---|
+| `answer-first.md` | asks for an answer on the page before the work |
+| `own-task.md` | when such a text is a task of its own |
+| `skill.md` | added when the text has a `/name` |
+| `forwarded.md` | what a text is that the supervisor passed on, right after its label |
+
+## Tasks at the same time
+
+| Text | What it is for |
+|---|---|
+| `neighbor.md` | tells two tasks of each other, and how they settle who goes first |
+| `neighbor-again.md` | stands after the first line of `neighbor.md` for each further task in one mail |
+
+`neighbor.md` has more placeholders: `{{.Joins}}` is whether the other task just started, `{{.Project}}` its project,
+empty when it is the same one, `{{.Title}}`, `{{.Task}}` its number, `{{.Session}}`, and `{{.Own}}` the number of the task
+that reads it. Its first line has to say which task it is about. Blank lines in it are left out.
+
+## A task from GitHub, GitLab or Gitea
+
+These have two more placeholders: `{{.Link}}` is the address of the item, `{{.About}}` its short name, such as “app PR 5”.
+
+| Text | What it is for |
+|---|---|
+| `review-item.md` | what a task starts with that reviews a PR. It stands there as your words, so it can call a skill of yours: `/my-review {{.Link}}` |
+| `work-item.md` | the same for an issue to work on |
+| `typed-item.md` | goes with words you typed at an item. Ends with `report.md` |
+
+Keep `{{.Link}}` in the first two, since the session gets the address from nowhere else.
+
+## The card of a review and of a long command
+
+| Text | What it is for |
+|---|---|
+| `summary-review.md` | how the Claude without tools says what a review is about |
+| `summary-command.md` | how it says what a command does that waits for your yes |
+
+These two are used as they are, with no placeholders.
+
+## Parts
+
+Pieces that several of the texts above share, in `texts/parts`. Change one there and it changes in all of them.
+
+| Text | What it is for |
+|---|---|
+| `parts/stage.md` | the command `stage` |
+| `parts/plan.md` | the command `plan` |
+| `parts/left.md` | what `--left` means |
+| `parts/moved.md` | the command `moved` |
+| `parts/outcome.md` | when a result is `--good` or `--bad` |
+| `parts/complete.md` | what keeps a task open and what does not |
+| `parts/answer.md` | when a result is an `--answer` |
+| `parts/confirm.md` | how to ask for an approval |
+| `parts/new-task.md` | that a later text can be a task of its own |
+| `parts/other-work.md` | how to tell such a text, and the command that opens the task |
+| `parts/commands.md` | commands in a text are marked as code |
+| `parts/pictures.md` | how to show a picture on the page |

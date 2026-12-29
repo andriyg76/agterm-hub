@@ -24,7 +24,7 @@ const testToken = "secret"
 
 func newServer(t *testing.T, win *mocks.WindowMock) *Server {
 	t.Helper()
-	page, err := NewPage("", func() Forges { return Forges{Gitea: []string{}, Own: []string{}} })
+	page, err := NewPage("", func() Settings { return Settings{Clock: 10} })
 	require.NoError(t, err)
 	return New(func(token string) (Window, bool) { return win, token == testToken }, page)
 }
@@ -148,6 +148,13 @@ func TestServer_RefusesWhatThePageNeverSends(t *testing.T) {
 		{"no body", "/api/drop", "", 400},
 		{"too much", "/api/drop", `{"x":"` + strings.Repeat("a", bodyMax) + `"}`, 400},
 		{"no object", "/api/drop", `[1]`, 400},
+		{"null", "/api/autopilot", `null`, 400},
+		{"no option of a prompt", "/api/press", `{"task":1,"key":"k"}`, 400},
+		{"no answer", "/api/answer", `{"task":1,"key":"k"}`, 400},
+		{"an address without a host", "/api/web", `{"url":"http://"}`, 400},
+		{"an address over two lines", "/api/web", `{"url":"https://a.example\n/x"}`, 400},
+		{"a repo with more", "/api/review-link", `{"repo":"a/b/c","kind":"pull","number":1}`, 400},
+		{"no kind of item", "/api/review-link", `{"repo":"a/b","kind":"wiki","number":1}`, 400},
 		{"no number", "/api/drop", `{"task":"7"}`, 400},
 		{"unknown path", "/api/nothing", `{}`, 404},
 		{"unknown view", "/api/draft", `{"view":"feedback","text":"a"}`, 400},

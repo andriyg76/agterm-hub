@@ -1,0 +1,1 @@
+Put --good or --bad after the text, which colors it on the page by how it came out for {{.User}}. Good is work that is done, fixed, merged or approved. Bad is work that failed or could not be done, or a review that asks for changes. Neither is for the neutral, such as an answer, a posted reply, or nothing to do

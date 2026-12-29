@@ -1,0 +1,1 @@
+A PNG or JPEG named by its full path in any of these texts shows as a picture under it, best as [what it shows](/full/path.png). Name one when it shows {{.User}} the result or what you ask about, such as a screen you changed, and none that you made only for your own checks. The page keeps a copy.

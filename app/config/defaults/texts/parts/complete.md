@@ -1,0 +1,1 @@
+A release, a later task or another session’s work never delays it: mention it in the result. Only a step of this task’s own that has to wait for one keeps the task open, such as an install after a release

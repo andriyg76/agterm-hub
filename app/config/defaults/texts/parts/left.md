@@ -1,0 +1,1 @@
+--left is your estimate of the minutes of work left until all of the task is done, with the tests, the reviews and the merge still to come and without the time it waits for {{.User}} or for something outside this session. It is a whole number, 1 or more, also at the last step. The bar on the page moves by it, so give the number as it looks now each time, also when it grew

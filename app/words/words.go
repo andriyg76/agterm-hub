@@ -1,0 +1,290 @@
+// Package words fills the texts that tell the supervisor and the sessions how to work, and puts together what a
+// session is mailed.
+package words
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"text/template"
+	"unicode"
+	"unicode/utf8"
+
+	log "github.com/go-pkgz/lgr"
+
+	"github.com/umputun/agterm-hub/app/config"
+)
+
+const (
+	folder    = "texts/"
+	extension = ".md"
+	// filledMax ends a text that includes itself.
+	filledMax = 1 << 20
+)
+
+// common are the placeholders every text has.
+type common struct {
+	User  string // the name of the user, or "the user"
+	Hub   string // the command of the hub, ready for a shell
+	Typed string // the label on what the user types to a session
+}
+
+// Item is what a task from a forge is about.
+type Item struct {
+	Link  string
+	About string // "app PR 5"
+}
+
+// Neighbor is another task at work in the window, as the session of task Own is told of it.
+type Neighbor struct {
+	Joins   bool   // it started just now, else it was there before
+	Project string // the name of its project, empty when it is the one of task Own
+	Title   string
+	Task    int64
+	Session string
+	Own     int64
+}
+
+type itemText struct {
+	common
+	Item
+}
+
+type neighborText struct {
+	common
+	Neighbor
+}
+
+// Words fills the texts. A change of a setting or of a file counts from the next text on.
+type Words struct {
+	cfg *config.Config
+	hub string
+
+	mu   sync.Mutex
+	told map[string]string // the last error logged for each text
+}
+
+// plain is a path no shell reads anything into. The tilde is left out, since quotes would take its meaning away.
+var plain = regexp.MustCompile(`^[\w@%+=:,./-]+$`)
+
+// New takes the path of the running program, which the sessions call.
+func New(cfg *config.Config, hub string) *Words {
+	if !plain.MatchString(hub) {
+		hub = "'" + strings.ReplaceAll(hub, "'", `'\''`) + "'"
+	}
+	return &Words{cfg: cfg, hub: hub, told: map[string]string{}}
+}
+
+// Supervisor is the rules of the Claude under the page, its CLAUDE.md.
+func (w *Words) Supervisor() string { return w.fill("supervisor", w.common()) }
+
+// Chat is the definition of the subagent that answers one chat.
+func (w *Words) Chat() string { return w.fill("chat", w.common()) }
+
+// Report tells the session of a new task how to say where it stands.
+func (w *Words) Report() string { return w.fill("report", w.common()) }
+
+// Joined asks a session that another program opened for its result alone.
+func (w *Words) Joined() string { return w.fill("joined", w.common()) }
+
+// Followed asks a session that was already at work for its progress too.
+func (w *Words) Followed() string { return w.fill("followed", w.common()) }
+
+// Continues is Report for a completed task that goes on in a new session.
+func (w *Words) Continues() string { return w.fill("continues", w.common()) }
+
+// PassedOn is Continues for a text that the supervisor passed on.
+func (w *Words) PassedOn() string { return w.fill("passed-on", w.common()) }
+
+// Resumed tells the session of a paused task that it goes on.
+func (w *Words) Resumed() string { return w.fill("resumed", w.common()) }
+
+// Past stands before the record of another task.
+func (w *Words) Past() string { return w.fill("past", w.common()) }
+
+// ReadAll stands before a record so long that Claude Code shows only its start.
+func (w *Words) ReadAll() string { return w.fill("read-all", w.common()) }
+
+// Decide is what autopilot answers when nothing is recommended.
+func (w *Words) Decide() string { return w.fill("decide", w.common()) }
+
+// ReviewItem is what a task starts with that reviews an item. It stands as the user's own words.
+func (w *Words) ReviewItem(it Item) string { return w.fill("review-item", itemText{w.common(), it}) }
+
+// WorkItem is what a task starts with that works on an item. It stands as the user's own words.
+func (w *Words) WorkItem(it Item) string { return w.fill("work-item", itemText{w.common(), it}) }
+
+// TypedItem is the brief for words the user typed at an item, with Report in it.
+func (w *Words) TypedItem(it Item) string { return w.fill("typed-item", itemText{w.common(), it}) }
+
+// Neighbor tells one task of another one. It is one paragraph, since a blank line reads as the start of other mail.
+func (w *Words) Neighbor(n Neighbor) string {
+	for _, field := range []*string{&n.Project, &n.Title, &n.Session} {
+		*field = strings.Join(strings.Fields(*field), " ")
+	}
+	return paragraph(w.fill("neighbor", neighborText{w.common(), n}))
+}
+
+// NeighborAgain is a text of Neighbor cut down to its first line, for the second and later ones in one piece of mail.
+// Claude Code shows 10,000 characters of that.
+func (w *Words) NeighborAgain(text string) string {
+	first, _, _ := strings.Cut(text, "\n")
+	return paragraph(first + " " + w.fill("neighbor-again", w.common()))
+}
+
+// Problems are the errors in the user's own texts by the name of the text. In place of these the built-in ones are used.
+func (w *Words) Problems() map[string]string {
+	res := map[string]string{}
+	for name := range w.samples() {
+		file := folder + name + extension
+		own, err := w.cfg.Text(file)
+		if err == nil {
+			err = w.Check(file, own)
+		}
+		if err != nil {
+			res[file] = err.Error()
+		}
+	}
+	return res
+}
+
+// Check says what is wrong with a text the user wants to have in place of the built-in one, named as in config. Names
+// of other packages pass.
+func (w *Words) Check(file, text string) error {
+	name := strings.TrimSuffix(strings.TrimPrefix(file, folder), extension)
+	data, ok := w.samples()[name]
+	if !ok || path.Join(folder, name+extension) != file {
+		return nil
+	}
+	_, _, err := w.try(name, data, map[string]string{name: text})
+	return err
+}
+
+func (w *Words) common() common {
+	user := strings.TrimSpace(w.cfg.Settings().UserName)
+	if user == "" {
+		user = "the user"
+	}
+	return common{User: user, Hub: w.hub, Typed: LabelTyped}
+}
+
+// samples are all texts of this package, each with values like those it gets. A part gets those that every text has.
+func (w *Words) samples() map[string]any {
+	c := w.common()
+	it := itemText{c, Item{Link: "https://example.com/owner/app/pull/5", About: "app PR 5"}}
+	res := map[string]any{
+		"review-item": it, "work-item": it, "typed-item": it,
+		"neighbor": neighborText{c, Neighbor{Joins: true, Project: "app", Title: "fix the build", Task: 2, Session: "S2", Own: 1}},
+	}
+	for _, name := range []string{"supervisor", "chat", "report", "joined", "followed", "continues", "passed-on", "resumed",
+		"past", "read-all", "neighbor-again", "decide", "forwarded", "answer-first", "own-task", "skill",
+		"parts/stage", "parts/left", "parts/plan", "parts/confirm", "parts/other-work", "parts/new-task", "parts/commands",
+		"parts/pictures", "parts/outcome", "parts/complete", "parts/answer", "parts/moved"} {
+		res[name] = c
+	}
+	return res
+}
+
+// fill gives a text with its placeholders filled. A text or part of the user that fails is left out for the built-in one.
+func (w *Words) fill(name string, data any) string {
+	own := w.own()
+	for {
+		res, bad, err := w.try(name, data, own)
+		if err == nil {
+			return res
+		}
+		if len(own) == 0 {
+			log.Printf("[ERROR] the built-in text %s cannot be filled: %v", name, err)
+			return ""
+		}
+		if _, ok := own[bad]; ok {
+			w.report(bad, err)
+			delete(own, bad)
+			continue
+		}
+		// nobody can tell which one it was, such as with parts that include each other
+		w.report(name, err)
+		clear(own)
+	}
+}
+
+// own are the texts the user has in place of the built-in ones.
+func (w *Words) own() map[string]string {
+	res := map[string]string{}
+	for name := range w.samples() {
+		file := folder + name + extension
+		text, err := w.cfg.Text(file)
+		if err != nil {
+			w.report(name, err)
+			continue
+		}
+		if builtin, err := w.cfg.Builtin(file); err == nil && text != builtin {
+			res[name] = text
+		}
+	}
+	return res
+}
+
+// try fills one text with all others at hand as its parts. On an error bad is the text that has it, as far as known.
+func (w *Words) try(name string, data any, own map[string]string) (res, bad string, err error) {
+	set := template.New("").Funcs(template.FuncMap{"cap": capital})
+	for _, part := range slices.Sorted(maps.Keys(w.samples())) {
+		text, ok := own[part]
+		if !ok {
+			if text, err = w.cfg.Builtin(folder + part + extension); err != nil {
+				return "", part, fmt.Errorf("read the built-in text: %w", err)
+			}
+		}
+		if _, err = set.New(part).Parse(strings.TrimSpace(text)); err != nil {
+			return "", part, fmt.Errorf("parse %s: %w", part, err)
+		}
+	}
+	var out limited
+	if err := set.ExecuteTemplate(&out, name, data); err != nil {
+		if failed, ok := errors.AsType[template.ExecError](err); ok {
+			bad = failed.Name
+		}
+		return "", bad, fmt.Errorf("fill %s: %w", name, err)
+	}
+	return strings.TrimSpace(out.String()), "", nil
+}
+
+// report logs what is wrong with a text once, since a text is filled for each mail.
+func (w *Words) report(name string, err error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.told[name] == err.Error() {
+		return
+	}
+	w.told[name] = err.Error()
+	log.Printf("[WARN] your own text %s%s%s is left out, the built-in one is used: %v", folder, name, extension, err)
+}
+
+// limited is a buffer that takes no endless text.
+type limited struct{ strings.Builder }
+
+func (l *limited) Write(p []byte) (int, error) {
+	if l.Len()+len(p) > filledMax {
+		return 0, errors.New("the text has no end, it seems to include itself")
+	}
+	return l.Builder.Write(p) //nolint:wrapcheck // it never fails
+}
+
+// capital is for a name at the start of a sentence, which can be "the user".
+func capital(s string) string {
+	r, size := utf8.DecodeRuneInString(s)
+	if size == 0 {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[size:]
+}
+
+// paragraph leaves the blank lines out.
+func paragraph(text string) string {
+	return strings.Join(slices.DeleteFunc(splitLines(text), func(line string) bool { return strings.TrimSpace(line) == "" }), "\n")
+}

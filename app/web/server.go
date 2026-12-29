@@ -117,6 +117,8 @@ type places interface {
 type items interface {
 	CheckForge(forge string)
 	Begin(ctx context.Context, item int64, text string, pilot int) error
+	// ReviewLink starts a review of what a session named.
+	ReviewLink(ctx context.Context, item board.Linked) error
 	BeginAll(ctx context.Context, items []int64, text string, pilot int) []board.Refusal
 	Hide(ctx context.Context, item int64, changed string, hide bool) error
 	SeeItem(ctx context.Context, item int64, changed string) error

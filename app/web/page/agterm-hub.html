@@ -1202,7 +1202,7 @@ code { font-family:var(--mono); font-size:.92em }
   });
   // html off escapes raw HTML in agent text, and an image would fetch whatever address the reply holds
   const md = window.markdownit({ html: false, breaks: true, linkify: true }).disable(['image', 'autolink', 'reference']);
-  // only an address written in full is a link: a file name such as agterm-hub.py reads as a host too
+  // only an address written in full is a link: a file name such as run.py reads as a host too
   md.linkify.set({ fuzzyLink: false, fuzzyEmail: false }).add('ftp:', null).add('mailto:', null).add('//', null);
   // by hand, since a pattern tied to the end starts again at each sign of a long run, and a message could stop the page with one
   function trimmed(text, signs) {
@@ -1271,8 +1271,8 @@ code { font-family:var(--mono); font-size:.92em }
   let state = { tasks: [], chats: [], find: '', talk: { chat: 0, lines: [], older: [] }, given: [], said: [], completed: [], events: [], day: null, forges: [], projects: [], attention: null, style: {} };
   // where he was before this load. a restarted server has another port, so the browser's own storage would not have it
   const left = /*__PLACE__*/{};
-  // hosts by what runs there, and the accounts whose name is left out of a repo's
-  const forges = /*__FORGES__*/{};
+  // gitea: hosts that run it, own: accounts left out of the name of a repo, clock: seconds until autopilot answers
+  const settings = /*__SETTINGS__*/{};
   const FORGES = { github: 'GitHub', gitlab: 'GitLab' };
   // chat is the open one, 0 while the box starts a new one
   let view = left.view in FORGES ? 'attention' : ['chat', 'attention'].includes(left.view) ? left.view : 'tasks', showDone = left.view === 'completed', byProject = { tasks: !!(left.tasks_sorted ?? true), completed: !!left.sorted, github: !!left.github_sorted, gitlab: !!left.gitlab_sorted }, chat = left.chat || 0;
@@ -1595,8 +1595,7 @@ code { font-family:var(--mono); font-size:.92em }
   }
   const flew = (t) => over(t) ? t.flew : pilots(t) && byItself(t.pilot);
   const drawWheel = (t) => flew(t) ? wheel(over(t) ? 'Ran on autopilot' : 'On autopilot') : '';
-  // the same as SECONDS in autopilot.py
-  const CLOCK_SECONDS = 10;
+  const CLOCK_SECONDS = settings.clock;
   // it moves by itself between two draws
   function runsOut(n, until) {
     n.classList.add('drains');
@@ -1679,7 +1678,7 @@ code { font-family:var(--mono); font-size:.92em }
     const m = Math.floor(seconds / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
     return m < 1 ? 'under 1m' : h < 1 ? `${m}m` : d < 1 ? `${h}h ${m % 60}m` : `${d}d ${h % 24}h`;
   }
-  // how full a bar is at this moment, the rule of `share` in store.py
+  // how full a bar is at this moment, the rule of Share in app/store
   function share(pace) {
     const ran = (pace.spent + (pace.since ? Math.max(0, Date.now() / 1000 - pace.since) : 0)) / pace.left;
     return pace.at + (47 / 48 - pace.at) * (ran < 1 ? .9 * ran : 1 - .1 * Math.exp(-9 * (ran - 1)));
@@ -1711,7 +1710,7 @@ code { font-family:var(--mono); font-size:.92em }
   // his question and what stopped it come before where the work is
   const about = (t, read = plain) => running(t) ? `${read(toCome(t.clock))}. ${read(t.line, t.name)}` : t.sending && !waits(t) && t.state !== 'stopped' ? 'Handing it your message…' : !quietState(t) && !waits(t) && !t.aside && !['finalizing', 'waiting'].includes(t.state) && read(step(t)) || read(t.line || t.now?.text || '', t.name);
 
-  // a message's images are the paths on its last lines, the rule of Images in agterm-hub.py
+  // a message's images are the paths on its last lines, the rule of app/images
   const isImage = (line) => line.startsWith(imageDir + '/') && /^[0-9a-f]{32}\.(png|jpg)$/.test(line.slice(imageDir.length + 1));
   function split(message) {
     const lines = message.split('\n'), images = [];
@@ -4124,8 +4123,8 @@ code { font-family:var(--mono); font-size:.92em }
   function shortName(url, project) {
     const { host, pathname } = new URL(url), item = pathname.match(/^\/(.+?)\/(?:-\/)?(pulls?|merge_requests|issues|work_items|discussions)\/(\d+)(?=\/|$)/), parts = pathname.split('/').filter(Boolean).map((p) => /^[0-9a-f]{40}$/.test(p) ? p.slice(0, 7) : p);
     const number = item && (item[2] === 'merge_requests' ? '!' : '#') + item[3];
-    if (host !== 'github.com' && !forges.gitea.includes(host)) return item && !item[1].includes('/-/') ? `${host}/${item[1]}${number}` : [host, ...parts.slice(0, Math.max(parts.indexOf('-'), 0)), ...parts.slice(-2)].join('/');
-    const [owner, repo, ...path] = parts, own = forges.own.includes(owner), end = path.slice(-2);
+    if (host !== 'github.com' && !settings.gitea.includes(host)) return item && !item[1].includes('/-/') ? `${host}/${item[1]}${number}` : [host, ...parts.slice(0, Math.max(parts.indexOf('-'), 0)), ...parts.slice(-2)].join('/');
+    const [owner, repo, ...path] = parts, own = settings.own.includes(owner), end = path.slice(-2);
     if (item?.[1] === `${owner}/${repo}`) return [own ? '' : owner, own && repo === project ? '' : repo].filter(Boolean).join('/') + number;
     return [own ? '' : owner, own && repo === project && end.length ? '' : repo, ...end].filter(Boolean).join('/') || host;
   }
@@ -5155,7 +5154,7 @@ code { font-family:var(--mono); font-size:.92em }
     picture: '<rect x="2" y="3" width="12" height="10" rx="1.6"/><circle cx="5.6" cy="6.3" r="1.1"/><path d="M2.5 12l3.7-3.5 2.3 2 2.3-2.6 2.9 3"/>', eye: '<path d="M1.8 8S4 3.9 8 3.9 14.2 8 14.2 8 12 12.1 8 12.1 1.8 8 1.8 8z"/><circle cx="8" cy="8" r="1.8"/>',
     hide: '<path d="M1.8 8S4 3.9 8 3.9 14.2 8 14.2 8 12 12.1 8 12.1 1.8 8 1.8 8zM3 13L13 3"/>', check: '<rect x="2.8" y="2.8" width="10.4" height="10.4" rx="2.4"/><path d="M5.4 8.200l1.9 1.8 3.4-3.9"/>',
   };
-  const forgeOf = (url) => (({ hostname, host }) => hostname === 'github.com' ? 'GitHub' : forges.gitea.includes(host) ? 'Gitea' : 'GitLab')(new URL(url));
+  const forgeOf = (url) => (({ hostname, host }) => hostname === 'github.com' ? 'GitHub' : settings.gitea.includes(host) ? 'Gitea' : 'GitLab')(new URL(url));
   // the PR, issue or discussion an address is about
   function itemAt(url) {
     const [, repo, kind, number] = URL.canParse(url) && new URL(url).pathname.match(/^\/([\w./-]+?)\/(?:-\/)?(pulls?|merge_requests|issues|work_items|discussions)\/(\d+)(?=\/|$)/) || [];
@@ -5291,7 +5290,7 @@ code { font-family:var(--mono); font-size:.92em }
   function reviewLinked({ repo, kind, number }) {
     // the server empties the box for new work with it
     if ((view === 'tasks' ? typedAt(0) : draftOf(0)).trim()) { say('Send or clear the text in the box for a new task first', true); return; }
-    change('/api/send', { view: 'tasks', text: `/rr https://github.com/${repo}/${kind}/${number} /chat /agterm-hub`, task: 0, conversation: '', need: 0, picked: false, separate: true, after: 0 }, 'Not started. ', () => { seeWork(); sign('Sent'); });
+    change('/api/review-link', { repo, kind, number: Number(number) }, 'Not started. ', () => { seeWork(); sign('Sent'); });
   }
   function linkMenu(url, n) {
     const theirs = theirWords(n), about = !theirs && itemAt(url), reviews = about && new URL(url).hostname === 'github.com';
@@ -5642,7 +5641,7 @@ code { font-family:var(--mono); font-size:.92em }
       d.forges ??= [];
       d.projects ??= [];
       if (d.day) d.day.code ??= [];
-      for (const x of d.forges.flatMap((own) => own.rows)) { x.name = x.place = forges.own.includes(x.repo.split('/')[0]) ? x.repo.slice(x.repo.indexOf('/') + 1) : x.repo; x.project = x.cwd; }
+      for (const x of d.forges.flatMap((own) => own.rows)) { x.name = x.place = settings.own.includes(x.repo.split('/')[0]) ? x.repo.slice(x.repo.indexOf('/') + 1) : x.repo; x.project = x.cwd; }
       // an answer for the chat he just left takes nothing from the one he opened since
       state = { ...d, tasks: letGo(d.tasks), find, attention: listAt(d.forges), talk: d.talk.chat === chat ? d.talk : state.talk };
       imageDir = d.images;
