@@ -3,6 +3,7 @@ package hub
 import (
 	"errors"
 	"maps"
+	"slices"
 
 	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/forge"
@@ -13,6 +14,22 @@ import (
 type preferences struct {
 	*config.Config
 	words *words.Words
+}
+
+const jev = "jev" // the judge that needs a key
+
+// Options are all settings. Without a key jev is not among the choices, unless it is chosen already.
+func (p preferences) Options() []config.Option {
+	res := p.Config.Options()
+	if forge.HasKey(p.Settings().JevKeyFile) {
+		return res
+	}
+	for i, o := range res {
+		if o.Value != jev {
+			res[i].Choices = slices.DeleteFunc(slices.Clone(o.Choices), func(c string) bool { return c == jev })
+		}
+	}
+	return res
 }
 
 // SetText writes a text of the user that has no error, or takes it away.

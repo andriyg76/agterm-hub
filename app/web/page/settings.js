@@ -62,9 +62,12 @@
       };
       const save = async (to) => {
         try {
-          had = await post('/api/setting', { name: o.name, value: to });
+          const got = await post('/api/setting', { name: o.name, value: to }), before = had;
+          had = got;
           reloads ||= RELOADS.includes(o.name);
           renewRow();
+          // one setting can take a choice from another
+          for (const x of had.options) if (x.name !== o.name && String(x.choices) !== String(before.options.find((y) => y.name === x.name).choices)) $(`set-${x.name}`)?.closest('.setting').replaceWith(settingRow(x));
         } catch (e) {
           err.textContent = e.message;
           if (!row.contains(err)) row.append(err);

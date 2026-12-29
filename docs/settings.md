@@ -83,7 +83,7 @@ What the hub tells the agents can be changed too, see [texts](texts.md).
 | `judge-private` | `same`, `claude`, `codex`, `agy`, `jev`, `rules` | `same` | The same for private repos at GitHub. With jev as the judge, same is claude, so private threads go to jev only when you choose it here. |
 | `judge-gitlab` | `same`, `claude`, `codex`, `agy`, `jev`, `rules` | `same` | The same for GitLab. With jev as the judge, same is claude. |
 | `judge-models` | list | `claude=haiku` | AGENT=MODEL for each agent that shall not judge with its default model. |
-| `jev-key-file` | text |  | Path of a file that holds the key and nothing else. |
+| `jev-key-file` | text |  | Path of a file that holds the key and nothing else. jev can be chosen as a judge once the file is there. |
 | `hidden-folder` | text |  | Path of a folder where what you hide at GitHub is kept, one file for each repo, shared with other tools. Empty to keep it in the hub. |
 
 With `hidden-folder` the file of a repo is `github.com/OWNER/REPO.json` in that folder. Its object `hidden` has what is

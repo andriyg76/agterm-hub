@@ -3,11 +3,14 @@
 package e2e
 
 import (
+	"os"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/playwright-community/playwright-go"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/umputun/agterm-hub/app/agterm/agtermtest"
 	"github.com/umputun/agterm-hub/app/forge/program"
@@ -103,4 +106,24 @@ func TestForgeTabs_NamedReposNeedNoSession(t *testing.T) {
 	assert.False(t, p.sees("#to-gitlab"))
 	p.click("#to-github")
 	p.until("document.querySelectorAll('#item-list .item').length === 1")
+}
+
+func TestForgeTabs_JevIsAChoiceOnlyWithItsKey(t *testing.T) {
+	h := newHub(t)
+	p := h.open()
+	p.settings("GitHub and GitLab")
+	offers := func() []string { return p.texts("#set-judge option") }
+	assert.Equal(t, []string{"claude", "codex", "agy", "rules"}, offers())
+	key := h.state("jev-key")
+	require.NoError(t, os.WriteFile(key, []byte("k"), 0o600))
+	p.fill("#set-jev-key-file", key)
+	p.press("Enter")
+	p.until("document.querySelectorAll('#set-judge option').length === 5")
+	_, err := p.Locator("#set-judge").SelectOption(playwright.SelectOptionValues{Values: &[]string{"jev"}})
+	require.NoError(t, err)
+	p.untilHere("jev is the judge", func() bool { return h.config.Settings().Judge == "jev" })
+	p.fill("#set-jev-key-file", "")
+	p.press("Enter")
+	p.until("document.querySelectorAll('#set-judge-private option').length === 5")
+	assert.Equal(t, []string{"claude", "codex", "agy", "jev", "rules"}, offers())
 }

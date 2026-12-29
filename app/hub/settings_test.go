@@ -3,6 +3,7 @@ package hub
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,6 +12,35 @@ import (
 	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/words"
 )
+
+func TestPreferences_JevIsOfferedOnceItHasAKey(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	cfg, err := config.Load(t.TempDir())
+	require.NoError(t, err)
+	p := preferences{cfg, words.New(cfg, "/bin/agterm-hub")}
+	offers := func() (res []string) {
+		for _, o := range p.Options() {
+			if slices.Contains(o.Choices, "jev") {
+				res = append(res, o.Name)
+			}
+		}
+		return res
+	}
+	assert.Empty(t, offers())
+	require.NoError(t, p.Set("jev-key-file", new("~/key")))
+	assert.Empty(t, offers())
+	require.NoError(t, p.Set("judge-gitlab", new("jev")))
+	assert.Equal(t, []string{"judge-gitlab"}, offers())
+	assert.Equal(t, "jev", cfg.Settings().JudgeGitlab)
+	require.NoError(t, os.WriteFile(filepath.Join(home, "key"), []byte("k"), 0o600))
+	assert.Equal(t, []string{"judge", "judge-private", "judge-gitlab"}, offers())
+	require.NoError(t, p.Set("judge-gitlab", nil))
+	require.NoError(t, os.Remove(filepath.Join(home, "key")))
+	assert.Empty(t, offers())
+	require.NoError(t, p.Set("jev-key-file", &home))
+	assert.Empty(t, offers())
+}
 
 func TestPreferences_ATextWithAnErrorIsNotTaken(t *testing.T) {
 	cfg, err := config.Load(t.TempDir())

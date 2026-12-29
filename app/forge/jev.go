@@ -141,14 +141,19 @@ func (j jev) answers(ctx context.Context, state view, questions map[string]quest
 	}
 }
 
+// HasKey tells whether the setting for the key of jev names a file that can hold one.
+func HasKey(file string) bool {
+	info, err := os.Stat(homed(file))
+	// anything else, such as a pipe or a device, could be read without an end
+	return err == nil && info.Mode().IsRegular() && info.Size() <= keyBytes
+}
+
 // key is what stands in the file of the settings.
 func (j jev) key() (string, error) {
-	file := homed(j.keyFile)
-	// anything else, such as a pipe or a device, could be read without an end
-	if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() || info.Size() > keyBytes {
+	if !HasKey(j.keyFile) {
 		return "", errNoKey
 	}
-	data, err := os.ReadFile(file) //nolint:gosec // a setting of the user
+	data, err := os.ReadFile(homed(j.keyFile))
 	key := strings.TrimSpace(string(data))
 	if err != nil || key == "" {
 		return "", errNoKey
