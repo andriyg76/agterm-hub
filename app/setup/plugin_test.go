@@ -126,6 +126,11 @@ func TestSetup_FindsClaude(t *testing.T) {
 	assert.Empty(t, d.claude())
 	require.NoError(t, os.Chmod(path, 0o700)) //nolint:gosec // a program has to be one that runs
 	assert.Equal(t, path, d.claude())
+
+	require.NoError(t, os.Remove(path))
+	d.settings.Claude = []string{"~/tools/claude"}
+	d.programs = append(d.programs, filepath.Join(d.Home, "tools", "claude"))
+	assert.Equal(t, "/bin/"+filepath.Join(d.Home, "tools", "claude"), d.claude(), "a shell reads ~ in the command too")
 }
 
 func TestSetup_PlanLeavesAClaudeItCannotServe(t *testing.T) {

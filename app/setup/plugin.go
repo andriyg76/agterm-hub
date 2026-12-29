@@ -170,6 +170,9 @@ func (s *Setup) claude() string {
 
 // find looks for a program, also where an app that no shell started does not.
 func (s *Setup) find(program string, more ...string) string {
+	if rest, ok := strings.CutPrefix(program, "~/"); ok {
+		program = filepath.Join(s.Home, rest)
+	}
 	if path, err := s.Look(program); err == nil {
 		return path
 	}
