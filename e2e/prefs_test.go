@@ -1,0 +1,180 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	minutes = "#set-file-minutes"
+	noDraft = "[...document.querySelectorAll('.prefs .text')].every((b) => !b.innerText.includes('Not saved'))"
+)
+
+// settings opens the settings screen at one of its groups.
+func (p *page) settings(group string) {
+	p.t.Helper()
+	p.press("Control+,")
+	p.click(".prefs nav button >> text=" + group)
+}
+
+func TestPrefs_AFieldIsSavedAndTakenBackWhileItsWordsAreNew(t *testing.T) {
+	h := newHub(t)
+	p := h.open()
+	p.settings("Tasks")
+	p.fill(minutes, "7")
+	p.press("Enter")
+	p.waitFor(".setting .back")
+	assert.True(t, p.is("document.activeElement.id === 'set-file-minutes'"))
+	p.fill(minutes, "9")
+	p.click(".setting .back")
+	p.until("document.querySelector('.setting .back') === null")
+	assert.Equal(t, "5", p.str("document.querySelector('"+minutes+"').value"))
+	p.quiet()
+	assert.Equal(t, 5, h.config.Settings().FileMinutes)
+	assert.Len(t, h.front.posts("/api/setting"), 2)
+
+	p.settings("Reviews")
+	release := h.front.hold("/api/setting")
+	p.click("#set-summaries")
+	p.click("#set-summaries")
+	release()
+	p.until("document.querySelector('#set-summaries').getAttribute('aria-checked') === 'false'")
+	p.quiet()
+	assert.Equal(t, h.config.Settings().Summaries, p.is("document.querySelector('#set-summaries').getAttribute('aria-checked') === 'true'"))
+}
+
+func TestPrefs_ARefusedValueIsSeenBeforeTheDialogCloses(t *testing.T) {
+	h := newHub(t)
+	p := h.open()
+	for _, press := range []func(){func() { p.press("Escape") }, func() { p.click(".prefs .close") }, func() { p.click(".prefs nav button >> text=Reviews") }} {
+		p.settings("Tasks")
+		p.fill(minutes, "soon")
+		press()
+		p.waitFor(".setting .err")
+		assert.Contains(t, p.text(".setting .err"), "has to be a number")
+		press()
+		p.until("!document.querySelector('.setting .err')?.checkVisibility()")
+		if p.is("document.getElementById('prefs').open") {
+			p.press("Escape")
+		}
+		p.until("!document.getElementById('prefs').open")
+	}
+	p.settings("Tasks")
+	p.fill(minutes, "8")
+	p.press("Escape")
+	p.until("!document.getElementById('prefs').open")
+	assert.Equal(t, 8, h.config.Settings().FileMinutes)
+}
+
+func TestPrefs_ASecondRefusedValueIsSeenToo(t *testing.T) {
+	h := newHub(t)
+	p := h.open()
+	p.settings("Tasks")
+	p.fill(minutes, "soon")
+	p.press("Enter")
+	p.until("document.querySelectorAll('.setting .err').length === 1")
+	p.fill("#set-chat-agents", "many")
+	p.press("Escape")
+	p.until("document.querySelectorAll('.setting .err').length === 2")
+	p.quiet()
+	assert.True(t, p.is("document.getElementById('prefs').open"))
+	p.press("Escape")
+	p.until("!document.getElementById('prefs').open")
+}
+
+func TestPrefs_ATextThatCannotBeReadIsNotSavedOver(t *testing.T) {
+	h := newHub(t)
+	path := filepath.Join(h.config.Dir(), "texts", "past.md")
+	require.NoError(t, h.config.SetText("texts/past.md", new("mine")))
+	require.NoError(t, os.Chmod(path, 0))
+	p := h.open()
+	p.settings("Texts for the agents")
+	p.click(".prefs .text >> text=past.md")
+	p.waitFor(".prefs textarea")
+	assert.Contains(t, p.text(".prefs .below .err"), "permission denied")
+	assert.NotContains(t, p.texts(".prefs .below .tool"), "Save⌘↵")
+	p.press("Meta+Enter")
+	p.quiet()
+	assert.Empty(t, h.front.posts("/api/settings-text"))
+	p.click(".prefs .below .tool >> text=Use the built-in text")
+	p.until("document.querySelector('.prefs textarea') === null")
+	assert.NoFileExists(t, path)
+}
+
+func TestPrefs_ATextThatIsLeftWhileItIsSavedIsSaved(t *testing.T) {
+	h := newHub(t)
+	p := h.open()
+	p.settings("Texts for the agents")
+	p.click(".prefs .text >> text=past.md")
+	p.waitFor(".prefs textarea")
+	p.fill(".prefs textarea", "mine")
+	release := h.front.hold("/api/settings-text")
+	p.press("Meta+Enter")
+	p.click(".prefs .below .tool >> text=Back")
+	p.waitFor(".prefs .text")
+	assert.False(t, p.is(noDraft))
+	release()
+	p.until(noDraft)
+	text, err := h.config.Text("texts/past.md")
+	require.NoError(t, err)
+	assert.Equal(t, "mine", text)
+	assert.Contains(t, p.text(".prefs .text:has-text('past.md')"), "Yours")
+}
+
+func TestPrefs_ATextThatComesLateDoesNotOpen(t *testing.T) {
+	h := newHub(t)
+	p := h.open()
+	p.settings("Texts for the agents")
+	release := h.front.hold("/api/settings-text")
+	p.click(".prefs .text >> text=past.md")
+	p.click(".prefs nav button >> text=Agents")
+	p.waitFor("#set-codex")
+	release()
+	p.quiet()
+	assert.True(t, p.is("!!document.querySelector('#set-codex') && !document.querySelector('.prefs textarea')"))
+}
+
+func TestPrefs_ALoadThatFailsHasTheWholeWidth(t *testing.T) {
+	h := newHub(t)
+	p := h.open()
+	require.NoError(t, os.WriteFile(filepath.Join(h.config.Dir(), "config"), []byte("nonsense = 1\n"), 0o600))
+	p.press("Control+,")
+	p.waitFor(".prefs .err")
+	assert.Greater(t, p.num("document.querySelector('.prefs .side').getBoundingClientRect().width"), 800.0)
+	p.press("Escape")
+	p.until("!document.getElementById('prefs').open")
+}
+
+// Only WebKit itself tells which headers it sends with a request of another page.
+func TestServer_APageOfAnotherAddressChangesNothing(t *testing.T) {
+	h := newHub(t)
+	p := h.open()
+	at := strings.Replace(h.server, "/?", "/api/setting?", 1)
+	send := "([at, value]) => fetch(at, { method: 'POST', body: JSON.stringify({ name: 'file-minutes', value }) }).then((r) => r.status, () => 0)"
+	assert.EqualValues(t, 0, p.eval(send, []any{at, "9"}))
+	assert.Len(t, p.wrong(), 1, "the browser tells of the refused request")
+	assert.Equal(t, 5, h.config.Settings().FileMinutes)
+	own := strings.Replace(h.address(), "/?", "/api/setting?", 1)
+	assert.EqualValues(t, 200, p.eval(send, []any{own, "9"}))
+	assert.Equal(t, 9, h.config.Settings().FileMinutes)
+}
+
+func TestServer_AScriptThatIsNotThePagesOwnDoesNotRun(t *testing.T) {
+	h := newHub(t)
+	p := h.open()
+	p.eval(`() => {
+		const script = document.createElement('script');
+		script.textContent = 'window.foreign = true';
+		document.body.append(script);
+		document.body.insertAdjacentHTML('beforeend', '<img src="data:," onerror="window.foreign = true">');
+	}`)
+	p.quiet()
+	assert.False(t, p.is("window.foreign"))
+}

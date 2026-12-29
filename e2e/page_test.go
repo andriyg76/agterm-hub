@@ -1,0 +1,513 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/playwright-community/playwright-go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	patience = 8 * time.Second        // for whatever a test waits for
+	slice    = 120 * time.Millisecond // between two rounds of the server while a page waits
+)
+
+// expressions for the tests of a page
+const (
+	openTitle = "(document.querySelector('.task.focus h3')?.textContent ?? '')" // of the open task
+	focused   = "document.activeElement.id"
+	place     = "document.getElementById('thread').scrollTop"
+)
+
+// spot is where a click hits the element, null while it cannot be hit. A press that hits something else does nothing,
+// and one whose element the page draws anew or moves before its release gives no click: both are made again.
+const spot = `(own) => {
+  const at = own.closest('button, [role=button], a, [role=link]') ?? own;
+  if (!own.checkVisibility({ visibilityProperty: true }) || at.matches(':disabled') || own.closest('[inert]')) return null;
+  const seen = () => {
+    const r = [...own.getClientRects()].find((one) => one.width && one.height), x = r && r.x + r.width / 2, y = r && r.y + r.height / 2;
+    return r && at.contains(document.elementFromPoint(x, y)) && [x, y];
+  };
+  // webkit can scroll to an element that is on screen already, and only as the mouse goes down
+  const spot = seen() || (own.scrollIntoViewIfNeeded?.(), seen());
+  if (!spot) return null;
+  const types = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'contextmenu'];
+  let hit = false, clicked = false;
+  window.landed?.();
+  const look = (e) => {
+    hit ||= e.type === types[0] && at.contains(e.target);
+    if (!hit) { e.preventDefault(); e.stopImmediatePropagation(); }
+    clicked ||= ['click', 'contextmenu'].includes(e.type) && at.contains(e.target);
+  };
+  for (const type of types) window.addEventListener(type, look, true);
+  window.landed = () => { for (const type of types) window.removeEventListener(type, look, true); return clicked; };
+  return spot;
+}`
+
+// look is how a page is opened.
+type look struct {
+	width, height int // 1100 x 760
+	theme         []string
+	zone          string
+	touch         bool
+	again         bool // where the last page of the window was, else at a new one's place
+}
+
+// page is the hub's page in a browser. A method that waits asks for news meanwhile and fails the test in the end.
+type page struct {
+	*tab
+	t *testing.T
+	h *hub
+}
+
+// open opens the page of the window, which is there until the end of the test or subtest.
+func (h *hub) open(looks ...look) *page {
+	h.t.Helper()
+	var l look
+	if len(looks) > 0 {
+		l = looks[0]
+	}
+	if l.width == 0 {
+		l.width = 1100
+	}
+	if l.height == 0 {
+		l.height = 760
+	}
+	one, err := pages.take(kind{zone: l.zone, touch: l.touch})
+	require.NoError(h.t, err)
+	p := &page{tab: one, t: h.t, h: h}
+	h.t.Cleanup(p.back)
+	require.NoError(h.t, one.SetViewportSize(l.width, l.height))
+	if h.opened && !l.again {
+		h.forgetPlace()
+	}
+	h.opened = true
+	h.front.themed(l.theme)
+	h.round()
+	p.load()
+	return p
+}
+
+func (p *page) load() {
+	p.t.Helper()
+	_, err := p.Goto(p.h.address(), playwright.PageGotoOptions{WaitUntil: playwright.WaitUntilStateCommit})
+	require.NoError(p.t, err)
+	// the first news are drawn, and what the page opens by itself with them
+	p.until("window.rounds > 0")
+}
+
+// back gives the page to the next test, and fails this one for an error in it.
+func (p *page) back() {
+	if p.t.Failed() {
+		p.picture()
+	} else {
+		// it brings the page errors that are still on their way too
+		_, _ = p.Evaluate("localStorage.clear()")
+	}
+	wrong := p.wrong()
+	assert.Empty(p.t, wrong, "errors in the page")
+	if p.t.Failed() || !p.leave() {
+		pages.drop(p.tab)
+		return
+	}
+	pages.give(p.tab)
+}
+
+func (p *page) picture() {
+	name := filepath.Join(p.t.ArtifactDir(), "page.png")
+	if _, err := p.Screenshot(playwright.PageScreenshotOptions{Path: &name}); err == nil {
+		p.t.Logf("a picture of the page, kept with -artifacts: %s", name)
+	}
+}
+
+// until waits until an expression is true. One that throws is not true yet.
+func (p *page) until(expr string) {
+	p.t.Helper()
+	script := fmt.Sprintf(`async (now) => {
+  const end = performance.now() + %d;
+  let failed = '';
+  for (;;) {
+    try { if (%s) return true; failed = ''; } catch (e) { failed = String(e); }
+    if (performance.now() > end) return failed;
+    window.nudge?.(now);
+    now = false;
+    await new Promise((done) => (window.frame ?? requestAnimationFrame)(done));
+  }
+}`, slice.Milliseconds(), expr)
+	now, failed := true, ""
+	for end := time.Now().Add(patience); time.Now().Before(end); now = false {
+		// a page that is just being loaded has nothing to say
+		res, err := p.Evaluate(script, now)
+		if res == true {
+			return
+		}
+		failed, _ = res.(string)
+		if err != nil {
+			failed = err.Error()
+		}
+		p.h.round()
+	}
+	require.Failf(p.t, "it never came true", "%s\n%s", expr, failed)
+}
+
+// untilHere waits for something that is no matter of the page, such as a line in the record.
+func (p *page) untilHere(what string, done func() bool) {
+	p.t.Helper()
+	for end := time.Now().Add(patience); time.Now().Before(end); p.turn() {
+		if done() {
+			return
+		}
+	}
+	require.Fail(p.t, "it never came true: "+what)
+}
+
+// turn is one step of a loop that waits for something.
+func (p *page) turn() {
+	p.h.round()
+	_, _ = p.Evaluate("async () => { window.nudge?.(true); await new Promise((done) => (window.later ?? setTimeout)(done, 15)); }")
+}
+
+// eval runs a script in the page.
+func (p *page) eval(script string, args ...any) any {
+	p.t.Helper()
+	res, err := p.Evaluate(script, args...)
+	require.NoError(p.t, err, script)
+	return res
+}
+
+// get is the value of an expression, as JSON has it.
+func get[T any](p *page, expr string) (res T) {
+	p.t.Helper()
+	text, _ := p.eval("JSON.stringify(" + expr + ") ?? 'null'").(string)
+	require.NoError(p.t, json.Unmarshal([]byte(text), &res), "%s is %s", expr, text)
+	return res
+}
+
+func (p *page) is(expr string) bool     { p.t.Helper(); return get[bool](p, "!!("+expr+")") }
+func (p *page) str(expr string) string  { p.t.Helper(); return get[string](p, expr) }
+func (p *page) num(expr string) float64 { p.t.Helper(); return get[float64](p, expr) }
+
+// leadsAway is a press that opens an address in the browser of the user, which is gone again after it.
+func (p *page) leadsAway(press func()) {
+	p.t.Helper()
+	press()
+	p.untilHere("a page beside this one", func() bool { return len(p.Context().Pages()) > 1 })
+	for _, other := range p.Context().Pages() {
+		if other != p.Page {
+			require.NoError(p.t, other.Close())
+		}
+	}
+}
+
+// each is an expression for every element of a CSS selector, where it is n.
+func (p *page) each(selector, expr string) []string {
+	p.t.Helper()
+	return get[[]string](p, fmt.Sprintf("[...document.querySelectorAll(%s)].map((n) => String(%s))", quoted(selector), expr))
+}
+
+// texts are the words of every element of a CSS selector, those out of sight too.
+func (p *page) texts(selector string) []string {
+	p.t.Helper()
+	return p.each(selector, "n.textContent")
+}
+
+// text are the words of the first element of a selector as they are on screen.
+func (p *page) text(selector string) string {
+	p.t.Helper()
+	p.shows(selector, false)
+	res, err := p.Locator(selector).First().InnerText()
+	require.NoError(p.t, err)
+	return strings.TrimSpace(res)
+}
+
+func (p *page) attr(selector, name string) string {
+	p.t.Helper()
+	res, err := p.Locator(selector).First().GetAttribute(name)
+	require.NoError(p.t, err)
+	return res
+}
+
+func (p *page) count(selector string) int {
+	p.t.Helper()
+	res, err := p.Locator(selector).Count()
+	require.NoError(p.t, err)
+	return res
+}
+
+// sees tells whether the first element of a selector can be seen now.
+func (p *page) sees(selector string) bool {
+	p.t.Helper()
+	res, err := p.Locator(selector).First().IsVisible()
+	require.NoError(p.t, err)
+	return res
+}
+
+// shows waits until an element is there, and until it can be seen when that is asked for.
+func (p *page) shows(selector string, seen bool) {
+	p.t.Helper()
+	for end := time.Now().Add(patience); time.Now().Before(end); p.turn() {
+		found, err := p.QuerySelector(selector)
+		if err != nil || found == nil {
+			continue
+		}
+		if visible, err := found.IsVisible(); !seen || err == nil && visible {
+			return
+		}
+	}
+	require.Fail(p.t, "it never showed: "+selector)
+}
+
+// waitFor waits until an element can be seen.
+func (p *page) waitFor(selector string) { p.t.Helper(); p.shows(selector, true) }
+
+// click presses an element as soon as it can be hit, with these keys held: Shift or Meta.
+func (p *page) click(selector string, keys ...string) {
+	p.t.Helper()
+	p.hit(selector, func(x, y float64) error {
+		for _, key := range keys {
+			if err := p.Keyboard().Down(key); err != nil {
+				return err
+			}
+		}
+		err := p.Mouse().Click(x, y)
+		for _, key := range keys {
+			_ = p.Keyboard().Up(key)
+		}
+		return err
+	})
+}
+
+// tap is a finger on an element, for a page with touch.
+func (p *page) tap(selector string) {
+	p.t.Helper()
+	p.hit(selector, func(x, y float64) error { return p.Touchscreen().Tap(int(x), int(y)) })
+}
+
+func (p *page) hit(selector string, press func(x, y float64) error) {
+	p.t.Helper()
+	for end := time.Now().Add(patience); time.Now().Before(end); p.turn() {
+		own, err := p.QuerySelector(selector)
+		if err != nil || own == nil {
+			continue
+		}
+		at, err := own.Evaluate(spot)
+		where, _ := at.([]any)
+		if err != nil || len(where) != 2 {
+			continue
+		}
+		require.NoError(p.t, press(number(where[0]), number(where[1])))
+		// a page that is left by the press has nothing more to say
+		if landed, err := p.Evaluate("window.landed ? landed() : true"); err != nil || landed == true {
+			return
+		}
+	}
+	require.Fail(p.t, "it could not be pressed: "+selector)
+}
+
+func number(value any) float64 {
+	if whole, ok := value.(int); ok {
+		return float64(whole)
+	}
+	res, _ := value.(float64)
+	return res
+}
+
+// press presses keys one after another, such as "ArrowUp" or "Control+s".
+func (p *page) press(keys ...string) {
+	p.t.Helper()
+	for _, key := range keys {
+		require.NoError(p.t, p.Keyboard().Press(key))
+	}
+}
+
+// types types a text where the cursor is.
+func (p *page) types(text string) { p.t.Helper(); require.NoError(p.t, p.Keyboard().Type(text)) }
+
+// fill puts a text into a field in place of what is there.
+func (p *page) fill(selector, text string) {
+	p.t.Helper()
+	require.NoError(p.t, p.Locator(selector).First().Fill(text))
+}
+
+// pastes puts pictures and a text into the box, as from the clipboard.
+func (p *page) pastes(pictures int, text string) {
+	p.t.Helper()
+	p.eval(`([n, text, png]) => {
+  const data = new DataTransfer();
+  for (let i = 0; i < n; i++) data.items.add(new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], 'image.png', { type: 'image/png' }));
+  if (text) data.setData('text/plain', text);
+  document.getElementById('box').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+}`, []any{pictures, text, base64.StdEncoding.EncodeToString(png)})
+}
+
+func (p *page) focus(selector string) {
+	p.t.Helper()
+	require.NoError(p.t, p.Locator(selector).First().Focus())
+}
+
+func (p *page) size(width, height int) {
+	p.t.Helper()
+	require.NoError(p.t, p.SetViewportSize(width, height))
+}
+
+// box is the text in the box.
+func (p *page) box() string { p.t.Helper(); return p.str("document.getElementById('box').value") }
+
+// said is the line under the box.
+func (p *page) said() string { p.t.Helper(); return p.str("document.getElementById('said').innerText") }
+
+// bound is the line over the box that says where a text goes, "" where the box itself tells it.
+func (p *page) bound() string {
+	p.t.Helper()
+	return p.str("document.getElementById('bound').hidden ? '' : document.querySelector('#bound b').textContent")
+}
+
+func (p *page) title() string    { p.t.Helper(); return p.str(openTitle) }
+func (p *page) titles() []string { p.t.Helper(); return p.texts(".task h3") }
+
+// openTask opens the task with a title.
+func (p *page) openTask(title string) {
+	p.t.Helper()
+	p.click(fmt.Sprintf(".task h3:text-is(%s)", quoted(title)))
+	p.until(openTitle + " === " + quoted(title))
+}
+
+// rounds waits until the page has drawn the news twice, or that often: the first round can have begun before the call.
+func (p *page) rounds(count ...int) {
+	p.t.Helper()
+	p.h.round()
+	times := 2
+	if len(count) > 0 {
+		times = count[0]
+	}
+	ended := p.eval(fmt.Sprintf("Promise.race([more(%d).then(() => true), new Promise((done) => later(done, %d, false))])", times, patience.Milliseconds()))
+	require.Equal(p.t, true, ended, "the page never had an answer to its rounds")
+}
+
+// quiet waits until nothing but the rounds is asked for, over a time in which a draft would be saved.
+func (p *page) quiet() {
+	p.t.Helper()
+	require.Equal(p.t, true, p.eval(fmt.Sprintf("quiet(%d)", patience.Milliseconds()/25)), "the requests of the page never paused")
+}
+
+// noNews has the page draw nothing new while steps run which need what is on screen to stay.
+func (p *page) noNews(steps func()) {
+	p.t.Helper()
+	const state = "/api/state"
+	release := p.h.front.hold(state)
+	defer release()
+	// what a round had asked for before is still drawn
+	p.untilHere("a round is held", func() bool { return p.h.front.holding(state) > 0 })
+	p.eval("window.held = true")
+	steps()
+	p.eval("window.held = false")
+}
+
+// reload loads the page again, once its texts and its place are saved.
+func (p *page) reload() {
+	p.t.Helper()
+	p.quiet()
+	// webkit reports a request that begins while a reload waits for the new document as a page error
+	p.eval("() => { window.fetch = () => new Promise(() => {}); }")
+	p.load()
+}
+
+// standsAt stops the time of the page until its next load.
+func (p *page) standsAt(at time.Time) {
+	p.t.Helper()
+	p.eval(`(at) => {
+  const real = window.real ??= Date;
+  window.Date = class extends real { constructor(...args) { super(...(args.length ? args : [at])); } static now() { return at; } };
+}`, float64(at.UnixMilli())) // playwright hands no int64 on
+}
+
+// noon is twelve o'clock today, or that many days before.
+func noon(daysAgo ...int) time.Time {
+	y, m, d := time.Now().Date()
+	if len(daysAgo) > 0 {
+		d -= daysAgo[0]
+	}
+	return time.Date(y, m, d, 12, 0, 0, 0, time.Local)
+}
+
+// menu opens the menu of an element with a right click and gives its entries. What an entry copies is window.copied.
+func (p *page) menu(selector string) []string {
+	p.t.Helper()
+	p.waitFor(selector)
+	// a row that a change before this still moves would leave the click beside it
+	p.rounds()
+	p.eval(`() => {
+  navigator.clipboard.writeText = async (text) => { window.copied = text; };
+  window.asked = false;
+  addEventListener('contextmenu', () => { window.asked = true; }, { once: true });
+}`)
+	p.hit(selector, func(x, y float64) error {
+		return p.Mouse().Click(x, y, playwright.MouseClickOptions{Button: playwright.MouseButtonRight})
+	})
+	// webkit can tell the page of a right click after the call has returned
+	p.until("window.asked")
+	return p.texts("#menu:not([hidden]) button span")
+}
+
+// choose presses an entry of the open menu.
+func (p *page) choose(entry string) {
+	p.t.Helper()
+	p.click(fmt.Sprintf("#menu button:has(span:text-is(%s))", quoted(entry)))
+	assert.False(p.t, p.sees("#menu"), "the menu is closed")
+}
+
+// asks is what the page sends to a path as something is pressed, once it has its answer.
+func (p *page) asks(path string, press func()) map[string]any {
+	p.t.Helper()
+	before := len(p.h.front.posts(path))
+	press()
+	p.untilHere("a request to "+path, func() bool { return len(p.h.front.posts(path)) > before })
+	p.quiet()
+	return p.h.front.posts(path)[before]
+}
+
+// phone is a page as the app on a phone shows it.
+var phone = look{width: 390, height: 698, touch: true}
+
+// fitsAFinger fails for what a finger cannot hit or not reach on a phone.
+func (p *page) fitsAFinger() {
+	p.t.Helper()
+	assert.Empty(p.t, p.eval(`() => [...document.querySelectorAll('button, [role=button], label.choice, .skill, .field:not(.ask *)')].filter((e) => e.checkVisibility())
+  .map((e) => [e.id || e.className, e.getBoundingClientRect(), !!e.closest('.statuses')])
+  .filter(([, r, scrolls]) => r.width < 44 || r.height < 44 || !scrolls && (r.left < 0 || r.right > innerWidth + .5)).map(([name, r]) => name + ' ' + r.width + 'x' + r.height)`))
+	assert.True(p.t, p.is("document.documentElement.scrollWidth === innerWidth"), "nothing is wider than the screen")
+}
+
+func quoted(text string) string {
+	data, _ := json.Marshal(text)
+	return strings.NewReplacer(`\u003c`, "<", `\u003e`, ">", `\u0026`, "&").Replace(string(data))
+}
+
+// hears collects the addresses the page asks for from now on, also at other hosts.
+func (p *page) hears() (asked func() []string) {
+	var mu sync.Mutex
+	all := []string{}
+	hear := func(r playwright.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		all = append(all, r.URL())
+	}
+	p.OnRequest(hear)
+	p.t.Cleanup(func() { p.RemoveListener("request", hear) })
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(all)
+	}
+}

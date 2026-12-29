@@ -15,6 +15,6 @@ This file only points to the rules. Keep it short.
 ```bash
 make test    # unit tests with the race detector
 make lint    # golangci-lint
-make e2e     # the page in WebKit against a stand-in for agterm
+make e2e     # the page in WebKit against a stand-in for agterm, see e2e/README.md
 make build   # .bin/agterm-hub
 ```

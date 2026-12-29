@@ -3973,7 +3973,8 @@ code { font-family:var(--mono); font-size:.92em }
     const at = $('thread').scrollTop;
     const { opening } = read.thread || {}, hidden = x.section === 'hidden';
     drawnOf.set($('item'), x);
-    put($('item-about'), [x, workOn(x), state.autopilot, pilotNew(`item:${x.id}`), read.url, !picks.size, opening?.at && took(seconds(opening.at))], () => {
+    if ($('item-about').contains(pressed)) drawn = '';
+    else put($('item-about'), [x, workOn(x), state.autopilot, pilotNew(`item:${x.id}`), read.url, !picks.size, opening?.at && took(seconds(opening.at))], () => {
       const hide = x.section !== 'gone' && button('tool', () => hideItem(x, hidden), hidden ? 'Show it again' : touch ? 'Hide' : 'Hide until it changes');
       return [el('div', 'top', el('h2', '', x.title), crossButton('Close, Esc', () => openItem(0))),
         el('div', 'state', colored(el('b', '', x.place), x), el('span', 'number', named(x)), el('span', '', `${x.author}${opening?.at ? ` · opened ${took(seconds(opening.at))}` : ''}`), ...workLabel(x)),

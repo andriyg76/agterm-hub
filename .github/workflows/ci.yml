@@ -33,3 +33,23 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           version: "v2.12.2"
+
+  page:
+    runs-on: macos-latest # the only system the hub is for
+
+    steps:
+      - name: checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: set up go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: install the browser
+        run: make e2e-install
+
+      - name: test the page
+        run: make e2e

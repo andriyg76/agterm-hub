@@ -21,7 +21,10 @@ test:
 e2e:
 	go test -tags e2e -count=1 -timeout 300s ./e2e/...
 
+e2e-install:
+	e2e/install.sh
+
 lint:
 	golangci-lint run --max-issues-per-linter=0 --max-same-issues=0
 
-.PHONY: all build test e2e lint
+.PHONY: all build test e2e e2e-install lint

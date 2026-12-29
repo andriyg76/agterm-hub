@@ -1,6 +1,8 @@
 version: "2"
 run:
   concurrency: 4
+  build-tags:
+    - e2e # the tests of the page
 linters:
   default: none
   enable:
@@ -137,6 +139,16 @@ linters:
           - noctx
           - usestdlibvars
         path: _test\.go$
+      - linters:
+          - prealloc
+          - tparallel # newHub makes a test parallel, which the linter does not see
+          - unparam
+          - wrapcheck
+        path: ^e2e/
+      - linters:
+          - staticcheck
+        path: ^e2e/
+        text: "Use locator-based" # the tests wait in their own way
       - linters:
           - errcheck
         text: "Error return value of .*.Close.*is not checked"
