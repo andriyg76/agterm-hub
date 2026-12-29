@@ -71,7 +71,7 @@ func TestPick_StaysAtItsTaskAndGoesWithItsQuestion(t *testing.T) {
 	h := newHub(t)
 	p, one, _, _ := h.three()
 	h.claude("S2").run("need", "Delete it?")
-	p.isAsked("S1", "Push it?", "Yes")
+	h.claude("S1").run("need", "Push it?", "Yes")
 	p.openTask("one")
 	p.waitFor("#ask .choice")
 	p.press("Alt+Digit1")
@@ -166,12 +166,13 @@ func TestReply_WordsTheUserTypedStayWhenTheirQuestionGoesAndAPickDoesNot(t *test
 			}
 			p.until("document.querySelectorAll('button.choice').length === 0")
 			assert.Equal(t, []string{left, said}, []string{p.box(), p.said()})
-			p.press("Meta+a", "Backspace", "Escape")
 			if review {
 				h.app.EndReview(id, false)
 				h.claude("S1").run("answered", fmt.Sprint(h.task(one).Need))
 			}
-			p.until("document.getElementById('attention').hidden")
+			p.until("document.getElementById('attention').hidden && document.querySelector('footer #box').checkVisibility()")
+			assert.Equal(t, left, p.box())
+			p.press("Control+u", "Escape")
 		}
 	}
 }
