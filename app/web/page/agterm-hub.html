@@ -4992,7 +4992,7 @@ code { font-family:var(--mono); font-size:.92em }
   $('ask').addEventListener('toggle', markFound, true);
   $('dialogue').addEventListener('scroll', () => { standChat(chatAtEnd() || chatEnded && $('dialogue').scrollTop >= chatStood); markChats(); });
   $('asked').addEventListener('scroll', markChats);
-  $('events').addEventListener('scroll', () => { standLog(atEndOf($('events')) || logEnded && $('events').scrollTop >= logStood); markChats(); });
+  $('events').addEventListener('scroll', () => { if ($('events').clientHeight) standLog(atEndOf($('events')) || logEnded && $('events').scrollTop >= logStood); markChats(); });
   $('board').addEventListener('scroll', standBoard);
   for (const id of Object.keys(lists)) $(id).addEventListener('scroll', () => standList($(id)));
   // the bar with the search stays until the keyboard of the phone is gone, or it would move a button from under the tap
