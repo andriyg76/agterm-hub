@@ -46,8 +46,8 @@ func TestAgent_Card(t *testing.T) {
 			{"text", "", "from the general-purpose agent"}, {"text", "", "Claude says: Create b.txt and write sample text to c.txt"},
 			{"command", commandHead, "touch b.txt; cat > c.txt <<'EOT'\n  indented | row\n" + screens.Dashes(100) +
 				"\n│ - a bar first\n\nDo you want to proceed?\n1. one\n2. two\n" + screens.Rule(100) + "\n Bash command\nEOT"}}},
-		{"one row that starts with a bar", Claude, replaced(t, wrapped, " │ python3 -c 'print(\"a long line that wraps\n │  on the screen\")'", " │ x"), allowAsk,
-			[]CardPart{said, {"command", commandHead, "│ x"}}},
+		{"one row with a bar", Claude, replaced(t, wrapped, " │ python3 -c 'print(\"a long line that wraps\n │  on the screen\")'", " │ x"), allowAsk,
+			[]CardPart{said, {"command", commandHead, "x"}}},
 		{"the end of a command", Claude, screens.Get("cut"), allowAsk, []CardPart{{"command", endHead, "E\npython3 look.py"},
 			{"text", reasonHead, "Dangerous rm operation on 'shots/*': Claude Code can't follow the directory changes\nin this command, so it can't tell what that would remove"},
 			{"warning", "", plainWarned}}},

@@ -29,6 +29,8 @@ type Settings struct {
 	Clock int      `json:"clock"` // seconds until autopilot answers
 	// Limits is whether a command reads the weekly limits
 	Limits bool `json:"limits"`
+	// Revmux is whether that is installed, or a task without a round of it would say so
+	Revmux bool `json:"revmux"`
 }
 
 // Page is the page with its libraries in it, but for what changes from load to load.

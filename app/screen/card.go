@@ -21,7 +21,7 @@ var (
 		`|ctrl\+x ctrl\+k twice to stop background agents|ctrl\+g to edit in [^·]+ · [^\s]+\.md)`
 	footRow      = pattern(`(?i)^` + hint + `(?: · ` + hint + `)*$`)
 	hookSettings = pattern(`(?m)^( │ Hook \w+:[^\s]+ requires confirmation(?s:.)*?)(?:\n │)? \[settings\]\n settings\.json to update hooks$`)
-	barRow       = regexp.MustCompile(`^ │(?: |$)`) // before each row of a reason, and of a command of two rows or more
+	barRow       = regexp.MustCompile(`^ │(?: |$)`) // before each row of a reason and of most commands
 	menuBar      = regexp.MustCompile(`^ *│(?: |$)`)
 	menuStart    = regexp.MustCompile(`^ *│?`)
 	reportHint   = pattern(`\s{2,}ctrl\+x r to report unwanted prompt$`)
@@ -44,9 +44,10 @@ func withoutBars(rows []string) string {
 	return strings.Join(res, "\n")
 }
 
-// blockText is the rows of a block between two rules. One of a single row has no bar, so a bar there is its own.
+// blockText is the rows of a block between two rules. Claude Code sets the bars before all of its rows or before none,
+// also before the only row of some commands.
 func blockText(rows []string) string {
-	if len(rows) > 1 && !slices.ContainsFunc(rows, func(ln string) bool { return !isBarred(ln) }) {
+	if !slices.ContainsFunc(rows, func(ln string) bool { return !isBarred(ln) }) {
 		return withoutBars(rows)
 	}
 	res := make([]string, 0, len(rows))

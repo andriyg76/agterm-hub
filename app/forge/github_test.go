@@ -414,6 +414,13 @@ func TestGitHub_AFailedQueryKeepsTheItems(t *testing.T) {
 	assert.Equal(t, map[string]string{"owner/app pr 5": sectionNeeds}, g.shown())
 }
 
+func TestGitHub_NamesTheReposItDoesNotKnow(t *testing.T) {
+	g := newGitHubTest(t)
+	require.NoError(t, g.check("owner/gone", "owner/moved"))
+	assert.Equal(t, []Unread{{Repo: "owner/gone", Error: "GitHub said nothing about it"},
+		{Repo: "owner/moved", Error: "GitHub said nothing about it"}}, g.board().Unread)
+}
+
 func TestGitHub_WhatIsWatched(t *testing.T) {
 	g := newGitHubTest(t)
 	g.hub.repo("owner/app").add(kindPR, 5)

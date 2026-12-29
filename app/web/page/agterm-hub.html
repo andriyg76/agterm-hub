@@ -1273,7 +1273,7 @@ code { font-family:var(--mono); font-size:.92em }
   let state = { tasks: [], chats: [], find: '', talk: { chat: 0, lines: [], older: [] }, given: [], said: [], completed: [], events: [], day: null, forges: [], projects: [], attention: null, style: {} };
   // where he was before this load. a restarted server has another port, so the browser's own storage would not have it
   const left = /*__PLACE__*/{};
-  // gitea: hosts that run it, own: accounts left out of the name of a repo, clock: seconds until autopilot answers
+  // gitea: hosts that run it, own: accounts left out of the name of a repo, clock: seconds until autopilot answers, revmux: it is on this Mac
   const settings = /*__SETTINGS__*/{};
   const FORGES = { github: 'GitHub', gitlab: 'GitLab' };
   // chat is the open one, 0 while the box starts a new one
@@ -2591,7 +2591,7 @@ code { font-family:var(--mono); font-size:.92em }
       known && ['Autopilot', flown],
       yours && !(f.flew > 0 || f.auto > 0) && ['Questions', [yours]],
       ['Time', [f.waited === null ? `${lasted(f.work)}, waits for you included` : `${lasted(f.work)} of work${f.waited >= 60 ? `, waited ${lasted(f.waited)} for you` : ''}`]],
-      f.rounds !== undefined && ['Review', [f.rounds ? `revmux, ${counted(f.rounds, 'round')}` : 'no revmux round']],
+      (f.rounds || f.rounds === 0 && settings.revmux) && ['Review', [f.rounds ? `revmux, ${counted(f.rounds, 'round')}` : 'no revmux round']],
       f.prs?.length && ['PRs', [shortened(f.prs.join(' '), t.name)]],
       f.models?.length && ['Claude', [[f.models.map(modelName).join(' and '), f.efforts.join(' and '), `on ${f.accounts.join(' and ')}`, `${f.tokens < 1000 ? f.tokens : `${Math.round(f.tokens / 1000)}k`} tokens written`].filter(Boolean).join(', ')]],
     ].filter(Boolean);

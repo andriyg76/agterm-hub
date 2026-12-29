@@ -41,7 +41,7 @@ func TestCenter_SupervisorStartsBeforeThePageCoversIt(t *testing.T) {
 	assert.Equal(t, "claude2 --effort low", r.app.Requests("session.restart")[0].Args["command"])
 	assert.Equal(t, "the rules", r.read(t, "CLAUDE.md"))
 	assert.Equal(t, "the chats", r.read(t, ".claude/agents/chat.md"))
-	assert.JSONEq(t, `{"env":{"AGTERM_STATUS_WRAPPER":"/usr/bin/true"}}`, r.read(t, ".claude/settings.json"))
+	assert.JSONEq(t, `{"env":{"AGTERM_STATUS_WRAPPER":"/usr/bin/true"},"permissions":{"allow":["Read","Grep","Glob"]}}`, r.read(t, ".claude/settings.json"))
 	st, err := os.Stat(r.router(r.app.Window()))
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o700), st.Mode().Perm())

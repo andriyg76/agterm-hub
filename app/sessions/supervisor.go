@@ -45,7 +45,11 @@ func (c *Center) startedWith() string {
 
 // setup is what a new supervisor would be started with. Settings of its folder hold however that Claude is started again.
 func (c *Center) setup(own launchers) (setup, error) {
-	settings, err := json.MarshalIndent(map[string]any{"env": map[string]string{"AGTERM_STATUS_WRAPPER": noStatus}}, "", "  ")
+	settings, err := json.MarshalIndent(map[string]any{
+		"env": map[string]string{"AGTERM_STATUS_WRAPPER": noStatus},
+		// it looks into projects outside its own folder. What goes out, such as WebFetch, still asks: it reads strangers' words
+		"permissions": map[string][]string{"allow": {"Read", "Grep", "Glob"}},
+	}, "", "  ")
 	if err != nil {
 		return setup{}, fmt.Errorf("make the settings of the supervisor: %w", err)
 	}

@@ -183,11 +183,8 @@ func (g *gitHub) inventory(ctx context.Context) (map[string]stock, error) {
 		}
 		maps.Copy(res, found)
 	}
-	if len(res) == 0 {
-		if failed != nil {
-			return nil, failed
-		}
-		return nil, errNoChange
+	if len(res) == 0 && failed != nil {
+		return nil, failed
 	}
 	return res, nil
 }
