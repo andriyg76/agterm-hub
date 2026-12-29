@@ -21,8 +21,6 @@ const (
 	cardSeen = `((ask, at, answers) => ask.height > 0 && ask.top >= at.top - 1 && (ask.top <= at.top + 9 || (answers ?? ask.bottom) <= at.bottom + 1))(
   ...['ask', 'talk'].map((id) => document.getElementById(id).getBoundingClientRect()), document.querySelector('#ask :is(.choice, .field, .row)')?.getBoundingClientRect().top)`
 	cardOverTop = "document.getElementById('ask').getBoundingClientRect().top < document.getElementById('talk').getBoundingClientRect().top"
-	boxFree     = "!document.getElementById('box').readOnly"
-	boxSent     = "document.getElementById('box').value === '' && " + boxFree
 	askForm     = "document.querySelector('#ask form') !== null"
 )
 
