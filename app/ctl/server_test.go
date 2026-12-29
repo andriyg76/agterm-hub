@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -133,6 +134,40 @@ func TestServe_ACommandIsDoneToItsEndAlthoughItsClientLeft(t *testing.T) {
 	cancel()
 	require.ErrorIs(t, <-left, context.Canceled)
 	close(goOn)
+	require.NoError(t, <-done)
+}
+
+type tired struct {
+	net.Listener
+	fails []error
+}
+
+func (l *tired) Accept() (net.Conn, error) {
+	if len(l.fails) > 0 {
+		err := l.fails[0]
+		l.fails = l.fails[1:]
+		return nil, &net.OpError{Op: "accept", Err: os.NewSyscallError("accept", err)}
+	}
+	return l.Listener.Accept() //nolint:wrapcheck // the server looks at the error itself
+}
+
+func TestServe_GoesOnAfterItRanOutOfFiles(t *testing.T) {
+	dir, err := os.MkdirTemp("", "ctl")
+	require.NoError(t, err)
+	defer func() { _ = os.RemoveAll(dir) }()
+	socket := filepath.Join(dir, "s")
+	listener, err := ctl.Listen(t.Context(), socket)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	h := &mocks.HandlerMock{CommandFunc: func(context.Context, ctl.Request) (string, error) { return "ok", nil }}
+	go func() {
+		done <- ctl.Serve(ctx, &tired{listener, []error{syscall.EMFILE, syscall.ENFILE, syscall.ECONNABORTED}}, h)
+	}()
+	got, err := ctl.Run(t.Context(), socket, ctl.Request{Name: "look"})
+	require.NoError(t, err)
+	assert.Equal(t, "ok", got)
+	cancel()
 	require.NoError(t, <-done)
 }
 

@@ -3,7 +3,6 @@ package hub
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/umputun/agterm-hub/app/ctl"
@@ -19,54 +18,54 @@ const (
 func Reach(ctx context.Context, folder, own string, start func() error) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*startTime)
 	defer cancel()
-	there, err := ctl.Run(ctx, Socket(folder), ctl.Request{Name: version})
-	switch {
-	case err == nil && there == own:
-		return nil
-	case err == nil:
-		if err = Stop(ctx, folder); err != nil {
-			return err
+	started := false
+	for patience := time.Now().Add(startTime); time.Now().Before(patience); pause(ctx) {
+		there, err := ctl.Run(ctx, Socket(folder), ctl.Request{Name: version})
+		switch {
+		case err == nil && there == own:
+			return nil
+		case err == nil:
+			if err = Stop(ctx, folder); err != nil {
+				return err
+			}
+			started, patience = false, time.Now().Add(startTime)
+		case !started && !held(folder):
+			if err = start(); err != nil {
+				return err
+			}
+			started, patience = true, time.Now().Add(startTime)
 		}
-	case !errors.Is(err, ctl.ErrNoServer):
-		return fmt.Errorf("reach the server: %w", err)
 	}
-	if err = start(); err != nil {
-		return err
-	}
-	return until(ctx, "the server did not start", func() bool {
-		_, err := ctl.Run(ctx, Socket(folder), ctl.Request{Name: version})
-		return err == nil
-	})
+	return errors.New("the server did not start")
 }
 
 // Stop ends the server of a state folder and waits until it has. With none there is nothing to do.
 func Stop(ctx context.Context, folder string) error {
-	_, err := ctl.Run(ctx, Socket(folder), ctl.Request{Name: stop})
-	if errors.Is(err, ctl.ErrNoServer) {
+	// one that is ending already gives no answer
+	if _, err := ctl.Run(ctx, Socket(folder), ctl.Request{Name: stop}); errors.Is(err, ctl.ErrNoServer) {
 		return nil
 	}
-	if err != nil {
-		return fmt.Errorf("end the server: %w", err)
-	}
-	return until(ctx, "the server did not end", func() bool {
-		unlock, err := lock(Params{Folder: folder}.path(lockFile))
-		if err != nil {
-			return false
+	for patience := time.Now().Add(startTime); time.Now().Before(patience); pause(ctx) {
+		if !held(folder) {
+			return nil
 		}
-		unlock()
-		return true
-	})
+	}
+	return errors.New("the server did not end")
 }
 
-func until(ctx context.Context, failed string, done func() bool) error {
-	ctx, cancel := context.WithTimeout(ctx, startTime)
-	defer cancel()
-	for !done() {
-		select {
-		case <-ctx.Done():
-			return errors.New(failed)
-		case <-time.After(reachStep):
-		}
+// held tells whether a server has a state folder, also one that does not answer yet or any more.
+func held(folder string) bool {
+	unlock, err := lock(Params{Folder: folder}.path(lockFile))
+	if err != nil {
+		return errors.Is(err, ErrRunning)
 	}
-	return nil
+	unlock()
+	return false
+}
+
+func pause(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(reachStep):
+	}
 }

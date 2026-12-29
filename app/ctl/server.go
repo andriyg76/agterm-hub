@@ -11,6 +11,7 @@ import (
 	"os"
 	"runtime/debug"
 	"sync"
+	"syscall"
 	"time"
 
 	log "github.com/go-pkgz/lgr"
@@ -24,6 +25,7 @@ import (
 const (
 	requestTime = 5 * time.Second // for a client to send its request, and to take the reply
 	requestMax  = 64 << 20        // bytes
+	acceptPause = 100 * time.Millisecond
 )
 
 // Handler does what the clients ask for.
@@ -66,8 +68,8 @@ func Serve(ctx context.Context, listener net.Listener, h Handler) error {
 			return nil
 		case err != nil:
 			// out of files is over again once some connections are
-			if ne, ok := errors.AsType[net.Error](err); ok && ne.Timeout() {
-				time.Sleep(100 * time.Millisecond)
+			if errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) || errors.Is(err, syscall.ECONNABORTED) {
+				time.Sleep(acceptPause)
 				continue
 			}
 			return fmt.Errorf("take a connection: %w", err)

@@ -3,7 +3,9 @@ package hub
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -37,4 +39,29 @@ func TestReach_StartsAServerAndTakesTheOldOneAway(t *testing.T) {
 	require.NoError(t, <-ended)
 	require.NoError(t, Stop(t.Context(), r.Folder), "there is none")
 	require.EqualError(t, Reach(t.Context(), r.Folder, "two", func() error { return errors.New("no program") }), "no program")
+}
+
+func TestReach_WaitsForAServerThatEndsAndStartsTheNext(t *testing.T) {
+	r := newRig(t)
+	require.NoError(t, os.MkdirAll(r.Folder, 0o700))
+	unlock, err := lock(r.path(lockFile))
+	require.NoError(t, err)
+	time.AfterFunc(5*reachStep, unlock)
+	ended := make(chan error, 1)
+	require.NoError(t, Reach(t.Context(), r.Folder, r.Version, func() error {
+		assert.False(t, held(r.Folder), "it would find the lock taken and give up")
+		go func() { ended <- Run(context.WithoutCancel(t.Context()), r.Params) }()
+		return nil
+	}))
+	require.NoError(t, Stop(t.Context(), r.Folder))
+	require.NoError(t, <-ended)
+}
+
+func TestRun_TakesALockThatIsOnlyLookedAt(t *testing.T) {
+	r := newRig(t)
+	require.NoError(t, os.MkdirAll(r.Folder, 0o700))
+	unlock, err := lock(r.path(lockFile))
+	require.NoError(t, err)
+	time.AfterFunc(2*reachStep, unlock)
+	require.NoError(t, r.serve()())
 }

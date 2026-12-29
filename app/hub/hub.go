@@ -6,6 +6,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -35,11 +36,11 @@ import (
 )
 
 const (
-	tick       = time.Second
+	looksEvery = time.Second
 	emptyFor   = 5 * time.Minute // without a window until the server ends
 	leaveTime  = 10 * time.Second
-	factsEvery = 2 * time.Second
 	againEvery = 5 * time.Second // between two looks for an agterm that did not answer
+	lockTries  = 10
 
 	// Record is the file of the record in the state folder
 	Record = "hub.db"
@@ -60,6 +61,8 @@ type Params struct {
 	Config  *config.Config
 	Run     forge.Runner // starts gh, glab, git and the models that judge or write a summary
 	Client  forge.Doer   // asks what has no program
+	// Looks is the time between two looks at the settings and at what is due at the forges, a second when it is 0
+	Looks time.Duration
 }
 
 // Server has all windows.
@@ -79,12 +82,12 @@ type Server struct {
 	stop      func()          // has the server end
 
 	opening sync.Mutex // held while a hub is looked for or made, so that two presses make one
+	taken   bool       // the recorded hubs were looked for. opening guards it
 
 	mu      sync.RWMutex
 	windows map[string]*window
 	waiting map[string]store.Hub // those whose agterm did not answer yet
 	since   time.Time            // when the last window ended, or the server started
-	taken   bool                 // the recorded hubs were looked for
 }
 
 // Paths in the state folder.
@@ -102,6 +105,14 @@ func Run(ctx context.Context, p Params) (err error) {
 		return fmt.Errorf("make the state folder: %w", err)
 	}
 	unlock, err := lock(p.path(lockFile))
+	for range lockTries {
+		if !errors.Is(err, ErrRunning) {
+			break
+		}
+		// who looks whether a server runs has the lock for a moment
+		pause(ctx)
+		unlock, err = lock(p.path(lockFile))
+	}
 	if err != nil {
 		return err
 	}
@@ -121,12 +132,12 @@ func Run(ctx context.Context, p Params) (err error) {
 	if err != nil {
 		return errors.Join(err, pages.Close())
 	}
-	// a hook that asks before its window is there would take it that there is no hub
-	s.resume(ctx)
 	socket, err := ctl.Listen(ctx, Socket(p.Folder))
 	if err != nil {
 		return errors.Join(err, pages.Close())
 	}
+	// clients wait at the socket until then: a hook that asks before its window is there would take it that there is no hub
+	s.resume(ctx)
 	log.Printf("[INFO] agterm-hub %s runs at %s", p.Version, s.base)
 
 	ends := make(chan error, 3)
@@ -181,7 +192,7 @@ func (s *Server) close() error { return errors.Join(s.forges.Close(), s.store.Cl
 
 // watch does what is due each second, and returns when no window has had a hub for a while.
 func (s *Server) watch(ctx context.Context) error {
-	ticker := time.NewTicker(tick)
+	ticker := time.NewTicker(cmp.Or(s.Looks, looksEvery))
 	defer ticker.Stop()
 	settings := newWatched(s.Config, func() { s.forges.Set(s.forgeSettings()) })
 	looked := time.Now()
@@ -190,6 +201,9 @@ func (s *Server) watch(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
+		}
+		if ctx.Err() != nil {
+			return nil
 		}
 		settings.look()
 		s.forges.Tick()
@@ -212,7 +226,7 @@ func (s *Server) empty() bool {
 
 // tellFacts reads how the finished tasks ran, which can take a while for a long transcript.
 func (s *Server) tellFacts(ctx context.Context) {
-	ticker := time.NewTicker(factsEvery)
+	ticker := time.NewTicker(2 * cmp.Or(s.Looks, looksEvery))
 	defer ticker.Stop()
 	for {
 		select {

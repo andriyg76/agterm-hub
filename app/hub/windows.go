@@ -34,12 +34,13 @@ func (s *Server) resume(ctx context.Context) {
 	s.opening.Lock()
 	defer s.opening.Unlock()
 	hubs := s.waitingFor()
-	if s.starts() {
+	if !s.taken {
 		var err error
 		if hubs, err = s.store.Hubs(ctx); err != nil {
 			log.Printf("[WARN] %v", err)
 			return
 		}
+		s.taken = true
 	}
 	for _, h := range hubs {
 		if s.at(h.Window) != nil {
@@ -57,15 +58,6 @@ func (s *Server) resume(ctx context.Context) {
 	}
 }
 
-// starts tells whether the hubs were not read from the record yet.
-func (s *Server) starts() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	was := s.taken
-	s.taken = true
-	return !was
-}
-
 func (s *Server) restored(ctx context.Context, h store.Hub) {
 	w, err := s.start(ctx, h)
 	if err != nil {
@@ -73,6 +65,7 @@ func (s *Server) restored(ctx context.Context, h store.Hub) {
 		return
 	}
 	w.Restore(w.life)
+	s.running.Go(func() { s.run(w) })
 }
 
 // there tells whether the session of a hub is in its agterm.
@@ -91,7 +84,8 @@ func unanswered(err error) bool {
 	return !refused
 }
 
-// start makes the board of a window that has none and has it run. The caller holds opening.
+// start makes the board of a window that has none. The caller holds opening, and has it run once its page is being put
+// in place, or its first round would write to a supervisor that is about to be started again.
 func (s *Server) start(ctx context.Context, h store.Hub) (*window, error) {
 	stale, key := h.URL, token()
 	h.URL = s.base + key
@@ -114,15 +108,16 @@ func (s *Server) start(ctx context.Context, h store.Hub) (*window, error) {
 	s.windows[h.Window] = w
 	delete(s.waiting, h.Window)
 	s.mu.Unlock()
-	s.running.Go(func() { s.run(w) })
 	return w, nil
 }
 
 func (s *Server) run(w *window) {
-	defer w.Wait()
 	defer close(w.ended)
-	defer w.end()
 	err := w.Run(w.life)
+	gone := w.life.Err() == nil
+	w.end()
+	// a second board of the window would work on the same tasks
+	w.Wait()
 	s.mu.Lock()
 	delete(s.windows, w.hub.Window)
 	s.since = now()
@@ -132,7 +127,7 @@ func (s *Server) run(w *window) {
 	}
 	s.mu.Unlock()
 	s.forges.Leave(w.hub.Window)
-	if w.life.Err() == nil {
+	if gone {
 		log.Printf("[INFO] the hub of window %s ended: %v", w.hub.Window, err)
 	}
 }
@@ -159,6 +154,7 @@ func (s *Server) show(ctx context.Context, id, socket, pressed string) error {
 		if w, err = s.make(ctx, id, socket, pressed, tree); err != nil {
 			return err
 		}
+		defer s.running.Go(func() { s.run(w) })
 	}
 	if err = client.SelectSession(ctx, id, w.hub.Session); err != nil {
 		return fmt.Errorf("select the hub: %w", err)
