@@ -39,7 +39,7 @@ type hiddenAt struct {
 
 // homed is a path of the settings with the home folder for its ~.
 func homed(path string) string {
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+	if rest, ok := strings.CutPrefix(path, "~"); ok && (rest == "" || rest[0] == '/') {
 		home, _ := os.UserHomeDir()
 		return filepath.Join(home, rest)
 	}

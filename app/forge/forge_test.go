@@ -54,7 +54,9 @@ func (m *managerTest) looked() []string {
 func newManagerTest(t *testing.T) *managerTest {
 	t.Helper()
 	months := newFakeMonth()
-	m := &managerTest{T: t, months: months, hub: months.hub, lab: newFakeLab(t), root: t.TempDir(), at: time.Now(), away: map[string]error{}}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	m := &managerTest{T: t, months: months, hub: months.hub, lab: newFakeLab(t), root: root, at: time.Now(), away: map[string]error{}}
 	run := &mocks.RunnerMock{RunFunc: func(ctx context.Context, cmd program.Command) ([]byte, error) {
 		switch {
 		case cmd.Args[0] == "git":
@@ -298,6 +300,7 @@ func TestManager_OfSeveralCopiesTheOneInItsPlaceIsFound(t *testing.T) {
 	}
 	m.checkout("code/lib", "github.com/owner/lib")
 	m.checkout("site", "github.com/owner/site")
+	m.checkout("site/.cache/hidden", "github.com/owner/hidden")
 	first := m.checkout("site/parts/lib", "github.com/owner/lib")
 	set := m.set
 	set.CheckoutFolders = []string{filepath.Join(m.root, "site"), filepath.Join(m.root, "code")}
@@ -306,6 +309,7 @@ func TestManager_OfSeveralCopiesTheOneInItsPlaceIsFound(t *testing.T) {
 	got := m.github()
 	assert.Equal(t, first, got.folder("owner/lib"), "the folders of the settings count in their order, and one can be a checkout with others in it")
 	assert.Equal(t, filepath.Join(m.root, "site"), got.folder("owner/site"))
+	assert.Empty(t, got.folder("owner/hidden"))
 	for _, want := range []string{"code/more/deep/owner/app", "code/more/owner/copy", "code/more/app", "code/try"} {
 		at := filepath.Join(m.root, want)
 		assert.Equal(t, at, m.github().folder("owner/app"))
@@ -314,16 +318,31 @@ func TestManager_OfSeveralCopiesTheOneInItsPlaceIsFound(t *testing.T) {
 	}
 }
 
+func TestManager_AHomeFolderWithTheNameOfTheOwnerSaysNothingAboutACopy(t *testing.T) {
+	m := newManagerTest(t)
+	m.checkout("owner/code/tmp/app", "github.com/owner/app")
+	want := m.checkout("owner/code/owner/app", "github.com/owner/app")
+	set := m.set
+	set.CheckoutFolders = []string{filepath.Join(m.root, "owner", "code")}
+	m.Set(set)
+	m.search(t.Context())
+	assert.Equal(t, want, m.github().folder("owner/app"))
+}
+
 func TestManager_NoCheckoutsAreLookedForInAllOfTheHomeFolder(t *testing.T) {
 	m := newManagerTest(t)
 	t.Setenv("HOME", filepath.Join(m.root, "home"))
 	m.checkout("home/dev/app", "github.com/owner/app")
+	m.checkout("home/dev/group/app", labHost+"/group/app")
+	require.NoError(t, os.Symlink(filepath.Join(m.root, "home"), filepath.Join(m.root, "all")))
+	require.NoError(t, os.Symlink(filepath.Join(m.root, "home", "dev"), filepath.Join(m.root, "home", "link")))
 	set := m.set
-	for folder, found := range map[string]bool{"~/": false, m.root: false, "~/dev": true} {
+	for folder, found := range map[string]bool{"~": false, "~/": false, m.root: false, filepath.Join(m.root, "all"): false, "~/dev": true, "~/link": true} {
 		set.CheckoutFolders = []string{folder}
 		m.Set(set)
 		m.search(t.Context())
 		assert.Equal(t, found, m.github().folder("owner/app") != "", folder)
+		assert.Equal(t, found, m.known().start(labHost, "none/new") != "", folder)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

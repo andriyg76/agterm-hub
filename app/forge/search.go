@@ -8,12 +8,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	log "github.com/go-pkgz/lgr"
 )
 
-// searchDepth is how many levels below a folder of the settings a checkout is looked for.
-const searchDepth = 5
+const (
+	searchDepth = 5 // levels below a folder of the settings
+	searchLimit = 10 * time.Second
+)
 
 // search finds the checkouts in the folders of the settings, so that an item can be worked on with no session open near
 // its checkout.
@@ -21,29 +24,38 @@ func (m *Manager) search(ctx context.Context) {
 	m.mu.Lock()
 	folders := m.set.CheckoutFolders
 	m.mu.Unlock()
-	var res []string
-	for _, folder := range folders {
-		folder = homed(folder)
+	ctx, cancel := context.WithTimeout(ctx, searchLimit)
+	defer cancel()
+	var res, tops []string
+	strange := map[string]int{}
+	for _, name := range folders {
+		folder, err := filepath.EvalSymlinks(homed(name))
+		if err != nil {
+			log.Printf("[WARN] no checkouts are looked for: %v", err)
+			continue
+		}
 		if holdsHome(folder) {
 			log.Printf("[WARN] no checkouts are looked for in %s, since macOS asks for a permission for much of what is there", folder)
 			continue
 		}
 		found := checkoutsIn(ctx, folder)
 		slices.SortStableFunc(found, func(a, b string) int { return cmp.Compare(len(a), len(b)) })
-		res = append(res, found...)
-	}
-	strange := map[string]int{}
-	for _, checkout := range res {
-		strange[checkout] = strangeness(checkout, m.Address(ctx, checkout))
+		for _, checkout := range found {
+			// a home folder can have the name of an owner too
+			rel, _ := filepath.Rel(filepath.Dir(folder), checkout)
+			strange[checkout] = strangeness(rel, m.Address(ctx, checkout))
+		}
+		res, tops = append(res, found...), append(tops, folder)
 	}
 	slices.SortStableFunc(res, func(a, b string) int { return cmp.Compare(strange[a], strange[b]) })
 	// a search that was cut short would take items their checkout
 	if ctx.Err() != nil {
+		log.Printf("[WARN] the search for checkouts in %s was not finished: %v", strings.Join(folders, ", "), ctx.Err())
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.searched = res
+	m.searched, m.tops = res, tops
 }
 
 // strangeness is how little the place of a checkout says of its address. Of several copies of a repo the one to work in is
@@ -62,7 +74,7 @@ func strangeness(checkout, address string) int {
 }
 
 // checkoutsIn are the checkouts below a folder, and the folder itself when it is one. It looks into no other, since a
-// worktree in it has the same origin, and passes by what cannot be read.
+// worktree in it has the same origin, and passes by hidden folders and what cannot be read.
 func checkoutsIn(ctx context.Context, folder string) []string {
 	var res []string
 	_ = filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
@@ -73,6 +85,8 @@ func checkoutsIn(ctx context.Context, folder string) []string {
 			return fs.SkipDir
 		case !d.IsDir():
 			return nil
+		case path != folder && strings.HasPrefix(d.Name(), "."):
+			return fs.SkipDir
 		}
 		if _, err := os.Lstat(filepath.Join(path, ".git")); err == nil {
 			res = append(res, path)
@@ -91,6 +105,9 @@ func checkoutsIn(ctx context.Context, folder string) []string {
 // holdsHome is whether a folder is the home folder or one above it.
 func holdsHome(folder string) bool {
 	home, _ := os.UserHomeDir()
+	if at, err := filepath.EvalSymlinks(home); err == nil {
+		home = at
+	}
 	return inside(folder, home)
 }
 

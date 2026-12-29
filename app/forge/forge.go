@@ -89,6 +89,7 @@ type Manager struct {
 	windows   map[string]*window
 	addresses map[string]string    // of the checkouts that have one
 	searched  []string             // the checkouts in the folders of the settings
+	tops      []string             // those of these folders that were looked through
 	homeless  map[string]time.Time // when a checkout without an origin was last looked at
 	clocks    map[string]*clock
 	tools     map[string]tool // by host
@@ -537,13 +538,13 @@ type checkouts struct {
 	order []string          // all checkouts, those with a session first
 	at    map[string]string // the first checkout of an address in lowercase
 	from  map[string]string // the address of a checkout
-	tops  []string          // the folders of the settings with checkouts
+	tops  []string          // the folders of the settings that were looked through
 }
 
 func (m *Manager) known() checkouts {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	res := checkouts{at: map[string]string{}, from: maps.Clone(m.addresses)}
+	res := checkouts{at: map[string]string{}, from: maps.Clone(m.addresses), tops: m.tops}
 	names := sorted(m.windows)
 	add := func(folder string, open bool) {
 		checkout := Checkout(folder)
@@ -574,9 +575,6 @@ func (m *Manager) known() checkouts {
 	for _, checkout := range m.searched {
 		add(checkout, false)
 	}
-	for _, folder := range m.set.CheckoutFolders {
-		res.tops = append(res.tops, homed(folder))
-	}
 	return res
 }
 
@@ -599,7 +597,7 @@ func (c checkouts) start(host, project string) string {
 	}
 	for _, folder := range c.tops {
 		if slices.ContainsFunc(c.order, func(at string) bool {
-			return strings.HasPrefix(c.from[at], host+"/") && at != folder && inside(folder, at)
+			return strings.HasPrefix(strings.ToLower(c.from[at]), strings.ToLower(host+"/")) && at != folder && inside(folder, at)
 		}) {
 			return folder
 		}
