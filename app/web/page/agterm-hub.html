@@ -1898,7 +1898,7 @@ code { font-family:var(--mono); font-size:.92em }
   const limitsOpen = () => $('limits').matches(':popover-open');
   // what is behind an enlarged picture, a dialog or the limits is not in his sight
   const dragging = () => $('splitter').matches('.held');
-  const looking = () => document.hasFocus() && !overlaid() && !limitsOpen() && !dragging();
+  const looking = () => document.hasFocus() && !overlaid() && !document.querySelector('.limits:popover-open') && !dragging();
   const WEEK = 7 * 86400;
   const on = (at) => `${day(at) === 'Today' ? 'today' : new Date(at * 1000).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} ${clock(at)}`;
   // the tone of an account, what the used part of its week means at this moment and when that week ends, a line each
