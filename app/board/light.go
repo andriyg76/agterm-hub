@@ -30,7 +30,7 @@ type light struct {
 	finished bool          // the last work ended with a result, and the user has not used the page since
 }
 
-func newLight() light { return light{open: map[work]bool{}, ended: map[work]bool{}} }
+func newLight() light { return light{lit: lightIdle, open: map[work]bool{}, ended: map[work]bool{}} }
 
 // showLight shows it when it changed. A write that fails is made again by the next round.
 func (w *Window) showLight(ctx context.Context) error {

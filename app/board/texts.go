@@ -103,7 +103,7 @@ func (w *Window) reply(ctx context.Context, req Send) error {
 		return err
 	}
 	if waits {
-		_, err = w.Store.Reply(ctx, d, "")
+		_, err = w.Store.Reply(ctx, d, w.Words.Resumed())
 		return w.replied(err)
 	}
 	if t.Need > 0 {
@@ -343,7 +343,7 @@ func (w *Window) SendOffered(ctx context.Context, entry int64, conversation stri
 	case moved(t):
 		return errTakenOffer
 	case w.closed(t, l):
-		o.GoesOn = w.Words.Continues()
+		o.Brief = w.Words.Continues()
 		_, err = w.Store.SendOffered(ctx, o)
 		return w.replied(err)
 	}
@@ -352,6 +352,7 @@ func (w *Window) SendOffered(ctx context.Context, entry int64, conversation stri
 		return err
 	}
 	if waits {
+		o.GoesOn = w.Words.Resumed()
 		_, err := w.Store.SendOffered(ctx, o)
 		return w.replied(err)
 	}

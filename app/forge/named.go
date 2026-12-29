@@ -23,6 +23,7 @@ var merges = []string{kindPR, "mr", "pull request", "merge request", "merge_requ
 
 var (
 	itemWords = regexp.MustCompile(`(?i)(?:([\p{L}\p{N}_.-]+) )?\b(PR|MR|pull request|merge request|issue|discussion|ticket) #?(\d+)`)
+	linkWord  = regexp.MustCompile(`\S*` + itemLink.String() + `\S*`)
 	itemLink  = regexp.MustCompile(`https://([\w.-]+)/([\w./-]+?)/(?:-/)?(pulls?|merge_requests|issues|work_items|discussions)/(\d+)\b`)
 )
 
@@ -59,6 +60,9 @@ func (h Hosts) Refs(words string) []string {
 	}
 	return res
 }
+
+// WithoutLinks is a text without the links to items in it.
+func WithoutLinks(text string) string { return linkWord.ReplaceAllString(text, " ") }
 
 // Link is where an item of a repo is read, "" for a repo without an address.
 func (h Hosts) Link(address, kind, number string) string {

@@ -1,6 +1,7 @@
 package board
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -34,6 +35,7 @@ const (
 type look struct {
 	tree     agterm.Tree
 	sessions map[string]*agterm.Session
+	light    string // what the hub's own row in the sidebar shows
 }
 
 // read reads the tree.
@@ -45,6 +47,7 @@ func (w *Window) read(ctx context.Context) (*look, error) {
 	res := &look{tree: tree, sessions: map[string]*agterm.Session{}}
 	for _, s := range tree.Sessions() {
 		if s.ID == w.Hub.Session {
+			res.light = cmp.Or(s.Status, statusIdle)
 			// its row in the sidebar says how the tasks stand, which is nothing about the supervisor
 			s.Status, s.StatusPane, s.StatusBlink, s.ActivePanes = w.Hooks.Status(s.ID), left, false, nil
 			if s.Status == statusActive {
@@ -58,6 +61,9 @@ func (w *Window) read(ctx context.Context) (*look, error) {
 
 // stem is the conversation a transcript is of.
 func stem(path string) string {
+	if path == "" {
+		return ""
+	}
 	return strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 }
 

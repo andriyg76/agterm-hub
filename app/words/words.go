@@ -51,6 +51,18 @@ type Neighbor struct {
 	Own     int64
 }
 
+// From is the task whose session wrote to another one, or opened it.
+type From struct {
+	Task  int64
+	Title string
+	Text  string // what it wrote, "" for a task it opened
+}
+
+type fromText struct {
+	common
+	From
+}
+
 type itemText struct {
 	common
 	Item
@@ -126,7 +138,7 @@ func (w *Words) TypedItem(it Item) string { return w.fill("typed-item", itemText
 // Neighbor tells one task of another one. It is one paragraph, since a blank line reads as the start of other mail.
 func (w *Words) Neighbor(n Neighbor) string {
 	for _, field := range []*string{&n.Project, &n.Title, &n.Session} {
-		*field = strings.Join(strings.Fields(breaks.Replace(*field)), " ")
+		*field = oneLine(*field)
 	}
 	return paragraph(w.fill("neighbor", neighborText{w.common(), n}))
 }
@@ -137,6 +149,18 @@ func (w *Words) NeighborAgain(text string) string {
 	first, _, _ := strings.Cut(text, "\n")
 	return paragraph(first + " " + w.fill("neighbor-again", w.common()))
 }
+
+// Tell is what the session of one task writes to that of another one, in one paragraph like Neighbor.
+func (w *Words) Tell(f From) string {
+	f.Title, f.Text = oneLine(f.Title), oneLine(f.Text)
+	return paragraph(w.fill("tell", fromText{w.common(), f}))
+}
+
+// Handed is Report for a task that the session of another one opened.
+func (w *Words) Handed(f From) string { return w.fill("handed", fromText{w.common(), f}) }
+
+// Program is the hub as it stands in a command of a session.
+func (w *Words) Program() string { return w.hub }
 
 // Problems are the errors in the user's own texts by the name of the text. In place of these the built-in ones are used.
 func (w *Words) Problems() map[string]string {
@@ -190,6 +214,7 @@ func (w *Words) samples() map[string]any {
 	it := itemText{c, Item{Link: "https://example.com/owner/app/pull/5", About: "app PR 5"}}
 	res := map[string]any{
 		"review-item": it, "work-item": it, "typed-item": it,
+		"tell": fromText{c, From{Task: 2, Title: "fix the build", Text: "I merge now"}}, "handed": fromText{c, From{Task: 2, Title: "fix the build"}},
 		"neighbor": neighborText{c, Neighbor{Joins: true, Project: "app", Title: "fix the build", Task: 2, Session: "S2", Own: 1}},
 	}
 	for _, name := range []string{"supervisor", "chat", "report", "joined", "followed", "continues", "passed-on", "resumed",
@@ -298,6 +323,8 @@ func capital(s string) string {
 	}
 	return string(unicode.ToUpper(r)) + s[size:]
 }
+
+func oneLine(text string) string { return strings.Join(strings.Fields(breaks.Replace(text)), " ") }
 
 // paragraph leaves the blank lines out.
 func paragraph(text string) string {

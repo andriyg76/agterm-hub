@@ -1,0 +1,284 @@
+package board
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/umputun/agterm-hub/app/agterm"
+	"github.com/umputun/agterm-hub/app/agterm/agtermtest"
+	"github.com/umputun/agterm-hub/app/board/mocks"
+	"github.com/umputun/agterm-hub/app/screen"
+	"github.com/umputun/agterm-hub/app/store"
+	"github.com/umputun/agterm-hub/app/transcript"
+)
+
+// aTurn is what the log of a task's Claude says.
+func (b *bench) aTurn(t store.Task) *transcript.Turn { return b.turns[b.logs[t.Pane]] }
+
+// aSession changes the session of a task.
+func (b *bench) aSession(t store.Task, change func(s *agtermtest.Session)) {
+	b.app.ChangeSession(t.Session, change)
+}
+
+// aRests has a session stand still, whatever its agent reported before.
+func (b *bench) aRests(t store.Task) {
+	b.aSession(t, func(s *agtermtest.Session) { s.Status, s.StatusPane, s.ActivePanes = "", "", nil })
+}
+
+// aRuns has something at work in a session after its turn.
+func (b *bench) aRuns(t store.Task) {
+	b.aSession(t, func(s *agtermtest.Session) {
+		s.Status, s.StatusPane, s.ActivePanes = statusActive, left, []string{left}
+	})
+}
+
+// aSays has the Claude of a task say something in its turn.
+func (b *bench) aSays(t store.Task, text string) {
+	turn := b.aTurn(t)
+	turn.Said, turn.SaidAt = text, b.now()
+}
+
+// aAsks opens a question dialog there.
+func (b *bench) aAsks(t store.Task, questions ...string) {
+	ask := &transcript.Ask{ID: "q"}
+	for _, q := range questions {
+		ask.Questions = append(ask.Questions, transcript.Question{Text: q, Options: []transcript.Option{{Label: "Yes"}, {Label: "No"}}})
+	}
+	b.aTurn(t).Ask = ask
+}
+
+// aNeeds has a task ask the user, and gives the question.
+func (b *bench) aNeeds(t store.Task, text string) int64 {
+	b.t.Helper()
+	b.reports(t, store.Report{Kind: store.KindNeed, Text: text})
+	return b.aTask(t.ID).Need
+}
+
+// aFinishes has a task report its result at the end of its turn.
+func (b *bench) aFinishes(t store.Task, r store.Report) {
+	b.t.Helper()
+	r.Kind = store.KindResult
+	b.reports(t, r)
+	b.ends(t, r.Text)
+}
+
+func (b *bench) aTask(id int64) store.Task {
+	b.t.Helper()
+	t, err := b.Store.Task(b.ctx(), b.id, id)
+	require.NoError(b.t, err)
+	return t
+}
+
+// aLines are the texts of a kind in the log of a task, 0 for no task.
+func (b *bench) aLines(task int64, kind string) []string {
+	b.t.Helper()
+	f := store.Filter{Kinds: []string{kind}}
+	if task > 0 {
+		f.Tasks = []int64{task}
+	}
+	lines, err := b.Store.Entries(b.ctx(), b.id, f)
+	require.NoError(b.t, err)
+	res := make([]string, len(lines))
+	for i, e := range lines {
+		res[i] = e.Text
+	}
+	return res
+}
+
+// aLine writes a line about a task.
+func (b *bench) aLine(e store.Entry) int64 {
+	b.t.Helper()
+	e.Window = b.id
+	if e.View == "" {
+		e.View = store.ViewTasks
+	}
+	id, err := b.Store.Add(b.ctx(), e, nil)
+	require.NoError(b.t, err)
+	return id
+}
+
+// aMails sends something to the session of a task, which it reads at once.
+func (b *bench) aMails(t store.Task, kind, text string) {
+	b.t.Helper()
+	m := store.Message{Kind: kind, Text: text, Session: t.Session, Pane: t.Pane, Conversation: t.Conversation}
+	if kind != store.MailAsk {
+		m.Task = &t.ID
+	}
+	_, err := b.Store.Post(b.ctx(), m)
+	require.NoError(b.t, err)
+	b.takes(t)
+}
+
+// aJoins puts a session that is there on the page.
+func (b *bench) aJoins(session, title string, quiet bool) store.Task {
+	b.t.Helper()
+	b.runs(session, "talk of "+title)
+	s, _ := b.app.Session(session)
+	t, _, err := b.Store.Join(b.ctx(), store.Joining{About: title, Task: store.Task{Window: b.id, Session: session, Pane: b.pane(session),
+		Conversation: "talk of " + title, Project: s.Cwd, Title: title, Source: "flow", Quiet: quiet}})
+	require.NoError(b.t, err)
+	b.turns[b.logs[t.Pane]] = &transcript.Turn{State: transcript.Running, Started: b.now()}
+	return t
+}
+
+// aAdded is a session a flow opened, with its task.
+func (b *bench) aAdded(title string, quiet bool) store.Task {
+	b.t.Helper()
+	id := b.app.AddSession(agtermtest.Session{Name: title, Cwd: b.project, Workspace: "flows", Left: agtermtest.Pane{Foreground: []string{"claude"}}})
+	t := b.aJoins(id, title, quiet)
+	b.works(t)
+	b.round()
+	return t
+}
+
+// aReads has the logs read in a way of its own.
+func (b *bench) aReads(read func(path string, look transcript.Look) (transcript.Turn, error)) {
+	b.Logs = &mocks.LogsMock{TurnFunc: read}
+}
+
+// aCloses closes the session of a task.
+func (b *bench) aCloses(t store.Task) { b.app.Close(t.Session) }
+
+// aGone tells whether the session of a task is closed.
+func (b *bench) aGone(t store.Task) bool {
+	_, there := b.app.Session(t.Session)
+	return !there
+}
+
+func (b *bench) aLook() *look {
+	b.t.Helper()
+	l, err := b.read(b.ctx())
+	require.NoError(b.t, err)
+	return l
+}
+
+func TestWindow_AnAgentIsKnownByItsProgram(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		b.set.Claude = []string{"claude", "work-claude=/some/folder"}
+		b.set.SupervisorCommand, b.set.Codex, b.set.Agy = "boss --fast", "codex", "agy"
+		for _, tt := range []struct {
+			name string
+			args []string
+			want screen.Agent
+		}{
+			{"a shell", nil, ""},
+			{"another program", []string{"vim", "notes", "claude"}, ""},
+			{"Claude Code", []string{"/usr/local/bin/claude", "--resume", "x"}, screen.Claude},
+			{"a launcher from the settings", []string{"/bin/sh", "/usr/local/bin/work-claude"}, screen.Claude},
+			{"the one of the supervisor", []string{"boss"}, screen.Claude},
+			{"its other model", []string{"/bin/sh", "/usr/local/bin/work-claude-fable"}, screen.Fable},
+			{"a script line", []string{"/bin/sh", "-c", "env A=1 exec work-claude --resume x"}, screen.Claude},
+			{"a quoted one", []string{"/bin/sh", "-c", `"claude" -p`}, screen.Claude},
+			{"a line that only names it", []string{"/bin/sh", "-c", "cat claude"}, ""},
+			{"codex", []string{"node", "/usr/local/bin/codex"}, screen.Codex},
+			{"agy", []string{"agy"}, screen.Agy},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				assert.Equal(t, tt.want, b.agent(&agterm.Session{Foreground: tt.args}, left))
+			})
+		}
+	})
+}
+
+func TestWindow_ARoundReadsTheTreeOnceUntilSomethingHasToGoOut(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		reads := func() int {
+			b.app.ForgetRequests()
+			b.round()
+			return len(b.app.Requests("tree"))
+		}
+		assert.Equal(t, 1, reads())
+		_, err := b.Send(b.ctx(), Send{View: store.ViewTasks, Task: task.ID, Conversation: task.Conversation, Text: "and the parser"})
+		require.NoError(t, err)
+		assert.Equal(t, 2, reads(), "a text is on its way")
+		b.takes(task)
+		assert.Equal(t, 1, reads())
+	})
+}
+
+func TestWindow_WhyASessionTakesNoText(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		done := b.task("fix the parser")
+		b.aFinishes(done, store.Report{Text: "fixed"})
+		obstacle := func(t store.Task) error { return b.obstacle(b.ctx(), t, b.aLook()) }
+		require.NoError(t, obstacle(task))
+
+		b.deaf[task.Pane] = true
+		assert.Equal(t, errNotListening, obstacle(task))
+		b.deaf[task.Pane] = false
+
+		starting := task
+		starting.Conversation = ""
+		assert.Equal(t, errStarting, obstacle(starting))
+
+		id := b.app.AddReview(agtermtest.Review{Session: task.Session, Pane: right, Title: "a draft", Content: "text"})
+		require.NoError(t, obstacle(task), "a review of the other pane")
+		b.app.EndReview(id, false)
+		id = b.app.AddReview(agtermtest.Review{Session: task.Session, Title: "a draft", Content: "text"})
+		assert.Equal(t, errWaitsThere, obstacle(task))
+		b.app.ChangeReview(id, func(r *agtermtest.Review) { r.Later = b.now() })
+		require.NoError(t, obstacle(task), "one put aside")
+		b.app.EndReview(id, false)
+
+		b.aAsks(task, "Which size?")
+		assert.Equal(t, errWaitsThere, obstacle(task))
+		b.aTurn(task).Ask = nil
+		b.dialogs.UnsaidFunc = func(_ context.Context, st screen.Status) bool { return st.Task == task.ID }
+		assert.Equal(t, errWaitsThere, obstacle(task), "a prompt no hook tells of")
+		b.dialogs.UnsaidFunc = func(context.Context, screen.Status) bool { return false }
+
+		log := b.logs[done.Pane]
+		b.logs[done.Pane] = ""
+		assert.Equal(t, errUnreadable, obstacle(b.aTask(done.ID)), "its status line rewrites the file that names the conversation")
+		b.logs[done.Pane] = filepath.Join(b.dir, "another.jsonl")
+		assert.Equal(t, errEnded, obstacle(b.aTask(done.ID)))
+		b.logs[done.Pane] = log
+		b.aCloses(task)
+		assert.Equal(t, errEnded, obstacle(task))
+	})
+}
+
+func TestWindow_ATextWaitsForAReceiverThatIsAboutToStart(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.ends(task, "it waits")
+		calls := 0
+		b.hooks.TakesFunc = func(string, transcript.Turn) bool {
+			calls++
+			return calls > 3
+		}
+		require.NoError(t, b.accept(b.ctx(), task, b.aLook(), true))
+		assert.Equal(t, 4, calls)
+
+		b.hooks.TakesFunc = func(string, transcript.Turn) bool { return false }
+		began := time.Now()
+		require.ErrorIs(t, b.accept(b.ctx(), task, b.aLook(), true), errNotListening)
+		assert.LessOrEqual(t, time.Since(began), 4*time.Second)
+
+		b.hooks.CutOffFunc = func(string, transcript.Turn, float64) bool { return true }
+		require.NoError(t, b.accept(b.ctx(), task, b.aLook(), true), "the user's own words wake a session whose turn was cut off")
+		require.ErrorIs(t, b.accept(b.ctx(), task, b.aLook(), false), errNotListening)
+	})
+}
+
+func TestWindow_ASessionTheHubOpenedForAProjectComesAfterTheUsersOwn(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		shell := b.app.AddSession(agtermtest.Session{Name: "app", Workspace: b.set.NewProjects, Cwd: b.project})
+		b.app.AddSession(agtermtest.Session{Name: "elsewhere", Workspace: "work", Cwd: b.project, RemoteHost: "other-mac"})
+		b.task("fix the lexer")
+		last := b.app.AddSession(agtermtest.Session{Name: "notes", Cwd: b.dir})
+		top := b.topLevel(b.aLook())
+		got := make([]string, 0, len(top))
+		for _, s := range top {
+			got = append(got, s.ID)
+		}
+		assert.Equal(t, []string{b.home, last, shell}, got)
+	})
+}

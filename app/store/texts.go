@@ -14,7 +14,7 @@ func (s *Store) Offer(ctx context.Context, window string, entry, task int64) err
 			return refusef("There is no task %d", task)
 		}
 		if t.Stage == StageHalted {
-			return refusef("The user stopped task %d, so ask him with say what he wants", task)
+			return refusef("The user stopped task %d, so ask with say what they want", task)
 		}
 		e, err := c.typed(window, entry)
 		if err != nil {

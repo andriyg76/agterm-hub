@@ -355,7 +355,8 @@ func (w *Window) briefed(ctx context.Context) (map[int64]bool, error) {
 	}
 	res := map[int64]bool{}
 	for _, m := range mail {
-		if m.Brief != "" && m.Task != nil {
+		// that of a note is only a shorter form of it
+		if m.Brief != "" && m.Task != nil && m.Kind != store.MailNotice {
 			res[*m.Task] = true
 		}
 	}
@@ -380,8 +381,15 @@ func (w *Window) companions(ctx context.Context, t store.Task, conversation stri
 		}
 		alive[other.ID] = w.alive(other, lines, l)
 	}
+	joins := t
+	joins.ID, joins.Conversation = math.MaxInt64, conversation
+	fresh := t.ID == 0 && w.alive(joins, nil, l)
 	return store.Companions{
-		Alive: func(t store.Task) bool { return alive[t.ID] },
+		Alive: func(t store.Task) bool {
+			known, ok := alive[t.ID]
+			// a session that is being added gets its number inside the write
+			return known || !ok && fresh
+		},
 		Note: func(to, about store.Task, joins bool) (text, brief string) {
 			n := words.Neighbor{Joins: joins, Title: about.Title, Task: about.ID, Session: about.Session, Own: to.ID}
 			if to.Project != about.Project {

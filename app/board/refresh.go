@@ -30,6 +30,8 @@ func (w *Window) refresh(ctx context.Context) error {
 	if l.sessions[w.Hub.Session] == nil {
 		return errNoHub
 	}
+	// the user can have cleared it in agterm, which forgets it over a restart too
+	w.lit.shown = l.light
 	workspaces := w.settleProjects(ctx, l)
 
 	now := w.now()
@@ -51,13 +53,15 @@ func (w *Window) refresh(ctx context.Context) error {
 
 	shown := slices.DeleteFunc(slices.Clone(tasks), func(t store.Task) bool { return t.Quiet })
 	next := &snapshot{look: l, rows: w.rows, done: w.filedRows(ctx, sorted.done, lines, l, false), older: sorted.older,
-		events: newestEvents(slices.Concat(shown, sorted.done), lines, now), working: w.working, light: w.lit.shown,
+		events: newestEvents(slices.Concat(shown, sorted.done), lines, now), working: w.working, light: w.lit.lit,
 		name: w.last.Load().name, oldRules: w.Center.OldRules(), style: styleIn(w.AgtermSettings), ready: true}
 	for project := range workspaces {
 		next.projects = append(next.projects, project)
 	}
 	slices.Sort(next.projects)
-	if len(shown) == 0 {
+	if len(shown) > 0 {
+		w.daySince = 0
+	} else {
 		if next.day, err = w.dayOf(ctx, sorted, lines, l); err != nil {
 			return err
 		}
@@ -245,7 +249,7 @@ func (w *Window) follow(ctx context.Context, t store.Task, r *Row) error {
 		r.Pace = object(now)
 	}
 	if t.Flew < 1 && t.Conversation != "" && t.Result == 0 && r.State != store.StageStopped && r.State != store.StagePaused && r.State != rowAssigning {
-		on, err := w.Store.AnswersItself(ctx, t)
+		on, err := w.pilot.on(ctx, t.ID)
 		if err != nil {
 			return fail(err)
 		}

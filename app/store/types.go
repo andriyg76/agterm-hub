@@ -78,6 +78,7 @@ const (
 	MailAsk     = "ask"
 	MailNotice  = "notice"
 	MailPilot   = "pilot"
+	MailTell    = "tell" // what the session of another task wrote to it
 )
 
 // Hub is the session of one agterm window that has the page.

@@ -1,0 +1,411 @@
+package board
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/umputun/agterm-hub/app/agterm/agtermtest"
+	"github.com/umputun/agterm-hub/app/screen"
+	"github.com/umputun/agterm-hub/app/store"
+	"github.com/umputun/agterm-hub/app/transcript"
+)
+
+// aRow is a task on the page after a round.
+func (b *bench) aRow(t store.Task) *Row {
+	b.t.Helper()
+	b.round()
+	r := b.rowAt(t.ID)
+	require.NotNil(b.t, r, "no row of task %d", t.ID)
+	return r
+}
+
+func TestWindow_ARowSaysWhatItsSessionReports(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.reports(task, store.Report{Kind: store.KindStage, Text: "writes the tests", Context: store.StageImplementing, Minutes: 30})
+		r := b.aRow(task)
+		assert.Equal(t, []any{store.StageImplementing, "writes the tests", true}, []any{r.State, r.Line, r.New})
+		assert.JSONEq(t, `{}`, string(r.Steps))
+		require.NoError(t, b.See(b.ctx(), task.ID, r.Last))
+		assert.False(t, b.aRow(task).New)
+
+		asked := b.aNeeds(task, "commit it?")
+		r = b.aRow(task)
+		assert.Equal(t, []any{rowNeeds, "commit it?", "", asked, true, true}, []any{r.State, r.Line, r.Dialog, r.Need, r.New, r.Free})
+		b.reports(task, store.Report{Kind: store.KindStage, Text: "goes on", Context: store.StageReviewing})
+		assert.Equal(t, "commit it?", b.aRow(task).Line, "a question stays through the progress after it")
+
+		require.NoError(t, b.Store.Answered(b.ctx(), task.ID, asked))
+		assert.Equal(t, store.StageReviewing, b.aRow(task).State)
+		b.aFinishes(task, store.Report{Text: "committed"})
+		b.round()
+		r = b.aRow(task)
+		assert.Equal(t, []any{rowCompleted, "committed"}, []any{r.State, r.Line}, r.Kept)
+	})
+}
+
+func TestWindow_ADialogInTheSessionNeedsTheUser(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		blocked := func(slot string) {
+			b.aSession(task, func(s *agtermtest.Session) { s.Status, s.StatusPane = statusBlocked, slot })
+		}
+		shown := func() []any {
+			r := b.aRow(task)
+			return []any{r.State, r.Dialog, r.Prompt, r.Line}
+		}
+		b.aAsks(task, "Which size?", "Which color?")
+		assert.Equal(t, []any{rowNeeds, left, "q", "Which size? · Which color?"}, shown())
+
+		b.aTurn(task).Ask = nil
+		blocked(right)
+		assert.Equal(t, []any{rowNeeds, right, "", "Its other agent waits for you"}, shown())
+
+		blocked(left)
+		b.aTurn(task).Calls = []transcript.Call{{ID: "c", Name: "Bash", Input: map[string]any{"command": "make install"}}}
+		assert.Equal(t, []any{rowNeeds, left, "c", "It wants to run: make install"}, shown())
+
+		b.aTurn(task).Calls = append(b.aTurn(task).Calls, transcript.Call{ID: "d", Name: "Read"})
+		assert.Equal(t, []any{rowNeeds, left, "", screen.PermissionLine}, shown(), "nobody knows which of two calls asks")
+
+		b.prompts[task.Pane] = screen.Prompt{Keys: &screen.Keys{Key: "k", Ask: "Turn it on?"}}
+		assert.Equal(t, []any{rowNeeds, left, "k", "Turn it on?"}, shown())
+
+		b.aRuns(task)
+		assert.Equal(t, rowWorking, b.aRow(task).State)
+		b.dialogs.UnsaidFunc = func(context.Context, screen.Status) bool { return true }
+		assert.Equal(t, []any{rowNeeds, left, "k", "Turn it on?"}, shown(), "a prompt that no hook tells of")
+	})
+}
+
+func TestWindow_APromptKeepsItsRowWhenAgtermDropsTheStatusWithTheKey(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.dialogs.MidwayFunc = func(_ context.Context, panes []screen.Pane) (screen.Pane, bool) {
+			return panes[1], panes[1].Session == task.Session
+		}
+		r := b.aRow(task)
+		assert.Equal(t, []any{rowNeeds, right}, []any{r.State, r.Dialog})
+	})
+}
+
+func TestWindow_AQuestionWaitsForItsDialog(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.after(time.Second)
+		b.aSays(task, "Two sizes fit.")
+		b.aAsks(task, "Which size?")
+		b.drawn = false
+		r := b.aRow(task)
+		assert.Equal(t, []any{rowWorking, "", ""}, []any{r.State, r.Dialog, r.Prompt})
+		assert.Nil(t, r.Now, "its card shows these words")
+		b.drawn = true
+		r = b.aRow(task)
+		assert.Equal(t, []any{rowNeeds, "q"}, []any{r.State, r.Prompt})
+		assert.Empty(t, b.aLines(task.ID, store.KindSaid))
+		b.aTurn(task).Ask = nil
+		b.round()
+		assert.Equal(t, []string{"Two sizes fit."}, b.aLines(task.ID, store.KindSaid))
+	})
+}
+
+func TestWindow_ABlockedStatusThatIsLeftOverHidesNoQuestion(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.aNeeds(task, "push it?")
+		b.aSession(task, func(s *agtermtest.Session) { s.Status, s.StatusPane = statusBlocked, left })
+		b.dialogs.LeftOverFunc = func(_ context.Context, st screen.Status) bool {
+			assert.True(t, st.Reported)
+			return true
+		}
+		r := b.aRow(task)
+		assert.Equal(t, []any{"push it?", ""}, []any{r.Line, r.Dialog})
+		b.dialogs.LeftOverFunc = func(context.Context, screen.Status) bool { return false }
+		r = b.aRow(task)
+		assert.Equal(t, []any{left, int64(0)}, []any{r.Dialog, r.Need}, "a prompt comes before the question")
+		assert.NotZero(t, r.Question)
+	})
+}
+
+func TestWindow_AReviewComesBeforeAQuestion(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.aNeeds(task, "the draft is open, look at it")
+		shown := func() []any {
+			r := b.aRow(task)
+			return []any{r.State, r.Review, r.Line, r.Aside, r.Blink}
+		}
+		id := b.app.AddReview(agtermtest.Review{Session: task.Session, Title: "a draft", Content: "text"})
+		assert.Equal(t, []any{rowNeeds, id, "a draft", false, true}, shown())
+		b.app.ChangeReview(id, func(r *agtermtest.Review) { r.Later = b.now() })
+		assert.Equal(t, []any{rowNeeds, "", "the draft is open, look at it", false, false}, shown(), "one put aside comes after all else")
+		require.NoError(t, b.Store.Answered(b.ctx(), task.ID, b.aTask(task.ID).Need))
+		assert.Equal(t, []any{rowNeeds, id, "a draft", true, false}, shown())
+		b.app.EndReview(id, false)
+		assert.Equal(t, rowWorking, b.aRow(task).State)
+	})
+}
+
+func TestWindow_ADialogBelongsToTheTaskAtWork(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		old := b.aAdded("PR #7", false)
+		b.aFinishes(old, store.Report{Text: "fixed"})
+		b.round()
+		task, _, err := b.Store.Join(b.ctx(), store.Joining{About: "PR #8", Task: store.Task{Window: b.id, Session: old.Session, Pane: old.Pane,
+			Conversation: old.Conversation, Project: b.project, Title: "PR #8", Source: "flow"}})
+		require.NoError(t, err)
+		b.works(old)
+		b.aAsks(old, "Which size?")
+		assert.Equal(t, rowNeeds, b.aRow(task).State)
+		assert.Equal(t, []string{rowCompleted, "fixed"}, []string{b.rowAt(old.ID).State, b.rowAt(old.ID).Line})
+	})
+}
+
+func TestWindow_WhatASessionSaysShowsUntilItReportsAndStays(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		assert.Nil(t, b.aRow(task).Now)
+		time.Sleep(time.Second)
+		b.aSays(task, "All tests pass.\nThen the rest.")
+		b.round()
+		assert.Equal(t, "All tests pass.\nThen the rest.", b.aRow(task).Now.Text)
+		time.Sleep(time.Second)
+		b.aSays(task, "*← no findings*\n\nCommits it.")
+		assert.Equal(t, "Commits it.", b.aRow(task).Now.Text)
+		b.aSays(task, "*← no findings*")
+		assert.Nil(t, b.aRow(task).Now, "the mail of its other agent alone")
+		time.Sleep(time.Second)
+		b.aSays(task, "Nearly there.")
+		time.Sleep(time.Second)
+		b.reports(task, store.Report{Kind: store.KindStage, Text: "tests it", Context: store.StageReviewing})
+		assert.Nil(t, b.aRow(task).Now)
+		assert.Equal(t, []string{"All tests pass.\nThen the rest.", "Commits it."}, b.aLines(task.ID, store.KindSaid))
+	})
+}
+
+func TestWindow_ATurnThatWasCutOff(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		for name, tt := range map[string]struct {
+			cut        transcript.Cut
+			unanswered []transcript.Question
+			line       string
+			said       []string
+		}{
+			"by the user":     {transcript.Interrupted, nil, "Its turn was cut off: interrupted", []string{"Reads it."}},
+			"by an error":     {transcript.APIError, nil, "Its turn was cut off: API error", []string{}},
+			"with a question": {transcript.Interrupted, []transcript.Question{{Text: "How is it?", Options: []transcript.Option{{Label: "Good"}, {Label: "Bad"}}}}, "Its question was closed without an answer", []string{"Reads it.", "**Question closed without an answer:** How is it?\n\n- Good\n- Bad"}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				task := b.task(name)
+				time.Sleep(time.Second)
+				b.aSays(task, "Reads it.")
+				time.Sleep(time.Second)
+				turn := b.aTurn(task)
+				turn.State, turn.Cut, turn.Ended, turn.Unanswered = transcript.Stopped, tt.cut, b.now(), tt.unanswered
+				b.aRests(task)
+				b.round()
+				r := b.aRow(task)
+				assert.Equal(t, []any{store.StageStopped, whyCut, tt.line, false}, []any{r.State, r.Why, r.Line, r.Again})
+				assert.Equal(t, tt.said, b.aLines(task.ID, store.KindSaid))
+				assert.Empty(t, b.aLines(task.ID, store.KindTurn))
+			})
+		}
+	})
+}
+
+func TestWindow_AClosedQuestionStaysBesideAnotherOneAndAfterAResult(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		for name, kind := range map[string]string{"a question": store.KindNeed, "a result": store.KindResult} {
+			t.Run(name, func(t *testing.T) {
+				task := b.task(name)
+				b.reports(task, store.Report{Kind: kind, Text: "look"})
+				time.Sleep(time.Second)
+				turn := b.aTurn(task)
+				turn.State, turn.Cut, turn.Ended, turn.Unanswered = transcript.Stopped, transcript.Interrupted, b.now(), []transcript.Question{{Text: "How is it?"}}
+				b.aRests(task)
+				b.round()
+				b.round()
+				said := b.aLines(task.ID, store.KindSaid)
+				require.Len(t, said, 1)
+				assert.Contains(t, said[0], "How is it?")
+			})
+		}
+	})
+}
+
+func TestWindow_OnlyTheUsersOwnWordsInTheSessionAnswerAQuestion(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.aTurn(task).Typed = []transcript.Text{{Text: "go", At: b.now()}}
+		time.Sleep(time.Second)
+		asked := b.aNeeds(task, "merge it?")
+		b.ends(task, "merge it?")
+		assert.Equal(t, asked, b.aRow(task).Need)
+
+		time.Sleep(time.Minute)
+		b.aTurn(task).Typed = append(b.aTurn(task).Typed, transcript.Text{Text: "yes", At: b.now()})
+		time.Sleep(time.Second)
+		b.reports(task, store.Report{Kind: store.KindStage, Text: "merges it", Context: store.StageFinalizing})
+		r := b.aRow(task)
+		assert.Equal(t, []any{store.StageFinalizing, int64(0)}, []any{r.State, r.Need}, "a report since then is no reason to miss it")
+
+		time.Sleep(time.Second)
+		next := b.aNeeds(task, "delete the branch?")
+		assert.Equal(t, next, b.aRow(task).Need)
+	})
+}
+
+func TestWindow_AnAnswerOnItsWayIsToldFromAnyOtherText(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		asked := b.aNeeds(task, "push it?")
+		b.ends(task, "push it?")
+		assert.False(t, b.aRow(task).Answered)
+		id := b.aLine(store.Entry{Author: store.AuthorUser, Kind: store.KindText, Text: "and the parser", Task: task.ID, State: store.StateOpen})
+		r := b.aRow(task)
+		assert.Equal(t, []bool{true, false}, []bool{r.Sending, r.Answered})
+		_, err := b.Store.FailEntry(b.ctx(), b.id, id, "nobody was there")
+		require.NoError(t, err)
+		b.aLine(store.Entry{Author: store.AuthorUser, Kind: store.KindText, Text: "yes", Task: task.ID, State: store.StateOpen, ReplyTo: asked})
+		r = b.aRow(task)
+		assert.Equal(t, []bool{true, true}, []bool{r.Sending, r.Answered})
+		require.Len(t, r.Unsent, 1)
+		assert.Equal(t, []string{"and the parser", "nobody was there"}, []string{r.Unsent[0].Text, r.Unsent[0].Reason})
+	})
+}
+
+func TestWindow_AnOfferedTextIsBoundToTheConversationItWasMadeFor(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.aLine(store.Entry{Author: store.AuthorUser, Kind: store.KindText, Text: "merge it", Task: task.ID, State: store.StateFailed, Reason: store.ReasonOffered, Context: task.Conversation})
+		b.aLine(store.Entry{Author: store.AuthorUser, Kind: store.KindText, Text: "yes", Task: task.ID, State: store.StateFailed, Reason: store.ReasonLost, Context: store.ContextPick})
+		r := b.aRow(task)
+		require.Len(t, r.Unsent, 2)
+		assert.Equal(t, []any{true, false, task.Conversation}, []any{r.Unsent[0].Offered, r.Unsent[0].Picked, r.Unsent[0].Conversation})
+		assert.Equal(t, []any{false, true, ""}, []any{r.Unsent[1].Offered, r.Unsent[1].Picked, r.Unsent[1].Conversation})
+	})
+}
+
+func TestWindow_ATaskWhoseSessionIsGoneSaysWhy(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		closed, other, done := b.task("fix the lexer"), b.task("fix the parser"), b.task("fix the printer")
+		b.aSession(done, func(s *agtermtest.Session) { s.Selected = true })
+		b.aFinishes(done, store.Report{Text: "fixed"})
+		b.aCloses(closed)
+		b.logs[other.Pane] = filepath.Join(b.dir, "another.jsonl")
+		b.logs[done.Pane] = ""
+		b.round()
+		shown := func(t store.Task) []any {
+			r := b.rowAt(t.ID)
+			return []any{r.State, r.Why, r.Line, r.Again, r.There, r.Closed}
+		}
+		assert.Equal(t, []any{store.StageStopped, whyClosed, "Its session was closed", true, false, false}, shown(closed))
+		assert.Equal(t, []any{store.StageStopped, whyConversation, "Its session runs another conversation now", true, true, false}, shown(other))
+		assert.Equal(t, []any{store.StageFinalizing, "", "fixed", false, true, false}, shown(done), "it cannot be read right now")
+		assert.Equal(t, keptOpen, b.rowAt(done.ID).Kept)
+		b.aCloses(done)
+		b.round()
+		assert.Equal(t, []any{rowCompleted, "", "fixed", false, false, true}, shown(done))
+	})
+}
+
+func TestWindow_ATaskThatWaitsShowsItsWorkWhileATurnRuns(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.reports(task, store.Report{Kind: store.KindStage, Text: "writes it", Context: store.StageImplementing})
+		time.Sleep(time.Second)
+		b.reports(task, store.Report{Kind: store.KindStage, Text: "the nightly run", Context: store.StageWaiting})
+		shown := func() []string {
+			r := b.aRow(task)
+			return []string{r.State, r.Stage, r.Line}
+		}
+		waits := []string{store.StageWaiting, store.StageImplementing, "the nightly run"}
+		assert.Equal(t, waits, shown(), "the turn that reported it")
+		b.ends(task, "")
+		b.aRuns(task)
+		assert.Equal(t, waits, shown())
+		time.Sleep(time.Minute)
+		b.works(task)
+		assert.Equal(t, []string{store.StageImplementing, store.StageImplementing, ""}, shown())
+		b.aTurn(task).Noticed = true
+		assert.Equal(t, waits, shown(), "a turn that a note started")
+		b.ends(task, "")
+		b.aRuns(task)
+		assert.Equal(t, waits, shown())
+	})
+}
+
+func TestWindow_ATurnWhoseStartIsOutOfSightIsReadFurtherBackForAWait(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.reports(task, store.Report{Kind: store.KindStage, Text: "the nightly run", Context: store.StageWaiting})
+		looks := 0
+		full := transcript.Turn{State: transcript.Ended, Started: b.now() - 5, Ended: b.now()}
+		b.aReads(func(path string, look transcript.Look) (transcript.Turn, error) {
+			if path != b.logs[task.Pane] {
+				return b.turnOf(path, look)
+			}
+			if !look.Typed {
+				return transcript.Turn{State: transcript.Ended, Ended: b.now(), Since: b.now()}, nil
+			}
+			looks++
+			return full, nil
+		})
+		b.aRuns(task)
+		assert.Equal(t, store.StageWaiting, b.aRow(task).State)
+		assert.NotZero(t, looks)
+	})
+}
+
+func TestWindow_AFailureInOneRowLeavesTheOthers(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		first, second := b.task("fix the lexer"), b.task("fix the parser")
+		b.aReads(func(path string, look transcript.Look) (transcript.Turn, error) {
+			if path == b.logs[first.Pane] {
+				return transcript.Turn{}, errors.New("no such permission")
+			}
+			return b.turnOf(path, look)
+		})
+		require.NoError(t, b.refresh(b.ctx()))
+		assert.Equal(t, rowUnknown, b.rowAt(first.ID).State)
+		assert.Contains(t, b.rowAt(first.ID).Line, "no such permission")
+		assert.Equal(t, rowWorking, b.rowAt(second.ID).State)
+	})
+}
+
+func TestWindow_WhatALogShowsOutlivesIt(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		turn := b.aTurn(task)
+		turn.Reply, turn.PRs = "it is ready", []string{"https://github.com/owner/app/pull/8", "https://github.com/owner/app/pull/9"}
+		b.round()
+		turn.Reply, turn.PRs = "", []string{"https://github.com/owner/app/pull/7"}
+		b.round()
+		now := b.aTask(task.ID)
+		assert.Equal(t, "it is ready", now.Reply)
+		assert.Equal(t, "https://github.com/owner/app/pull/7 https://github.com/owner/app/pull/8 https://github.com/owner/app/pull/9", now.PRs)
+	})
+}
+
+func TestPausedLine(t *testing.T) {
+	paused := func(reason string) []store.Entry {
+		return []store.Entry{{Kind: store.KindPaused, Reason: "an old one"}, {Kind: store.KindPaused, Reason: reason}}
+	}
+	assert.Equal(t, "writes it", pausedLine(store.Task{Line: "writes it"}, paused("")))
+	assert.Equal(t, "No session", pausedLine(store.Task{Line: "writes it"}, paused("No session")))
+	assert.Equal(t, "No session. It asks: Merge it?", pausedLine(store.Task{Line: "Merge it?", Need: 3}, paused("No session")))
+}
+
+func TestClip(t *testing.T) {
+	assert.Equal(t, "ab", clip(" ab ", 2))
+	assert.Equal(t, "ä…", clip("ä bc", 3))
+	assert.Equal(t, "éb", lastRunes("aéb", 2))
+	assert.Len(t, []rune(clip(strings.Repeat("é", 50), 20)), 20)
+}

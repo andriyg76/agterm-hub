@@ -133,7 +133,7 @@ func TestStore_NoTextReachesATaskTheUserStopped(t *testing.T) {
 		e := newEnv(t)
 		task := e.working()
 		e.do(e.Halt(e.ctx(), task, remove))
-		why := "The user stopped task 1, so ask him with say what he wants"
+		why := "The user stopped task 1, so ask with say what they want"
 		if remove {
 			why = "There is no task 1"
 		}

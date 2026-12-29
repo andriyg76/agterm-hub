@@ -282,7 +282,7 @@ func (w *Window) around(ctx context.Context, e store.Entry) (where, known string
 			return "", "", fmt.Errorf("read chat %d: %w", e.Chat, bad)
 		}
 		if len(before) > 0 {
-			known = fmt.Sprintf("\n\nBefore that in chat %d, which is what the words there are about:\n\n%s", e.Chat, Chatters(before))
+			known = fmt.Sprintf("\n\nBefore that in chat %d, which is what the words there are about:\n\n%s", e.Chat, chatted(before))
 		}
 	}
 	parts, err := w.parts(ctx)
@@ -299,8 +299,17 @@ func (w *Window) around(ctx context.Context, e store.Entry) (where, known string
 	return where, known, nil
 }
 
-// Chatters is the lines of a chat, each with who said it, as the supervisor and its subagents read them.
-func Chatters(lines []store.Entry) string {
+// chatted is the lines of a chat, each with who said it, as the supervisor and its subagents read them.
+func chatted(lines []store.Entry) string {
+	res := speakers(lines)
+	for i, e := range lines {
+		res[i] += ":\n" + quoted(e.Text)
+	}
+	return strings.Join(res, "\n\n")
+}
+
+// speakers is who said each line of a chat, for the supervisor and its subagents.
+func speakers(lines []store.Entry) []string {
 	answered := map[int64]bool{}
 	for _, e := range lines {
 		if e.Context == store.KindAnswer {
@@ -309,18 +318,18 @@ func Chatters(lines []store.Entry) string {
 	}
 	res := make([]string, len(lines))
 	for i, e := range lines {
-		who := "The user"
 		switch {
 		case e.Author != store.AuthorUser:
-			who = "You"
+			res[i] = "You"
 		case e.State == store.StateOpen && answered[e.ID]:
-			who = "The user, answered but not done"
+			res[i] = "The user, answered but not done"
 		case e.State == store.StateOpen:
-			who = "The user, not answered yet"
+			res[i] = "The user, not answered yet"
+		default:
+			res[i] = "The user"
 		}
-		res[i] = who + ":\n" + quoted(e.Text)
 	}
-	return strings.Join(res, "\n\n")
+	return res
 }
 
 // started is a task that was made from one part of a text.

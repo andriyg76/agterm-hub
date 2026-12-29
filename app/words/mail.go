@@ -57,7 +57,7 @@ func label(kind string) string {
 		return LabelForwarded
 	case store.MailAsk:
 		return LabelAsk
-	case store.MailNotice:
+	case store.MailNotice, store.MailTell:
 		return LabelNotice
 	default:
 		return LabelHub

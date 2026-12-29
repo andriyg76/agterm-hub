@@ -62,7 +62,10 @@ Two limits to know:
 |---|---|
 | `neighbor.md` | tells two tasks of each other, and how they settle who goes first |
 | `neighbor-again.md` | stands after the first line of `neighbor.md` for each further task in one mail |
+| `tell.md` | brings what the session of one task writes to that of another one |
+| `handed.md` | a new task that the session of another one opened, since you asked for it there. Ends with `report.md` |
 
+`tell.md` and `handed.md` have `{{.Task}}` and `{{.Title}}` of the task it comes from, `tell.md` also `{{.Text}}`.
 `neighbor.md` has more placeholders: `{{.Joins}}` is whether the other task just started, `{{.Project}}` its project,
 empty when it is the same one, `{{.Title}}`, `{{.Task}}` its number, `{{.Session}}`, and `{{.Own}}` the number of the task
 that reads it. Its first line has to say which task it is about. Blank lines in it are left out.

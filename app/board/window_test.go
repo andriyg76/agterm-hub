@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -38,6 +39,7 @@ type bench struct {
 	project string // the checkout of app
 	home    string // the session there, which gets the companions
 
+	mu      sync.Mutex                  // for logs, since a session opens beside a round
 	logs    map[string]string           // the transcript of the Claude in each pane
 	turns   map[string]*transcript.Turn // by transcript
 	deaf    map[string]bool             // the panes that take no mail
@@ -93,7 +95,10 @@ func newBench(t *testing.T, app *agtermtest.App) *bench {
 	b.Window = New(Params{Hub: hub, Store: record, Agterm: agterm.New(app.Socket()), Logs: &mocks.LogsMock{TurnFunc: b.turnOf},
 		Hooks: b.hooks, Dialogs: b.dialogs, Sessions: b.sessions, Center: b.center, Items: b.items, Summaries: b.sums,
 		Images: images.New(filepath.Join(dir, "pictures"), filepath.Join(dir, "home")), Words: words.New(cfg, "/bin/agterm-hub"),
-		Settings: func() config.Settings { return b.set }, Now: time.Now, Finder: func(context.Context, string) error { return nil }})
+		Settings: func() config.Settings { return b.set }, Now: time.Now, Finder: func(context.Context, string) error { return nil },
+		FindLog: func(conversation string) (string, bool) {
+			return "/logs/" + conversation + ".jsonl", conversation != ""
+		}})
 	return b
 }
 
@@ -106,9 +111,9 @@ func (b *bench) turnOf(path string, _ transcript.Look) (transcript.Turn, error) 
 
 func (b *bench) stub() {
 	b.hooks = &mocks.HooksMock{
-		LogFunc:      func(pane string) string { return b.logs[pane] },
-		ListensFunc:  func(pane string) bool { return b.logs[pane] != "" && !b.deaf[pane] },
-		TakesFunc:    func(pane string, _ transcript.Turn) bool { return b.logs[pane] != "" && !b.deaf[pane] },
+		LogFunc:      b.log,
+		ListensFunc:  func(pane string) bool { return b.log(pane) != "" && !b.deaf[pane] },
+		TakesFunc:    func(pane string, _ transcript.Turn) bool { return b.log(pane) != "" && !b.deaf[pane] },
 		CutOffFunc:   func(string, transcript.Turn, float64) bool { return false },
 		DeliverFunc:  func(pane string, _ bool) { b.rung = append(b.rung, pane) },
 		AskedFunc:    func(conversation string) *transcript.Asked { return b.asked[conversation] },
@@ -175,7 +180,16 @@ func (b *bench) open(_ context.Context, o sessions.Opening) (sessions.Opened, er
 
 // runs has a Claude run in the left pane of a session.
 func (b *bench) runs(session, conversation string) {
-	b.logs[b.pane(session)] = filepath.Join(b.dir, conversation+".jsonl")
+	pane := b.pane(session)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.logs[pane] = filepath.Join(b.dir, conversation+".jsonl")
+}
+
+func (b *bench) log(pane string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.logs[pane]
 }
 
 func (b *bench) pane(session string) string {

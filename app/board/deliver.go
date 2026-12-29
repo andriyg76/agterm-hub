@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/umputun/agterm-hub/app/store"
@@ -61,7 +62,7 @@ func (w *Window) deliverOne(ctx context.Context, m store.Message, l *look) error
 			return w.giveUp(ctx, m, why)
 		}
 	}
-	if m.Kind == store.MailForward || m.Kind == store.MailNotice {
+	if slices.Contains([]string{store.MailForward, store.MailNotice, store.MailTell}, m.Kind) {
 		// once this is read, a question the turn before it ended with is not looked for any more
 		if err := w.recordBefore(ctx, m, l); err != nil {
 			return nil //nolint:nilerr // the next round tries again, and other mail does not wait for it
@@ -301,11 +302,15 @@ func (w *Window) answerFor(ctx context.Context, ask store.Entry, text string) er
 	return nil
 }
 
+// breaks are all characters an agent can take for the end of a line.
+var breaks = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\v", "\n", "\f", "\n", "\x1c", "\n", "\x1d", "\n", "\x1e", "\n",
+	"\u0085", "\n", "\u2028", "\n", "\u2029", "\n")
+
 // quoted marks each line, so that none of them can pass for one of the hub.
 func quoted(text string) string {
-	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(breaks.Replace(text), "\n"), "\n")
 	for i := range lines {
-		lines[i] = "> " + strings.TrimSuffix(lines[i], "\r")
+		lines[i] = "> " + lines[i]
 	}
 	return strings.Join(lines, "\n")
 }

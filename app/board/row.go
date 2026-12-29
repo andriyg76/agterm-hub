@@ -518,7 +518,7 @@ func (w *Window) turnFor(ctx context.Context, t store.Task, s found, lines []sto
 		return turn, err
 	}
 	// a turn whose start is out of sight can be one that only a note started, or the one that reported a wait
-	noted, err := w.Store.LastDelivered(ctx, t.ID, store.MailNotice)
+	noted, err := w.Store.LastDelivered(ctx, t.ID, store.MailNotice, store.MailTell)
 	if err != nil {
 		return turn, fmt.Errorf("read what task %d got: %w", t.ID, err)
 	}
@@ -558,6 +558,7 @@ func (w *Window) waits(ctx context.Context, r *Row, t store.Task, s found, turn 
 	// with the reply of the user on its way, a review put aside is what the session waits for again
 	if first != nil && (!first.Aside() || !asks && (r.Need == 0 || r.Answered)) {
 		w.reviewRow(r, *first)
+		r.Blink = !r.Aside
 		return true
 	}
 	if !asks {

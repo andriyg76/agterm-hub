@@ -170,6 +170,16 @@ func (s *Store) Begin(ctx context.Context, b Beginning) (task Task, isNew bool, 
 	return task.clone(), isNew, err
 }
 
+// Hand records a task that the session of another one opened for the user, in the user's words as it passed them on.
+func (s *Store) Hand(ctx context.Context, t Task, words, brief string) (Task, error) {
+	err := s.tx(ctx, "hand on a task", func(c *conn) error {
+		t = c.addTask(t)
+		c.giveTask(t, 0, words, brief)
+		return nil
+	})
+	return t.clone(), err
+}
+
 // Companions has each new companion and those at work in its window told of each other. Without Alive nobody is told.
 // Both run inside a write, so they may only look at what is in memory.
 type Companions struct {

@@ -47,7 +47,7 @@ func (w *Window) deliverNow(ctx context.Context, task int64, l *look) {
 		return
 	}
 	for _, m := range mail {
-		if m.Task == nil || *m.Task != task || m.Kind == store.MailNotice {
+		if m.Task == nil || *m.Task != task || m.Kind == store.MailNotice || m.Kind == store.MailTell {
 			continue
 		}
 		if err := w.deliverOne(ctx, m, l); err != nil {

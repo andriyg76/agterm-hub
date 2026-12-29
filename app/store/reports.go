@@ -73,6 +73,16 @@ func (s *Store) Told(ctx context.Context, by Caller) ([]Entry, error) {
 	return res, err
 }
 
+// Reports is the task the calling conversation reports on: its unfinished one, else the one it finished last.
+func (s *Store) Reports(ctx context.Context, by Caller) (Task, error) {
+	var res Task
+	err := s.view(ctx, "read the task of a session", func(c *conn) (err error) {
+		res, err = c.reported(by)
+		return err
+	})
+	return res.clone(), err
+}
+
 // AtWork is the unfinished tasks the calling conversation can report on, ErrLetGo once the user stopped or removed one.
 func (s *Store) AtWork(ctx context.Context, by Caller) ([]Task, error) {
 	res := []Task{}
@@ -228,7 +238,7 @@ func (s *Store) SettleTurn(ctx context.Context, window string, turn int64, r Rep
 		c.all(&read, "SELECT kind FROM messages WHERE task = ? AND delivered > ?", t.ID, ended)
 		forwarded := slices.Contains(read, MailForward)
 		// a note alone changes nothing: only a report made since then is newer
-		if r.Kind != KindNeed && (forwarded || slices.Contains(read, MailNotice) && t.Reported > ended) {
+		if r.Kind != KindNeed && (forwarded || (slices.Contains(read, MailNotice) || slices.Contains(read, MailTell)) && t.Reported > ended) {
 			when := textEarlier
 			if forwarded {
 				when = textBefore
@@ -375,15 +385,15 @@ func (c *conn) wentOn(task, question int64) bool {
 	return c.has(`SELECT 1 FROM log JOIN messages ON messages.task = log.task AND messages.kind IN (?)
 			AND delivered > CASE log.kind WHEN ? THEN CAST(log.context AS REAL) ELSE log.created END
 		WHERE log.task = ? AND (log.id = ? OR log.kind = ? AND log.state IN (?))`,
-		[]string{MailForward, MailNotice}, KindTurn, task, question, KindTurn, []string{StateOpen, StateFailed})
+		[]string{MailForward, MailNotice, MailTell}, KindTurn, task, question, KindTurn, []string{StateOpen, StateFailed})
 }
 
 // unfinished refuses a result while a question waits, and that of the session while its plan has open steps. A finished
 // task takes no plan any more, so one with a result has no way to put its steps right.
 func (t Task) unfinished(author string) error {
 	if t.Need != 0 {
-		what := fmt.Sprintf("If he answered all of it in this session, run the same program with `answered %d`, then finish again. "+
-			"Otherwise end the turn: the task waits for his answer.", t.Need)
+		what := fmt.Sprintf("If the user answered all of it in this session, run the same program with `answered %d`, then finish again. "+
+			"Otherwise end the turn: the task waits for that answer.", t.Need)
 		if author == AuthorClaude {
 			what = "Settle it as stage, and the question stays."
 		}

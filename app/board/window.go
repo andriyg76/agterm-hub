@@ -165,6 +165,8 @@ type Params struct {
 	Words     *words.Words
 	Settings  func() config.Settings
 	Now       func() time.Time
+	// FindLog is the transcript of a conversation, false when it is gone
+	FindLog func(conversation string) (string, bool)
 	// Finder shows a file there, and opens and runs nothing of it
 	Finder         func(ctx context.Context, path string) error
 	AgtermSettings string // the file with agterm's own settings
