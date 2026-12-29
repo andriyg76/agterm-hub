@@ -23,15 +23,18 @@ const (
 	commitTime = 5 * time.Second
 )
 
-// Store is the record, where mail waits.
+// Store is the record, where mail and the questions of the tasks wait.
 type Store interface {
 	Claim(ctx context.Context, to store.Address) (*store.Delivery, error)
+	// Waiting is the task of a conversation while a question of it waits, else store.ErrNotFound.
+	Waiting(ctx context.Context, by store.Caller) (store.Task, error)
 }
 
 // Words says how a message reads.
 type Words interface {
 	Shown(m store.Message) string
 	SkillUse(text string) string
+	Program() string
 }
 
 // Params is what a Broker works with.
@@ -128,6 +131,10 @@ func (b *Broker) handle(ctx context.Context, e Event) (reply Reply, settle func(
 	switch e.Hook {
 	case Wait:
 		return b.wait(ctx, e)
+	case Tool:
+		if in.Agent == "" && in.Tool == toolBash {
+			return b.beside(ctx, e, in), nil
+		}
 	case ToolDone:
 		if in.Agent == "" {
 			return b.midTurn(ctx, e, in)

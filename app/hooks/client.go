@@ -70,7 +70,10 @@ func (c *client) run(ctx context.Context, stdin io.Reader, at float64) int {
 	}
 	if c.Hook == Tool && in.Tool != toolAsk {
 		c.approve(in)
-		return 0
+		// a subagent has the ids of its session and asks nothing on the page
+		if in.Agent != "" || !opensReview(in.command()) {
+			return 0
+		}
 	}
 	request, err := json.Marshal(map[string]Event{"hook": {Hook: c.Hook, Window: c.Window, Session: c.Session, PaneID: c.PaneID, Slot: c.Slot, At: at,
 		Payload: c.needed(data, in)}})

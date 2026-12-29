@@ -278,6 +278,10 @@ func (s *brokenStore) Claim(context.Context, store.Address) (*store.Delivery, er
 	return nil, errors.New("disk")
 }
 
+func (s *brokenStore) Waiting(context.Context, store.Caller) (store.Task, error) {
+	return store.Task{}, errors.New("disk")
+}
+
 func TestBroker_ARecordItCannotReadHoldsTheMailAndIsReadAgain(t *testing.T) {
 	e := newEnv(t)
 	broken := &brokenStore{}

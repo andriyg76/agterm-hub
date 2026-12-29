@@ -44,6 +44,7 @@ type pane struct {
 	Blocks       map[string]float64 `json:"blocks,omitempty"`  // who has an open prompt since when, "" for the Claude itself
 	Allowed      float64            `json:"allowed,omitempty"` // the last prompt of a subagent that is known to be over
 	Asked        *transcript.Asked  `json:"asked,omitempty"`
+	Stopped      int64              `json:"stopped,omitempty"`  // the question that a review was stopped for
 	Commands     []recorded         `json:"commands,omitempty"` // newest first
 
 	seen   float64            // the newest event

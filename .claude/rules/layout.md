@@ -17,7 +17,7 @@ One program. It is the server, and with other arguments the command that session
 | `app/agterm` | the client of agterm's control socket; `agtermtest` is the stand-in for tests |
 | `app/transcript` | reads the logs Claude Code writes |
 | `app/screen` | dialogs no hook tells of, read from a terminal's screen and answered with keys |
-| `app/hooks` | what the hooks of the sessions report, mail to a session, questions held for the page |
+| `app/hooks` | what the hooks of the sessions report, mail to a session, questions held for the page, reviews stopped beside a question |
 | `app/sessions` | opens, pauses and closes sessions, the supervisor, the page in agterm |
 | `app/images` | pasted and copied pictures |
 | `app/ctl` | the Unix socket the commands and the hooks use |
