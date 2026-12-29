@@ -8,6 +8,7 @@ package forge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -95,6 +96,7 @@ type Manager struct {
 
 // clock says when a forge is checked next.
 type clock struct {
+	opened  bool // the user opened its list once, and nothing is read before
 	next    time.Time
 	running bool
 	again   bool // right after this one, which can have read it before a task finished
@@ -116,7 +118,7 @@ type board struct {
 	list    List
 }
 
-// New opens the lists. Nothing is read from a forge before the first Tick.
+// New opens the lists. Nothing is read from a forge before the first Tick after its list was opened, see Check.
 func New(ctx context.Context, opts Options) (*Manager, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -127,6 +129,15 @@ func New(ctx context.Context, opts Options) (*Manager, error) {
 	}
 	m := &Manager{opts: opts, items: db, now: opts.Now, agents: make(chan struct{}, agentsAtOnce), jevs: make(chan struct{}, jevAtOnce), set: opts.Settings,
 		windows: map[string]*window{}, addresses: map[string]string{}, homeless: map[string]time.Time{}, clocks: map[string]*clock{GitHub: {}, GitLab: {}}, tools: map[string]tool{}}
+	opened, err := db.opened(ctx)
+	if err != nil {
+		return nil, errors.Join(err, db.close())
+	}
+	for _, forge := range opened {
+		if own := m.clocks[forge]; own != nil {
+			own.opened = true
+		}
+	}
 	m.ctx, m.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	m.titles = &titles{run: opts.Run, client: opts.Client, hosts: m.hosts, address: m.Address, now: func() time.Time { return m.now() },
 		known: map[Named]string{}, wait: map[Named]time.Duration{}, again: map[Named]time.Time{}}
@@ -260,6 +271,9 @@ func (m *Manager) Tick() {
 	m.lookAgain()
 	for _, forge := range m.forges() {
 		own := m.clocks[forge]
+		if !own.opened {
+			continue
+		}
 		if !own.running && !at.Before(own.next) {
 			own.running, own.again = true, false
 			own.next = at.Add(time.Duration(max(1, m.set.Minutes)) * time.Minute)
@@ -310,12 +324,20 @@ func (m *Manager) forges() []string {
 	return sorted(found)
 }
 
-// Check has a forge read again with the next Tick, or right after a check that runs already. An unknown one is ignored.
+// Check has a forge read again with the next Tick, or right after a check that runs already. The first call is the user
+// opening its list, from which on it is read by itself. An unknown forge is ignored.
 func (m *Manager) Check(forge string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if own := m.clocks[forge]; own != nil {
-		own.next, own.again = time.Time{}, own.running
+	own := m.clocks[forge]
+	if own == nil {
+		m.mu.Unlock()
+		return
+	}
+	first := !own.opened
+	own.opened, own.next, own.again = true, time.Time{}, own.running
+	m.mu.Unlock()
+	if first {
+		m.background("a list that was opened", func() error { return m.items.open(m.ctx, forge) })
 	}
 }
 
@@ -606,7 +628,7 @@ func (m *Manager) lists(ctx context.Context, name string, drafted []int64) []Lis
 			own.boards[forge] = last
 		}
 		list := last.list
-		list.Checking = m.clocks[forge].running
+		list.Checking, list.Opened, list.Judge = m.clocks[forge].running, m.clocks[forge].opened, m.set.judges(forge)
 		res = append(res, list)
 	}
 	return res

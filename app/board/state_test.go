@@ -118,7 +118,7 @@ func TestWindow_StateAndDetailsHaveTheFieldsThePageReads(t *testing.T) {
 		bKeys(t, bRowKeys+" older", got["completed"].([]any)[0], "completed row")
 		assert.Equal(t, []any{}, got["completed"].([]any)[0].(map[string]any)["unsent"])
 		bKeys(t, "id task kind at text new", got["events"].([]any)[0], "event")
-		bKeys(t, "forge checked error watched month unread rows checking quiet", got["forges"].([]any)[0], "forge")
+		bKeys(t, "forge checked error watched month unread rows checking opened judge quiet", got["forges"].([]any)[0], "forge")
 		bKeys(t, "id kind number title author reason url repo cwd action owes at changed new pressed section refused ref task",
 			got["forges"].([]any)[0].(map[string]any)["rows"].([]any)[0], "item")
 		row = got["chats"].([]any)[0].(map[string]any)

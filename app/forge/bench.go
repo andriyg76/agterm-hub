@@ -41,7 +41,7 @@ func (s Settings) model(judge string) string {
 func (s Settings) called(judge string) string {
 	name := map[string]string{judgeClaude: "Claude", judgeCodex: "Codex", judgeAgy: "Antigravity", judgeJev: "jev"}[judge]
 	if name == "" {
-		return "rules, no agent"
+		return "plain rules"
 	}
 	if model := s.model(judge); model != "" {
 		return name + " (" + model + ")"
@@ -60,6 +60,18 @@ func (s Settings) closed(own string) string {
 		return judgeClaude
 	}
 	return s.public()
+}
+
+// judges names who judges the items of a forge.
+func (s Settings) judges(forge string) string {
+	if forge == GitLab {
+		return s.called(s.closed(s.JudgeGitLab))
+	}
+	public, closed := s.called(s.public()), s.called(s.closed(s.JudgePrivate))
+	if public == closed {
+		return public
+	}
+	return public + ", private repos by " + closed
 }
 
 // bench makes the judges of a check.

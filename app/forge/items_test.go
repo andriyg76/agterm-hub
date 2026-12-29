@@ -37,6 +37,21 @@ func TestItems_TheFileIsForTheUserAloneAndANewerOneIsLeftAlone(t *testing.T) {
 	require.ErrorIs(t, err, errNewer)
 }
 
+func TestItems_AListThatWasCheckedBeforeCountsAsOpened(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "items.db")
+	old, err := connect(path, "_txlock=immediate")
+	require.NoError(t, err)
+	_, err = old.ExecContext(t.Context(), schema+"\nPRAGMA user_version=1; INSERT INTO checks (forge, checked) VALUES ('github', 5);")
+	require.NoError(t, err)
+	require.NoError(t, old.Close())
+	s, err := openItems(t.Context(), path)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, s.close()) })
+	opened, err := s.opened(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []string{GitHub}, opened)
+}
+
 func TestItems_AnItemIsNewInEachWindowUntilItWasSeenThere(t *testing.T) {
 	s := testItems(t)
 	read := report{Forge: GitHub, Repo: "owner/app"}

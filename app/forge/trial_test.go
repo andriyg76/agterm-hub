@@ -55,7 +55,7 @@ func TestTry_SaysWhatACheckOfGitHubWould(t *testing.T) {
 		"https://github.com/owner/app/discussions/5":       {Judge: claude, Reason: "nothing to do"},
 		"https://github.com/owner/app/issues/6#issue-1234": {Judge: claude, Needs: true, Reason: "A crash", More: "You: review it"},
 		"https://github.com/owner/app/issues/7":            {Waiting: true, Reason: "Your PR #8 addresses it"},
-		"https://github.com/owner/closed/issues/1":         {Judge: "rules, no agent", Needs: true, Reason: "No answer from you yet"},
+		"https://github.com/owner/closed/issues/1":         {Judge: "plain rules", Needs: true, Reason: "No answer from you yet"},
 	} {
 		got, err := Try(t.Context(), trialOf(f, builtIn), link)
 		require.NoError(t, err, link)
@@ -113,7 +113,7 @@ func TestTry_SaysWhatACheckOfGitLabWould(t *testing.T) {
 	set.Settings.JudgeGitLab = judgeRules
 	got, err := Try(t.Context(), set, "https://"+labHost+"/group/app/-/issues/5")
 	require.NoError(t, err)
-	assert.Equal(t, Trial{Judge: "rules, no agent", Needs: true, Reason: "Assigned to you"}, got)
+	assert.Equal(t, Trial{Judge: "plain rules", Needs: true, Reason: "Assigned to you"}, got)
 }
 
 func TestTry_SaysWhyItCannot(t *testing.T) {

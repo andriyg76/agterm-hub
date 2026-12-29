@@ -70,6 +70,8 @@ func newManagerTest(t *testing.T) *managerTest {
 		Drafted:  func() ([]int64, error) { return m.drafted, m.noDraft }, Now: func() time.Time { return m.at }})
 	require.NoError(t, err)
 	m.Manager = made
+	made.Check(GitHub)
+	made.Check(GitLab)
 	t.Cleanup(func() { assert.NoError(t, made.Close()) })
 	return m
 }
@@ -162,6 +164,57 @@ func TestManager_AForgeIsCheckedWhenItIsDue(t *testing.T) {
 	m.Set(m.set)
 	m.tick()
 	assert.Equal(t, 4, asked())
+}
+
+func TestManager_NothingIsReadBeforeTheListWasOpened(t *testing.T) {
+	m := newManagerTest(t)
+	_, err := m.items.exec(t.Context(), "forget it", "DELETE FROM checks")
+	require.NoError(t, err)
+	view := View{Sessions: []string{m.checkout("app", "github.com/owner/app"), m.checkout("lab", labHost+"/group/app")}}
+	again := func() {
+		require.NoError(t, m.Close())
+		made, err := New(t.Context(), m.opts)
+		require.NoError(t, err)
+		m.Manager = made
+		m.Settle(t.Context(), "w1", view)
+	}
+	t.Cleanup(func() { assert.NoError(t, m.Close()) })
+	again()
+	m.at = m.at.Add(time.Hour)
+	m.tick()
+	assert.Empty(t, m.hub.calls)
+	assert.Empty(t, m.lab.asked)
+	assert.False(t, m.state()[0].Opened)
+	assert.Zero(t, m.state()[0].Checked)
+
+	m.Check(GitHub)
+	m.tick()
+	assert.NotEmpty(t, m.hub.calls)
+	assert.Empty(t, m.lab.asked)
+	assert.Equal(t, []bool{true, false}, []bool{m.state()[0].Opened, m.state()[1].Opened})
+	m.hub.calls = nil
+	again()
+	m.tick()
+	assert.NotEmpty(t, m.hub.calls)
+	assert.Empty(t, m.lab.asked)
+}
+
+func TestManager_TheListSaysWhoJudges(t *testing.T) {
+	m := newManagerTest(t)
+	m.Settle(t.Context(), "w1", View{Sessions: []string{m.checkout("app", "github.com/owner/app"), m.checkout("lab", labHost+"/group/app")}})
+	for _, tc := range []struct {
+		public, private, gitlab string
+		want                    []string
+	}{
+		{"", "", "", []string{"Claude (haiku)", "Claude (haiku)"}},
+		{"jev", "same", "same", []string{"jev, private repos by Claude (haiku)", "Claude (haiku)"}},
+		{"codex", "agy", "rules", []string{"Codex, private repos by Antigravity", "plain rules"}},
+	} {
+		set := m.set
+		set.Models, set.Judge, set.JudgePrivate, set.JudgeGitLab = []string{"claude=haiku"}, tc.public, tc.private, tc.gitlab
+		m.Set(set)
+		assert.Equal(t, tc.want, []string{m.state()[0].Judge, m.state()[1].Judge})
+	}
 }
 
 func TestManager_ACheckAskedForDuringOneRunsAfterIt(t *testing.T) {

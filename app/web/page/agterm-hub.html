@@ -3745,7 +3745,7 @@ code { font-family:var(--mono); font-size:.92em }
   }
   function checkButton(checking, checked) {
     const b = button(inBar() ? 'tool' : '', checkItems, checking ? 'Checking…' : checked ? `Checked ${inBar() ? age(checked) : took(checked)}` : 'Not checked yet');
-    b.title = 'Check again now';
+    b.title = checkTitle();
     return b;
   }
   function foldButton(cls, key, press, ...inside) {
@@ -3895,7 +3895,7 @@ code { font-family:var(--mono); font-size:.92em }
     })]);
     const ends = (inBar() ? failed : [...own, ...failed]).map(inList), parts = [];
     if (!inBar()) ends.push(checkButton(checking, checked));
-    if (error) ends.push(el('p', '', `The last check failed. ${error}`));
+    if (error) ends.push(el('p', '', `The last check failed. ${error}`)); else if (!checked && (checking || !needs.length)) ends.push(el('p', '', firstLook()));
     if (ends.length) parts.push(el('div', 'list-ends', ...ends));
     if (isOpen('unread') && !filters()) parts.push(...unread.map((repo) => el('p', 'unread', `${repo.repo}: ${repo.error}`)));
     for (const [key, name] of [['hidden', 'Hidden'], ['waiting', 'Waiting for others']]) if (openItems().includes(key)) parts.push(...part(name, itemsIn(key), key));
@@ -3903,7 +3903,7 @@ code { font-family:var(--mono); font-size:.92em }
     parts.push(...(byProject[atForge] ? cameIn(needs, 'repo').map((own) => colored(el('section', 'project', el('h2', '', own[0].place, checkBox(own, `Pick all of ${own[0].place}`)), ...own.map(drawItemRow)), own[0])) : part('Needs you', needs)));
     const at = $('item-list'), rests = resting(), its = lists[at.id];
     if (rests) parts.push(drawResting());
-    else if (!(filters() ? itemRows() : needs).length) parts.push(el('p', 'empty', filters() ? nothing('Nothing here') : checked || error ? 'Nothing needs you.' : 'The first check goes on.'));
+    else if ((checked || error || filters()) && !(filters() ? itemRows() : needs).length) parts.push(el('p', 'empty', filters() ? nothing('Nothing here') : 'Nothing needs you.'));
     if (!rests) {
       if (restsIn(at)) its.ended = true;
       drawList(at, parts);

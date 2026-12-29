@@ -74,7 +74,7 @@ repos to look at, and every text the hub tells the agents. They are kept as plai
 
 - The supervisor and each task are Claude Code sessions on your subscription. The supervisor thinks little by default
   and only sorts what you type. Whether a PR or an issue needs you is judged by a small model, or by plain rules that
-  ask nobody: the setting `judge`.
+  ask nobody: the setting `judge`. Nothing is read at GitHub or GitLab before you open its tab for the first time.
 - **Autopilot takes whatever the agent recommends**, also a merge, a push or a delete that it asks you about. It never
   answers a permission prompt. It is off until you switch it on.
 - The page is reached with a secret in its address, on `127.0.0.1` only. A program that runs as you could read it, as it

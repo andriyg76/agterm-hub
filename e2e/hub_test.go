@@ -23,6 +23,7 @@ import (
 	"github.com/umputun/agterm-hub/app/agterm/agtermtest"
 	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/ctl"
+	"github.com/umputun/agterm-hub/app/forge"
 	hubs "github.com/umputun/agterm-hub/app/hub"
 	"github.com/umputun/agterm-hub/app/hub/mocks"
 	"github.com/umputun/agterm-hub/app/store"
@@ -40,6 +41,8 @@ type setup struct {
 	// looks is how often the server looks at what is due by itself: the forges, the titles of PRs, how a task ran.
 	// It never does unless a test names a time
 	looks time.Duration
+	// unopened has the lists of GitHub and GitLab as at the first start, when nothing is checked before the user opens one
+	unopened bool
 }
 
 // hub is one test's own server with a stand-in of agterm, a record and a window named w.window. Its session has the
@@ -128,6 +131,10 @@ func newHub(t *testing.T, more ...setup) *hub {
 	})
 	h.serve()
 	h.items = h.sqlite("items.db")
+	if !s.unopened {
+		h.post("/api/check", map[string]any{"forge": forge.GitHub})
+		h.post("/api/check", map[string]any{"forge": forge.GitLab})
+	}
 	h.boss = h.claude("HUB")
 	h.boss.listen()
 	return h

@@ -21,7 +21,11 @@ import (
 var schema string
 
 // versions has one script for each version of the schema, run in order from the one a file is at.
-var versions = []string{schema}
+var versions = []string{schema, addOpened}
+
+// a list that was checked before the user had to open it is one he uses
+const addOpened = `ALTER TABLE checks ADD COLUMN opened INTEGER NOT NULL DEFAULT 0; -- the user opened the list once
+UPDATE checks SET opened = 1;`
 
 // sections of the list
 const (
@@ -271,6 +275,21 @@ func (s *items) board(ctx context.Context, forge, window string, drafted []int64
 	res.Checked, res.Error, res.Tried, res.Watched = check.Checked, check.Error, check.Tried, check.Watched
 	if err = json.Unmarshal([]byte(check.Month), &res.Month); err != nil {
 		return List{}, fmt.Errorf("read the last 30 days: %w", err)
+	}
+	return res, nil
+}
+
+// open keeps that the user opened the list of a forge.
+func (s *items) open(ctx context.Context, forge string) error {
+	_, err := s.exec(ctx, "keep that a list was opened", "INSERT INTO checks (forge, opened) VALUES (?, 1) ON CONFLICT(forge) DO UPDATE SET opened = 1", forge)
+	return err
+}
+
+// opened are the forges whose list the user opened once.
+func (s *items) opened(ctx context.Context) ([]string, error) {
+	var res []string
+	if err := s.read.SelectContext(ctx, &res, "SELECT forge FROM checks WHERE opened = 1"); err != nil {
+		return nil, fmt.Errorf("read which lists were opened: %w", err)
 	}
 	return res, nil
 }

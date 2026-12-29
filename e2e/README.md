@@ -35,8 +35,9 @@ func TestReply_ATextTypedInATaskGoesToItsSession(t *testing.T) {
 
 `newHub` makes the test parallel and gives it a server, a record, an agterm and a config of its own. A `setup` says what
 is not as usual: settings by their name, the name of the window, how often the server looks at what is due by itself
-(`looks`, an hour here, so no list is checked and no title of a PR is read unless a test asks for it). In subtests of one
-hub use `h := h.at(t)`.
+(`looks`, an hour here, so no list is checked and no title of a PR is read unless a test asks for it), and that the user
+never opened the lists of GitHub and GitLab (`unopened`), before which nothing is read there. In subtests of one hub use
+`h := h.at(t)`.
 
 | File | Helpers |
 |---|---|

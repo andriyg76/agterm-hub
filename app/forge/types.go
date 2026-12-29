@@ -17,6 +17,8 @@ type List struct {
 	Unread   []Unread `json:"unread"`
 	Rows     []Item   `json:"rows"` // the newest first
 	Checking bool     `json:"checking"`
+	Opened   bool     `json:"opened"` // nothing is checked before
+	Judge    string   `json:"judge"`  // for the user, with that of private repos where it is another one
 }
 
 // Unread is a repo that could not be read, and why.

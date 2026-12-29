@@ -51,19 +51,19 @@ func NewPage(agtermSettings string, settings func() Settings) (*Page, error) {
 	}
 	// the browser runs only scripts with the nonce of the load. The libraries come later, with no tag of their own
 	html := strings.ReplaceAll(string(data), "<script>", `<script nonce="`+noncePlace+`">`)
-	for name, parts := range map[string][]string{"SETTINGS_STYLE": {"settings.css", "start.css"}, "SETTINGS_SCREEN": {"settings.js", "start.js"}} {
-		var part []byte
-		for _, file := range parts {
-			one, err := files.ReadFile("page/" + file)
-			if err != nil {
-				return nil, fmt.Errorf("read a part of the page: %w", err)
-			}
-			part = append(part, one...)
-		}
+	for name, parts := range map[string][]string{"SETTINGS_STYLE": {"settings.css", "start.css"}, "SETTINGS_SCREEN": {"settings.js", "forges.js", "start.js"}} {
 		if strings.Count(html, "/*__"+name+"__*/") != 1 {
 			return nil, errors.New("the page has no single place for " + name)
 		}
-		html = strings.Replace(html, "/*__"+name+"__*/", string(part), 1)
+		var all strings.Builder
+		for _, file := range parts {
+			part, err := files.ReadFile("page/" + file)
+			if err != nil {
+				return nil, fmt.Errorf("read a part of the page: %w", err)
+			}
+			all.Write(part)
+		}
+		html = strings.Replace(html, "/*__"+name+"__*/", all.String(), 1)
 	}
 	for name, file := range map[string]string{"MARKDOWN_IT": "markdown-it-14.1.0.min.js", "HIGHLIGHT": "highlight-11.11.1.min.js"} {
 		lib, err := files.ReadFile("page/" + file)
