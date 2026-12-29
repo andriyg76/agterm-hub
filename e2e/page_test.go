@@ -331,8 +331,12 @@ func (p *page) press(keys ...string) {
 	}
 }
 
-// types types a text where the cursor is.
-func (p *page) types(text string) { p.t.Helper(); require.NoError(p.t, p.Keyboard().Type(text)) }
+// types types a text where the cursor is, a key for each letter. Type of the keyboard in playwright-go inserts the text
+// without a key, and body itself takes no focus.
+func (p *page) types(text string) {
+	p.t.Helper()
+	require.NoError(p.t, p.Locator("body").PressSequentially(text))
+}
 
 // fill puts a text into a field in place of what is there.
 func (p *page) fill(selector, text string) {
