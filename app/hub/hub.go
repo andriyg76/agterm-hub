@@ -79,10 +79,10 @@ type Server struct {
 	base      string          // address of the page, without a token
 	life      context.Context // ends with the server
 	running   sync.WaitGroup  // the windows
+	taken     chan struct{}   // closed once the recorded hubs were looked for
 	stop      func()          // has the server end
 
 	opening sync.Mutex // held while a hub is looked for or made, so that two presses make one
-	taken   bool       // the recorded hubs were looked for. opening guards it
 
 	mu      sync.RWMutex
 	windows map[string]*window
@@ -117,7 +117,7 @@ func Run(ctx context.Context, p Params) (err error) {
 		return err
 	}
 	defer unlock()
-	s := &Server{Params: p, life: ctx, stop: cancel, windows: map[string]*window{}, waiting: map[string]store.Hub{}, since: time.Now()}
+	s := &Server{Params: p, life: ctx, stop: cancel, windows: map[string]*window{}, waiting: map[string]store.Hub{}, taken: make(chan struct{}), since: time.Now()}
 	if err = s.open(ctx); err != nil {
 		return err
 	}
@@ -136,8 +136,14 @@ func Run(ctx context.Context, p Params) (err error) {
 	if err != nil {
 		return errors.Join(err, pages.Close())
 	}
-	// clients wait at the socket until then: a hook that asks before its window is there would take it that there is no hub
-	s.resume(ctx)
+	// a hook that asks before its window is there has to hear that there is a hub
+	hubs, err := s.store.Hubs(ctx)
+	if err != nil {
+		return errors.Join(err, socket.Close(), pages.Close())
+	}
+	for _, h := range hubs {
+		s.await(h, true)
+	}
 	log.Printf("[INFO] agterm-hub %s runs at %s", p.Version, s.base)
 
 	ends := make(chan error, 3)
@@ -195,6 +201,8 @@ func (s *Server) watch(ctx context.Context) error {
 	ticker := time.NewTicker(cmp.Or(s.Looks, looksEvery))
 	defer ticker.Stop()
 	settings := newWatched(s.Config, func() { s.forges.Set(s.forgeSettings()) })
+	s.resume(ctx)
+	close(s.taken)
 	looked := time.Now()
 	for {
 		select {

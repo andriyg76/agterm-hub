@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -27,6 +28,8 @@ import (
 )
 
 var revision = "unknown"
+
+const asksTime = 5 * time.Second
 
 // options are the commands for a person. Those for sessions and scripts are told apart before, since their texts can
 // begin with a dash.
@@ -108,10 +111,15 @@ func placeFrom(env func(string) string) (place, error) {
 
 func export(own, folder string) (string, error) {
 	folder, err := filepath.Abs(folder)
+	if err == nil {
+		own, err = filepath.Abs(own)
+	}
 	if err != nil {
 		return "", fmt.Errorf("find the folder: %w", err)
 	}
-	if folder == filepath.Clean(own) {
+	to, errTo := os.Stat(folder)
+	from, errFrom := os.Stat(own)
+	if folder == own || errTo == nil && errFrom == nil && os.SameFile(to, from) {
 		// a text there would stay as it is now, also when the hub gets a better one
 		return "", errors.New("that is the folder of your settings. Export into another one and copy what you want to change")
 	}
@@ -143,8 +151,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	at, err := placeFrom(os.Getenv)
 	if err == nil && len(args) == 2 && args[0] == "hook" {
 		return hooks.Run(ctx, hub.Socket(at.state), stdin, hooks.Env{Hook: args[1], Entrypoint: at.entrypoint, Window: at.caller.Window,
-			Session: at.caller.Session, PaneID: at.caller.Pane, Slot: at.slot, Program: at.program, Commands: board.Commands(false),
-			Parent: os.Getppid}, stdout, stderr)
+			Session: at.caller.Session, PaneID: at.caller.Pane, Slot: at.slot, Program: at.program,
+			Commands: slices.Concat(board.Commands(false), board.Commands(true), hub.Lookups, []string{hub.Add}), Parent: os.Getppid}, stdout, stderr)
 	}
 	said := ""
 	if err == nil {
@@ -170,7 +178,21 @@ func (p place) command(ctx context.Context, args []string, stdin io.Reader, stdo
 				return "", err
 			}
 			return hub.Look(ctx, params, p.caller, name, args[1:]) //nolint:wrapcheck // for the caller
-		case name == hub.Add, name == hub.Asks, slices.Contains(board.Commands(false), name), slices.Contains(board.Commands(true), name):
+		case name == hub.Add:
+			// a script that calls it wrongly hears so also where no hub runs
+			if _, err := hub.ParseAdding(args[1:]); err != nil {
+				if help, ok := errors.AsType[*flags.Error](err); ok && help.Type == flags.ErrHelp {
+					return strings.TrimSpace(help.Message), nil
+				}
+				return "", err //nolint:wrapcheck // for the caller
+			}
+			return p.ask(ctx, name, args[1:]...)
+		case name == hub.Asks:
+			// the hook that asks holds up a session until it knows
+			soon, cancel := context.WithTimeout(ctx, asksTime)
+			defer cancel()
+			return p.ask(soon, name, args[1:]...)
+		case slices.Contains(board.Commands(false), name), slices.Contains(board.Commands(true), name):
 			return p.ask(ctx, name, args[1:]...)
 		}
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/umputun/agterm-hub/app/agterm/agtermtest"
+	"github.com/umputun/agterm-hub/app/hooks"
 	"github.com/umputun/agterm-hub/app/hub"
 	"github.com/umputun/agterm-hub/app/store"
 )
@@ -70,8 +72,12 @@ func TestRun_WithoutAServer(t *testing.T) {
 		{"unknown", []string{"stagee"}, 1, "", "agterm-hub: there is no command stagee, see --help\n"},
 		{"report", []string{"stage", "planning", "-x"}, 1, "", "agterm-hub: the hub does not run. Its key in agterm starts it\n"},
 		{"add of a script", []string{"add", "Fix it"}, 0, "", ""},
+		{"add with a flag it does not have", []string{"add", "--form", "x", "Fix it"}, 1, "", "agterm-hub: unknown flag `form'\n"},
+		{"add without quotes", []string{"add", "Fix", "it"}, 1, "", "agterm-hub: the title is one word for a shell, so put it in quotes\n"},
 		{"asks of a script", []string{"asks"}, 0, "", ""},
 		{"lookup", []string{"tasks"}, 1, "", "agterm-hub: This window has no agterm-hub\n"},
+		{"lookup with a flag", []string{"tasks", "--help"}, 1, "", "agterm-hub: Usage: tasks [WORDS]\n"},
+		{"approval of nothing", []string{"approval", "R1"}, 1, "", "agterm-hub: This review was not approved in the hub\n"},
 		{"restore of nothing", []string{"restore"}, 0, "", ""},
 		{"stop of nothing", []string{"stop"}, 0, "", ""},
 		{"open outside agterm", []string{"open"}, 1, "", "agterm-hub: run it in agterm, or press its key there\n"},
@@ -87,7 +93,27 @@ func TestRun_WithoutAServer(t *testing.T) {
 	assert.Zero(t, code)
 	assert.Contains(t, out, "setup")
 	assert.Contains(t, out, "tasks [WORDS]")
+	code, out, _ = do(t, "", "add", "--help")
+	assert.Zero(t, code)
+	assert.Contains(t, out, "--handoff")
 	assert.NoFileExists(t, filepath.Join(state, hub.Record))
+}
+
+func TestRun_NoCommandOfTheHubWaitsForAPermission(t *testing.T) {
+	clean(t)
+	for name, value := range map[string]string{"AGTERM_WINDOW_ID": "W1", "AGTERM_SESSION_ID": "S1", "AGTERM_PANE_ID": "P1", "CLAUDE_CODE_ENTRYPOINT": "cli"} {
+		t.Setenv(name, value)
+	}
+	at, err := placeFrom(os.Getenv)
+	require.NoError(t, err)
+	for _, line := range []string{"stage planning x", "look", "start 1 1 app x y", "tasks lexer", "task 7", "approval R1", "add x", "stop", "setup --yes"} {
+		payload, err := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "session_id": "C1", "tool_name": "Bash",
+			"tool_input": map[string]string{"command": at.program + " " + line}})
+		require.NoError(t, err)
+		code, out, failed := do(t, string(payload), "hook", hooks.Tool)
+		assert.Zero(t, code, failed)
+		assert.Equal(t, line != "stop" && line != "setup --yes", strings.Contains(out, `"permissionDecision":"allow"`), line)
+	}
 }
 
 func TestRun_ExportsWhatIsBuiltIn(t *testing.T) {
@@ -97,6 +123,11 @@ func TestRun_ExportsWhatIsBuiltIn(t *testing.T) {
 	assert.Equal(t, 1, code)
 	assert.Contains(t, failed, "the folder of your settings")
 	assert.NoDirExists(t, own)
+	require.NoError(t, os.Mkdir(own, 0o700))
+	link := own + "-link"
+	require.NoError(t, os.Symlink(own, link))
+	code, _, _ = do(t, "", "export", link)
+	assert.Equal(t, 1, code)
 
 	to := filepath.Join(filepath.Dir(state), "built-in")
 	code, out, _ := do(t, "", "export", to)

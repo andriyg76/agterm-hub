@@ -112,6 +112,9 @@ func (s *Server) delivered(m store.Message) {
 		if m.Task != nil {
 			run.Env = append(run.Env, "AGTERM_HUB_TASK="+strconv.FormatInt(*m.Task, 10))
 		}
+		// what it starts ends with it
+		run.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		run.Cancel = func() error { return syscall.Kill(-run.Process.Pid, syscall.SIGKILL) }
 		run.WaitDelay = time.Second
 		if err := run.Run(); err != nil {
 			log.Printf("[WARN] delivered-command: %v", err)

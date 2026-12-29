@@ -24,6 +24,8 @@ import (
 // refuses every socket.
 var Lookups = []string{"tasks", "task", "approval"}
 
+var usages = map[string]string{"tasks": "tasks [WORDS]", "task": "task NUMBER", "approval": "approval REVIEW"}
+
 const pendingPause = 200 * time.Millisecond
 
 var taskNumber = regexp.MustCompile(`^\d{1,18}$`)
@@ -33,7 +35,14 @@ func Look(ctx context.Context, p Params, by store.Caller, name string, args []st
 	if !slices.Contains(Lookups, name) {
 		return "", fmt.Errorf("%s is no lookup", name)
 	}
+	if len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		return "", store.RefusedError("Usage: " + usages[name])
+	}
 	if _, err := os.Stat(p.path(Record)); errors.Is(err, os.ErrNotExist) {
+		if name == "approval" {
+			_, _, err = review.Approved(nil, store.Now())
+			return "", err //nolint:wrapcheck // for the caller
+		}
 		return "", errNoHub
 	}
 	st, err := store.OpenReadOnly(ctx, p.path(Record))
@@ -59,7 +68,7 @@ func Look(ctx context.Context, p Params, by store.Caller, name string, args []st
 		return records.Tasks(ctx, strings.Join(args, " ")) //nolint:wrapcheck // it says what it did
 	}
 	if len(args) != 1 || !taskNumber.MatchString(args[0]) {
-		return "", store.RefusedError("Usage: task NUMBER")
+		return "", store.RefusedError("Usage: " + usages[name])
 	}
 	id, _ := strconv.ParseInt(args[0], 10, 64)
 	return records.Task(ctx, id) //nolint:wrapcheck // it says what it did
@@ -68,7 +77,7 @@ func Look(ctx context.Context, p Params, by store.Caller, name string, args []st
 // approval is who approved a draft with the submit of the hub, and which revision of it.
 func approval(ctx context.Context, st *store.Store, args []string) (string, error) {
 	if len(args) != 1 {
-		return "", store.RefusedError("Usage: approval REVIEW")
+		return "", store.RefusedError("Usage: " + usages["approval"])
 	}
 	for {
 		var found *store.Approval

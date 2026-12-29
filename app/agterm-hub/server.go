@@ -20,7 +20,8 @@ import (
 const (
 	logMax    = 10 << 20 // bytes, from which the log is begun anew
 	shellTime = 5 * time.Second
-	pathMark  = "AGTERM-HUB-PATH:"
+	pathMark  = "AGTERM-HUB-PATH"
+	usual     = "/opt/homebrew/bin:/usr/local/bin" // for a shell that does not say its own
 )
 
 func (p place) serve(ctx context.Context) error {
@@ -29,7 +30,7 @@ func (p place) serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_ = os.Setenv("PATH", joined(loginPath(ctx, os.Getenv("SHELL")), os.Getenv("PATH")))
+	_ = os.Setenv("PATH", joined(loginPath(ctx, os.Getenv("SHELL")), os.Getenv("PATH"), usual, filepath.Join(p.home, ".local", "bin")))
 	return hub.Run(ctx, params) //nolint:wrapcheck // for the user
 }
 
@@ -114,28 +115,28 @@ func loginPath(ctx context.Context, shell string) string {
 	}
 	ctx, cancel := context.WithTimeout(ctx, shellTime)
 	defer cancel()
-	// fish joins its list with colons only as an exported variable, which printenv sees
-	run := exec.CommandContext(ctx, shell, "-l", "-i", "-c", "echo; echo "+pathMark+"$(/usr/bin/printenv PATH)") //nolint:gosec // the shell of the user
+	// fish joins its list with colons only for a program such as printenv
+	run := exec.CommandContext(ctx, shell, "-l", "-i", "-c", "echo; echo "+pathMark+"; /usr/bin/printenv PATH") //nolint:gosec // the shell of the user
 	run.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	run.Cancel = func() error { return syscall.Kill(-run.Process.Pid, syscall.SIGKILL) }
 	run.WaitDelay = time.Second
 	out, err := run.Output()
 	if err != nil {
 		log.Printf("[WARN] ask %s for its PATH: %v", shell, err)
 	}
-	for line := range strings.Lines(string(out)) {
-		if path, ok := strings.CutPrefix(strings.TrimSpace(line), pathMark); ok {
-			return path
-		}
-	}
-	return ""
+	_, path, _ := strings.Cut("\n"+string(out), "\n"+pathMark+"\n")
+	path, _, _ = strings.Cut(path, "\n")
+	return strings.TrimSpace(path)
 }
 
-// joined is a PATH with all folders of both, each once.
-func joined(first, second string) string {
+// joined is a PATH with all folders of the given ones, each once.
+func joined(paths ...string) string {
 	var res []string
-	for _, folder := range append(filepath.SplitList(first), filepath.SplitList(second)...) {
-		if folder != "" && !slices.Contains(res, folder) {
-			res = append(res, folder)
+	for _, path := range paths {
+		for _, folder := range filepath.SplitList(path) {
+			if folder != "" && !slices.Contains(res, folder) {
+				res = append(res, folder)
+			}
 		}
 	}
 	return strings.Join(res, string(filepath.ListSeparator))

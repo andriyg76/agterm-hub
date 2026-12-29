@@ -33,27 +33,19 @@ type window struct {
 func (s *Server) resume(ctx context.Context) {
 	s.opening.Lock()
 	defer s.opening.Unlock()
-	hubs := s.waitingFor()
-	if !s.taken {
-		var err error
-		if hubs, err = s.store.Hubs(ctx); err != nil {
-			log.Printf("[WARN] %v", err)
-			return
-		}
-		s.taken = true
-	}
-	for _, h := range hubs {
+	for _, h := range s.waitingFor() {
 		if s.at(h.Window) != nil {
 			s.await(h, false)
 			continue
 		}
 		there, err := s.there(ctx, h)
+		if there {
+			s.restored(ctx, h)
+			continue
+		}
 		s.await(h, err != nil && unanswered(err))
 		if err != nil && !unanswered(err) {
 			log.Printf("[DEBUG] no hub in window %s: %v", h.Window, err)
-		}
-		if there {
-			s.restored(ctx, h)
 		}
 	}
 }
