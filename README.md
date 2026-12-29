@@ -29,22 +29,23 @@ already use.
 
 ```sh
 brew install umputun/apps/agterm-hub
-agterm-hub setup
+agterm-hub open
 ```
 
-`setup` shows each file and command first and changes nothing before you say yes: a plugin for Claude Code, a skill for
+Run `open` in a terminal of agterm. The page says what is missing and what setup writes and runs, and changes nothing
+before you press the button. `agterm-hub setup` does the same in the terminal. Setup is a plugin for Claude Code, a skill for
 Codex and Antigravity where these are installed, and in agterm a key and a hook that brings the page back after a
 restart. Sessions of Claude that are open have to be started again, or they do not get the plugin.
 
 Without Homebrew, take the binary from the [releases](https://github.com/umputun/agterm-hub/releases) or build it with
-`make build`, and put it into a folder of your `PATH` before you run `setup`.
+`make build`, and put it into a folder of your `PATH` before you run `open`.
 
-Then press ⌘⇧H in agterm, or run `agterm-hub open`. Another key is `agterm-hub setup --key ctrl+a>h`. When something
+After that ⌘⇧H in agterm opens the page. Another key is `agterm-hub setup --key ctrl+a>h`. When something
 does not work, `agterm-hub doctor` checks all that the hub needs and says what to do.
 
 ## The first task
 
-1. Open a session in agterm in a project of yours, a git checkout.
+1. Open a session in agterm in a project of yours, a git checkout, or add its folder on the page.
 2. Press ⌘⇧H and type what you want done, with the name of the project. Enter sends it.
 3. The task shows in the list with its stage, its steps and the time it takes. Click it to read along or to write to it.
 4. Its result stays on the page. Read it, and the task moves to Done.

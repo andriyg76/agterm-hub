@@ -60,6 +60,10 @@ type reader interface {
 }
 
 type start interface {
+	// SetupPlan is what setup would change on this Mac and what is missing for it, with a key other than the usual one.
+	SetupPlan(ctx context.Context, key string) (any, error)
+	// RunSetup does it when the plan still is the one with this hash.
+	RunSetup(ctx context.Context, key, plan string) error
 	// PickFolder lets the user pick a folder with projects for the settings, which name it as it is returned, "" for none.
 	PickFolder(ctx context.Context) (folder string, err error)
 }

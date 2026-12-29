@@ -97,7 +97,8 @@ func (c *Center) place(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if node.Shell(agterm.Left) != "" || c.outdated(node) {
+	// without a setup the page alone opens, which says what is missing
+	if (node.Shell(agterm.Left) != "" || c.outdated(node)) && c.sessions.p.Ready(ctx) {
 		err = c.replace(ctx, node)
 		if err != nil {
 			return err
@@ -243,7 +244,7 @@ func (c *Center) restore(ctx context.Context) error {
 // page must not cover what stands in the pane now.
 func (c *Center) renew(ctx context.Context) error {
 	node, ok, err := c.w.find(ctx, c.hub.Session)
-	if err != nil || !ok || !c.vacant(node) || !c.outdated(node) {
+	if err != nil || !ok || !c.vacant(node) || !c.outdated(node) || !c.sessions.p.Ready(ctx) {
 		return err
 	}
 	c.replacing.Store(true)

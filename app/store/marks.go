@@ -5,8 +5,11 @@ import "context"
 // Mark is something that is so or not, for all windows.
 type Mark string
 
-// MarkAutopilot is set once the user confirmed what autopilot does.
-const MarkAutopilot Mark = "autopilot"
+// all marks
+const (
+	MarkAutopilot Mark = "autopilot"     // the user confirmed what autopilot does
+	MarkSetup     Mark = "setup cut off" // a setup from the page began and did not get through
+)
 
 // Marked tells whether a mark is set.
 func (s *Store) Marked(ctx context.Context, m Mark) (bool, error) {

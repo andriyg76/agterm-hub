@@ -5,3 +5,27 @@
 .no-project .tool { margin-top:10px; background:var(--fill); color:var(--on) }
 .prefs .setting input:has(~ .tool) { flex-basis:100% }
 .tool[aria-disabled=true] { opacity:.5; cursor:default }
+.setup { width:100vw; height:100dvh; max-width:none; max-height:none; padding:0; border:none; outline:none; background:var(--bg); color:var(--ink); overflow:auto; font-size:14px; line-height:1.55 }
+.setup .inner { max-width:680px; margin:0 auto; padding:max(28px, 8vh) 24px 40px; text-wrap:pretty }
+.setup h1 { display:flex; align-items:center; gap:10px; margin-bottom:12px; font-size:24px; font-weight:650 }
+.setup h1 .mark { display:block; width:24px; height:24px; margin:0 }
+.setup h2 { margin:24px 0 6px; font-size:15px; font-weight:600 }
+.setup ul { list-style:none; padding:0 }
+.setup form .tool { background:var(--hover) }
+.setup li { overflow-wrap:anywhere; padding:7px 0; border-top:1px solid var(--hair) }
+.setup li:first-child { border-top:none }
+.setup .dim { color:var(--dim); font-size:13px }
+.setup summary { cursor:pointer }
+.setup code { font:12.5px var(--mono); overflow-wrap:anywhere }
+.setup details > code { display:block; margin-top:8px; color:var(--dim) }
+.setup details > pre { margin-top:4px; padding:8px 10px; max-height:240px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; border-radius:7px; background:var(--raised); font:12px/1.5 var(--mono) }
+.setup .key { margin-top:20px; padding:12px 14px; border-radius:9px; background:var(--raised) }
+.setup form { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:8px }
+.setup input { height:28px; width:170px; padding:0 9px; border-radius:7px; background:var(--bg); color:var(--ink); font:12.5px var(--mono); outline:1px solid var(--line); outline-offset:-1px }
+.setup input:focus { outline:2px solid var(--blue) }
+.setup .err { margin-top:16px; color:var(--yellow); white-space:pre-wrap; overflow-wrap:anywhere }
+.setup .below { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:28px 0 14px }
+.setup .below p { flex-basis:100% }
+.setup .begin { background:var(--fill); color:var(--on) }
+.setup .tool:disabled { opacity:.5; cursor:default }
+.setup.looking .below .tool:nth-child(2) { opacity:.5 }

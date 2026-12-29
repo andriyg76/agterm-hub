@@ -72,8 +72,9 @@ type Params struct {
 	Settings func() config.Settings
 	Hooks    Hooks
 	Words    Words
-	Folder   string // the state folder, which gets router/<window> for each supervisor
-	Home     string // the home folder of the user
+	Folder   string                         // the state folder, which gets router/<window> for each supervisor
+	Home     string                         // the home folder of the user
+	Ready    func(ctx context.Context) bool // tells whether Claude Code has what a supervisor needs, see setup
 	// Run gives what the command of the limits prints. Nil runs it in a shell.
 	Run func(ctx context.Context, command string) ([]byte, error)
 }

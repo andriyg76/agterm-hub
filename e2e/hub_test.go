@@ -24,6 +24,7 @@ import (
 	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/ctl"
 	hubs "github.com/umputun/agterm-hub/app/hub"
+	"github.com/umputun/agterm-hub/app/hub/mocks"
 	"github.com/umputun/agterm-hub/app/store"
 )
 
@@ -106,6 +107,7 @@ func newHub(t *testing.T, more ...setup) *hub {
 	}
 	h.params = hubs.Params{Folder: filepath.Join(root, "state"), Home: filepath.Join(root, "home"), Machine: machine, Program: "/bin/agterm-hub",
 		Version: "test", Config: h.config, Run: h.programs, Client: h.programs, Looks: s.looks}
+	h.params.Setup = func(string, string) hubs.Setup { return &mocks.SetupMock{DoneFunc: func() bool { return true }} }
 	require.NoError(t, os.MkdirAll(h.params.Folder, 0o700))
 	h.pen, err = store.Open(t.Context(), h.state(hubs.Record), machine)
 	require.NoError(t, err)

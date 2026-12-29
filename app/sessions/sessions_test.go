@@ -30,6 +30,7 @@ type rig struct {
 	code   string                 // folder with the projects
 	limits func() (string, error) // what the command of the limits prints
 	onRun  func(id, pane, command string)
+	bare   bool // nothing was set up yet
 }
 
 func newRig(t *testing.T) *rig {
@@ -44,6 +45,7 @@ func newRig(t *testing.T) *rig {
 		Hooks:    &mocks.HooksMock{StatusFunc: func(string) string { return r.status }},
 		Words:    &mocks.WordsMock{SupervisorFunc: func() string { return r.rules }, ChatFunc: func() string { return "the chats" }},
 		Folder:   filepath.Join(root, "state"), Home: filepath.Join(root, "home"),
+		Ready: func(context.Context) bool { return !r.bare },
 		Run: func(context.Context, string) ([]byte, error) {
 			out, err := r.limits()
 			return []byte(out), err

@@ -98,31 +98,33 @@ func (s *Setup) checkConfig(ctx context.Context, claude, config string) []Check 
 		return []Check{fail("Plugin in "+dir, "the folder is not there", "Correct the setting “claude”, or start Claude Code once with this folder.")}
 	}
 	var res []Check
-	if in, known := s.loggedIn(ctx, claude, config); known {
-		title := "Login in " + dir
-		if in {
-			res = append(res, ok(title, "logged in"))
-		} else {
-			res = append(res, fail(title, "not logged in", "Start Claude Code with this folder and run /login there."))
-		}
+	title := "Login in " + dir
+	in, known := s.loggedIn(ctx, claude, config)
+	switch {
+	case !isFolder(dir):
+		res = append(res, fail(title, "Claude Code was never started", "Run `claude` in a terminal and log in there."))
+	case known && in:
+		res = append(res, ok(title, "logged in"))
+	case known:
+		res = append(res, fail(title, "not logged in", "Start Claude Code with this folder and run /login there."))
 	}
 
-	title := "Plugin in " + dir
-	in, err := s.ask(ctx, claude, config)
+	title = "Plugin in " + dir
+	has, err := s.ask(ctx, claude, config)
 	version := s.written()
 	changed, _, broken := s.pluginFiles()
 	switch {
 	case err != nil:
 		res = append(res, fail(title, "Claude Code does not say which plugins it has", "Update Claude Code with `claude update`."))
-	case in.version == "" || s.foreign(in):
+	case has.version == "" || s.foreign(has):
 		res = append(res, fail(title, "not installed", "Run `agterm-hub setup`."))
-	case in.off:
+	case has.off:
 		on := Command{Program: "claude", ConfigDir: config, Args: []string{"plugin", "enable", pluginID}}
 		res = append(res, fail(title, "turned off", "Run `"+on.String()+"`."))
-	case broken != nil || len(changed) > 0 || in.version != version:
+	case broken != nil || len(changed) > 0 || has.version != version:
 		res = append(res, warn(title, "older than this program", "Run `agterm-hub setup`, then start open sessions again."))
 	default:
-		res = append(res, ok(title, in.version))
+		res = append(res, ok(title, has.version))
 	}
 
 	title = "agterm’s status hooks in " + dir

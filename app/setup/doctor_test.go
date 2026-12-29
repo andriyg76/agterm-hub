@@ -69,6 +69,7 @@ func TestSetup_DoctorSaysWhatIsMissing(t *testing.T) {
 		{"no claude", func(d *desk) { d.programs = nil }, "Claude Code", Fail, "not found", "Install Claude Code"},
 		{"a silent claude", func(d *desk) { d.failing = "--version" }, "Claude Code", Fail, "does not say", "claude --version"},
 		{"no login", func(d *desk) { d.claudes[""].out = "no" }, "Login", Fail, "not logged in", "/login"},
+		{"a claude that never ran", func(d *desk) { require.NoError(d.t, os.RemoveAll(filepath.Join(d.Home, ".claude"))) }, "Login", Fail, "never started", "log in"},
 		{"a claude that does not tell of a login", func(d *desk) { d.claudes[""].out = "" }, "Login", "", "", ""},
 		{"no config folder", func(d *desk) { d.settings.Claude = []string{"claude=/nowhere/at/all"} }, "Plugin", Fail, "not there", "setting"},
 		{"no answer about plugins", func(d *desk) { d.failing = "plugin list" }, "Plugin", Fail, "does not say", "claude update"},

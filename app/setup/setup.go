@@ -148,6 +148,9 @@ func emptied(folders []string, changes []Change) []Change {
 // a part of it fails, a second call goes on from there.
 func (s *Setup) Remove(ctx context.Context) error { return s.Apply(ctx, s.Removal(ctx)) }
 
+// Done tells whether a Claude with the plugin can start, by what setup noted and without asking a program.
+func (s *Setup) Done() bool { return len(s.receipt().Configs) > 0 && s.claude() != "" }
+
 // Outdated tells whether the plugin or a skill that setup wrote is not the one of this program. What was never set up
 // is not outdated. It asks Claude Code once for each config folder, and an error stands for those it could not ask.
 func (s *Setup) Outdated(ctx context.Context) (bool, error) {

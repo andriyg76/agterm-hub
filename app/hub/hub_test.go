@@ -18,6 +18,7 @@ import (
 	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/ctl"
 	"github.com/umputun/agterm-hub/app/forge/program"
+	"github.com/umputun/agterm-hub/app/hub/mocks"
 	"github.com/umputun/agterm-hub/app/store"
 )
 
@@ -47,6 +48,7 @@ func newRig(t *testing.T) *rig {
 	r := &rig{t: t}
 	r.Params = Params{Folder: filepath.Join(root, "state"), Home: filepath.Join(root, "home"), Machine: "mac", Program: "/bin/agterm-hub",
 		Config: cfg, Run: noPrograms{}, Client: http.DefaultClient}
+	r.Setup = func(string, string) Setup { return &mocks.SetupMock{DoneFunc: func() bool { return true }} }
 	r.app = agtermtest.Start(t, func(a *agtermtest.App) { a.OnCommand = r.play })
 	return r
 }

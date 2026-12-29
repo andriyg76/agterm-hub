@@ -19,8 +19,12 @@ func (p place) installer(key string) (*setup.Setup, error) {
 	if err != nil {
 		return nil, err //nolint:wrapcheck // it says what it did
 	}
-	return setup.New(setup.Params{Folder: p.state, Home: p.home, Program: p.program, Key: key, Socket: p.socket, Settings: cfg.Settings,
-		Agterm: agterm.New(p.socket)}), nil
+	return p.setupWith(cfg, key, p.socket), nil
+}
+
+func (p place) setupWith(cfg *config.Config, key, socket string) *setup.Setup {
+	return setup.New(setup.Params{Folder: p.state, Home: p.home, Program: p.program, Key: key, Socket: socket, Settings: cfg.Settings,
+		Agterm: agterm.New(socket)})
 }
 
 // setup shows what changes, asks, and then does it.

@@ -326,6 +326,23 @@ func TestCenter_PageStaysClosedOverATerminalThatDidNotStart(t *testing.T) {
 	})
 }
 
+func TestCenter_WithoutASetupThePageAloneOpens(t *testing.T) {
+	r := newRig(t)
+	r.bare = true
+	c := r.center(nil)
+	r.app.ChangeSession(c.hub.Session, func(s *agtermtest.Session) { s.Left.Foreground, s.Left.Shell = nil, "-zsh" })
+	c.Show(t.Context())
+	assert.Equal(t, []string{pageURL}, r.pages(c))
+	c.Show(t.Context())
+	c.Restore(t.Context())
+	assert.Empty(t, r.app.Requests("session.restart"))
+
+	r.bare = false
+	c.Show(t.Context())
+	assert.Len(t, r.app.Requests("session.restart"), 1)
+	assert.Equal(t, []string{pageURL}, r.pages(c))
+}
+
 func TestCenter_RestoreThatFailsTellsNobody(t *testing.T) {
 	r := newRig(t)
 	c := r.center(nil)

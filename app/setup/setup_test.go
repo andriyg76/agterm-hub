@@ -229,6 +229,7 @@ func TestSetup_PlanWritesNothingAndApplyDoesAllOfIt(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, before, d.all())
 	assert.Empty(t, d.ran)
+	assert.False(t, d.Done())
 	assert.Equal(t, []string{"write setup.json", "write marketplace.json", "write plugin.json", "write hooks.json", "write SKILL.md",
 		"run .claude", "run .claude", "write SKILL.md", "set-line keymap.conf", "run keymap.conf", "set-line hooks.conf",
 		"run hooks.conf"}, kinds(plan))
@@ -247,6 +248,9 @@ func TestSetup_PlanWritesNothingAndApplyDoesAllOfIt(t *testing.T) {
 	again, err := d.Plan(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []Change{}, again)
+	assert.True(t, d.Done())
+	d.programs = nil
+	assert.False(t, d.Done(), "Claude Code is gone")
 }
 
 func TestSetup_RemoveLeavesNoTrace(t *testing.T) {
@@ -394,7 +398,7 @@ func TestSetup_LookingMakesNoConfigFolder(t *testing.T) {
 	_, err := d.Plan(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, "not installed", d.check("Plugin in "+own).Found)
-	assert.Empty(t, d.check("Login in "+own))
+	assert.Equal(t, "Claude Code was never started", d.check("Login in "+own).Found)
 	assert.NoDirExists(t, own)
 
 	d.install()

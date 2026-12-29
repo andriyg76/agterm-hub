@@ -29,6 +29,7 @@ import (
 	"github.com/umputun/agterm-hub/app/forge"
 	"github.com/umputun/agterm-hub/app/hooks"
 	"github.com/umputun/agterm-hub/app/sessions"
+	"github.com/umputun/agterm-hub/app/setup"
 	"github.com/umputun/agterm-hub/app/store"
 	"github.com/umputun/agterm-hub/app/summary"
 	"github.com/umputun/agterm-hub/app/transcript"
@@ -63,6 +64,7 @@ type Params struct {
 	Run     forge.Runner                              // starts gh, glab, git and the models that judge or write a summary
 	Client  forge.Doer                                // asks what has no program
 	Pick    func(ctx context.Context) (string, error) // has the user pick a folder, "" for none
+	Setup   func(key, socket string) Setup            // the setup for an agterm, with the key the user picked or ""
 	// Looks is the time between two looks at the settings and at what is due at the forges, a second when it is 0
 	Looks time.Duration
 }
@@ -85,6 +87,7 @@ type Server struct {
 	taken     chan struct{} // closed once the recorded hubs were looked for
 	stop      func()        // has the server end
 
+	setting sync.Mutex // held while setup is at work
 	picking sync.Mutex // held while the dialog for a folder is open
 	opening sync.Mutex // held while a hub is looked for or made, so that two presses make one
 
@@ -200,7 +203,7 @@ func (s *Server) open(ctx context.Context) error {
 	s.broker = hooks.New(hooks.Params{Store: s.store, Words: s.words, Path: s.path("panes.json"), Serves: s.serves, Now: store.Now, After: s.delivered})
 	s.logs = transcript.New(labels, reported(s.Program))
 	s.sessions = sessions.New(sessions.Params{Agterm: func(socket string) sessions.Agterm { return s.agterms.at(socket) }, Settings: s.Config.Settings,
-		Hooks: s.broker, Words: s.words, Folder: s.Folder, Home: s.Home})
+		Hooks: s.broker, Words: s.words, Folder: s.Folder, Home: s.Home, Ready: s.ready})
 	s.summaries = summary.New(s.Run, s.Config, s.summarySettings)
 	return nil
 }
@@ -279,6 +282,7 @@ func token() string {
 var (
 	_ ctl.Handler    = (*Server)(nil)
 	_ web.Window     = (*window)(nil)
+	_ Setup          = (*setup.Setup)(nil)
 	_ forge.Doer     = (*http.Client)(nil)
 	_ board.Agterm   = (*agterm.Client)(nil)
 	_ board.Center   = (*sessions.Center)(nil)

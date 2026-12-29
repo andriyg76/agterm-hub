@@ -131,6 +131,9 @@ import (
 //			ReviewLinkFunc: func(ctx context.Context, item board.Linked) error {
 //				panic("mock out the ReviewLink method")
 //			},
+//			RunSetupFunc: func(ctx context.Context, key string, plan string) error {
+//				panic("mock out the RunSetup method")
+//			},
 //			SaveDraftFunc: func(ctx context.Context, draft store.Draft) error {
 //				panic("mock out the SaveDraft method")
 //			},
@@ -157,6 +160,9 @@ import (
 //			},
 //			SeparateFunc: func(ctx context.Context, entry int64) error {
 //				panic("mock out the Separate method")
+//			},
+//			SetupPlanFunc: func(ctx context.Context, key string) (any, error) {
+//				panic("mock out the SetupPlan method")
 //			},
 //			ShowTaskFunc: func(ctx context.Context, task int64) error {
 //				panic("mock out the ShowTask method")
@@ -315,6 +321,9 @@ type WindowMock struct {
 	// ReviewLinkFunc mocks the ReviewLink method.
 	ReviewLinkFunc func(ctx context.Context, item board.Linked) error
 
+	// RunSetupFunc mocks the RunSetup method.
+	RunSetupFunc func(ctx context.Context, key string, plan string) error
+
 	// SaveDraftFunc mocks the SaveDraft method.
 	SaveDraftFunc func(ctx context.Context, draft store.Draft) error
 
@@ -341,6 +350,9 @@ type WindowMock struct {
 
 	// SeparateFunc mocks the Separate method.
 	SeparateFunc func(ctx context.Context, entry int64) error
+
+	// SetupPlanFunc mocks the SetupPlan method.
+	SetupPlanFunc func(ctx context.Context, key string) (any, error)
 
 	// ShowTaskFunc mocks the ShowTask method.
 	ShowTaskFunc func(ctx context.Context, task int64) error
@@ -660,6 +672,15 @@ type WindowMock struct {
 			// Item is the item argument value.
 			Item board.Linked
 		}
+		// RunSetup holds details about calls to the RunSetup method.
+		RunSetup []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Key is the key argument value.
+			Key string
+			// Plan is the plan argument value.
+			Plan string
+		}
 		// SaveDraft holds details about calls to the SaveDraft method.
 		SaveDraft []struct {
 			// Ctx is the ctx argument value.
@@ -732,6 +753,13 @@ type WindowMock struct {
 			Ctx context.Context
 			// Entry is the entry argument value.
 			Entry int64
+		}
+		// SetupPlan holds details about calls to the SetupPlan method.
+		SetupPlan []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Key is the key argument value.
+			Key string
 		}
 		// ShowTask holds details about calls to the ShowTask method.
 		ShowTask []struct {
@@ -862,6 +890,7 @@ type WindowMock struct {
 	lockRestartClock sync.RWMutex
 	lockReveal       sync.RWMutex
 	lockReviewLink   sync.RWMutex
+	lockRunSetup     sync.RWMutex
 	lockSaveDraft    sync.RWMutex
 	lockSaveImage    sync.RWMutex
 	lockSavePlace    sync.RWMutex
@@ -871,6 +900,7 @@ type WindowMock struct {
 	lockSend         sync.RWMutex
 	lockSendOffered  sync.RWMutex
 	lockSeparate     sync.RWMutex
+	lockSetupPlan    sync.RWMutex
 	lockShowTask     sync.RWMutex
 	lockSkills       sync.RWMutex
 	lockSnooze       sync.RWMutex
@@ -2281,6 +2311,46 @@ func (mock *WindowMock) ReviewLinkCalls() []struct {
 	return calls
 }
 
+// RunSetup calls RunSetupFunc.
+func (mock *WindowMock) RunSetup(ctx context.Context, key string, plan string) error {
+	if mock.RunSetupFunc == nil {
+		panic("WindowMock.RunSetupFunc: method is nil but Window.RunSetup was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		Key  string
+		Plan string
+	}{
+		Ctx:  ctx,
+		Key:  key,
+		Plan: plan,
+	}
+	mock.lockRunSetup.Lock()
+	mock.calls.RunSetup = append(mock.calls.RunSetup, callInfo)
+	mock.lockRunSetup.Unlock()
+	return mock.RunSetupFunc(ctx, key, plan)
+}
+
+// RunSetupCalls gets all the calls that were made to RunSetup.
+// Check the length with:
+//
+//	len(mockedWindow.RunSetupCalls())
+func (mock *WindowMock) RunSetupCalls() []struct {
+	Ctx  context.Context
+	Key  string
+	Plan string
+} {
+	var calls []struct {
+		Ctx  context.Context
+		Key  string
+		Plan string
+	}
+	mock.lockRunSetup.RLock()
+	calls = mock.calls.RunSetup
+	mock.lockRunSetup.RUnlock()
+	return calls
+}
+
 // SaveDraft calls SaveDraftFunc.
 func (mock *WindowMock) SaveDraft(ctx context.Context, draft store.Draft) error {
 	if mock.SaveDraftFunc == nil {
@@ -2622,6 +2692,42 @@ func (mock *WindowMock) SeparateCalls() []struct {
 	mock.lockSeparate.RLock()
 	calls = mock.calls.Separate
 	mock.lockSeparate.RUnlock()
+	return calls
+}
+
+// SetupPlan calls SetupPlanFunc.
+func (mock *WindowMock) SetupPlan(ctx context.Context, key string) (any, error) {
+	if mock.SetupPlanFunc == nil {
+		panic("WindowMock.SetupPlanFunc: method is nil but Window.SetupPlan was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		Key string
+	}{
+		Ctx: ctx,
+		Key: key,
+	}
+	mock.lockSetupPlan.Lock()
+	mock.calls.SetupPlan = append(mock.calls.SetupPlan, callInfo)
+	mock.lockSetupPlan.Unlock()
+	return mock.SetupPlanFunc(ctx, key)
+}
+
+// SetupPlanCalls gets all the calls that were made to SetupPlan.
+// Check the length with:
+//
+//	len(mockedWindow.SetupPlanCalls())
+func (mock *WindowMock) SetupPlanCalls() []struct {
+	Ctx context.Context
+	Key string
+} {
+	var calls []struct {
+		Ctx context.Context
+		Key string
+	}
+	mock.lockSetupPlan.RLock()
+	calls = mock.calls.SetupPlan
+	mock.lockSetupPlan.RUnlock()
 	return calls
 }
 

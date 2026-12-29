@@ -50,3 +50,99 @@
     return [title, el('div', 'no-project', el('b', '', 'There is no project to work in yet'),
       el('p', '', `Pick a git project, or a folder that has some in it${touch ? ', in the settings on your Mac' : ''}. Those of your open sessions are found by themselves.`), touch ? '' : addFolder), ...rest];
   }
+
+  // over the whole page until the hub is set up
+  if (settings.setup) {
+    const over = document.body.appendChild(el('dialog', 'setup'));
+    over.ariaLabel = 'Set up agterm-hub';
+    over.tabIndex = -1;
+    let plan = null, key = '', at = 0, failed = '', working = false;
+    // the keys of the page are for what stands under it
+    over.addEventListener('keydown', (e) => e.stopPropagation());
+    over.oncancel = (e) => e.preventDefault();
+    const named = (c) => el('li', '', el('b', '', c.name), `: ${c.found}`, rendered(c.do));
+    const step = (c) => {
+      const n = el('details', '', el('summary', '', c.about));
+      c.parts.forEach((p) => n.append(el('code', '', p.what), p.text ? el('pre', '', p.text) : ''));
+      return n;
+    };
+    const part = (title, list, build) => list.length ? [el('h2', '', title), el('ul', '', ...list.map(build))] : [];
+    // a look takes a second or two, and one that began before the last press is not drawn
+    const look = async (picked = key) => {
+      if (working) return;
+      const mine = ++at;
+      over.classList.add('looking');
+      let next;
+      try { next = await call('/api/setup', null, `&key=${encodeURIComponent(picked)}`); } catch (e) { next = { error: e.message }; }
+      if (mine !== at) return;
+      over.classList.remove('looking');
+      key = picked;
+      if (JSON.stringify(next) === JSON.stringify(plan) && !failed) return;
+      plan = next;
+      failed = '';
+      drawSetup();
+    };
+    const run = async () => {
+      if (working) return;
+      working = true;
+      at++;
+      failed = '';
+      drawSetup();
+      try {
+        await call('/api/setup', { key, plan: plan.plan });
+        location.reload();
+      } catch (e) {
+        working = false;
+        await look();
+        failed = e.message;
+        drawSetup();
+      }
+    };
+    const keyField = () => {
+      const field = el('input');
+      field.id = 'setup-key';
+      field.value = key;
+      field.placeholder = 'ctrl+shift+h';
+      field.spellcheck = false;
+      const row = el('form', '', el('label', '', 'Another key'), field, button('tool', () => row.requestSubmit(), 'Use it'));
+      row.firstChild.htmlFor = field.id;
+      row.onsubmit = (e) => { e.preventDefault(); if (field.value.trim()) look(field.value.trim()); };
+      return el('div', 'key', el('p', '', plan.taken[0].toUpperCase() + plan.taken.slice(1) + '.'), row);
+    };
+    const drawSetup = () => {
+      const top = over.scrollTop, had = $('setup-key')?.value, here = over.contains(document.activeElement) && document.activeElement.id;
+      const open = new Set([...over.querySelectorAll('details[open] > summary')].map((n) => n.textContent));
+      const again = button('tool', () => look(), 'Look again');
+      const go = button('tool begin', run, working ? 'Setting it up…' : plan?.changes?.length === 0 ? 'Start' : 'Set it up');
+      const blocked = !plan || plan.error || plan.missing.length || plan.taken;
+      go.disabled = working || !!blocked;
+      over.replaceChildren(el('div', 'inner',
+        el('h1', '', document.querySelector('header .mark').cloneNode(true), 'agterm-hub'),
+        el('p', '', 'Give work to Claude here. Each task gets a session of its own in this window, and this page shows what it does, asks you what it needs to know and tells how it came out.'),
+        ...!plan ? [el('p', 'dim', 'Looking what is on this Mac…')] : plan.error ? [el('p', 'err', plan.error)] : [
+          ...part('Missing', plan.missing, named),
+          // without what is missing the plan is not all of it
+          ...plan.missing.length ? [] : [
+            ...part('What setup writes and runs', plan.changes, (c) => el('li', '', step(c))),
+            plan.taken ? keyField() : '',
+            ...part('Stays as it is', plan.left, (c) => el('li', '', el('code', '', c.parts[0].what), el('p', '', c.about))),
+          ],
+          ...part('The hub works without these, but not all of it', plan.notes, named),
+        ],
+        failed ? el('p', 'err', failed) : '',
+        el('div', 'below', go, again, el('p', 'dim', blocked && plan && !plan.error ? plan.missing.length ? 'Setup can begin once nothing is missing. This page says first what it writes and runs.' : 'Setup can begin once there is a free key.'
+          : 'Then the hub’s own Claude starts, and this page is gone for some seconds. If Claude asks whether to trust its folder, say yes.')),
+        el('p', 'dim', 'All of it can be taken out again with ', el('code', '', 'agterm-hub setup remove'), '.')));
+      over.querySelectorAll('summary').forEach((n) => { n.parentNode.open = open.has(n.textContent); });
+      over.scrollTop = top;
+      if ($('setup-key') && had !== undefined) $('setup-key').value = had;
+      for (const b of over.querySelectorAll('button')) b.tabIndex = 0;
+      // never on the button that sets it up, which an Enter meant for the terminal would press
+      (here && $(here) || over).focus({ preventScroll: true });
+    };
+    drawSetup();
+    over.showModal();
+    look();
+    // he comes back from what he did about it
+    window.addEventListener('focus', () => look());
+  }
