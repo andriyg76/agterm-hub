@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -108,7 +109,7 @@ func TestPhone_ASearchTakesTheBarWhileItsWordsAreTyped(t *testing.T) {
 
 func TestPhone_EverythingFitsAFingerAndNamesNoKey(t *testing.T) {
 	for _, width := range []int{320, 844} {
-		t.Run(fmt.Sprint(width), func(t *testing.T) {
+		t.Run(strconv.Itoa(width), func(t *testing.T) {
 			h := newHub(t)
 			h.programs.sums("One job does both.")
 			h.work("S1", "a title that is much too long for one row of a phone, so it takes the second one too", "app")
@@ -371,7 +372,7 @@ func TestPhone_ReturnIsANewLineAndTheButtonSends(t *testing.T) {
 		p.tap("#box")
 		p.types("first")
 		p.press("Enter")
-		p.types(fmt.Sprint(width))
+		p.types(strconv.Itoa(width))
 		assert.Equal(t, fmt.Sprintf("first\n%d", width), p.box())
 		p.tap("#send")
 		p.until(boxSent)

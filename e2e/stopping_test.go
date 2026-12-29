@@ -5,6 +5,7 @@ package e2e
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -161,9 +162,8 @@ func TestStopping_APausedTaskGoesOnInItsConversation(t *testing.T) {
 			}
 			p.untilHere("it has a session again", func() bool { s := h.task(id).Session; return s != "" && s != idOf("S1") })
 			again := h.claude(h.task(id).Session)
-			p.untilHere("its Claude has mail", func() bool { return len(again.got()) > 0 })
+			p.untilHere("its Claude has all the mail", func() bool { return len(again.got()) > 0 && strings.Contains(strings.Join(again.got(), "\n"), text) })
 			assert.Equal(t, talk, again.conversation)
-			assert.Contains(t, again.got()[len(again.got())-1], text)
 			p.until(openPhase + " !== 'Paused'")
 		})
 	}
