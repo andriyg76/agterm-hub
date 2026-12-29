@@ -39,6 +39,8 @@ func TestLoad_RefusesWhatItCannotUse(t *testing.T) {
 		{"no program", "claude = FOO=1", "no shell can start"},
 		{"a folder alone", "claude = =/srv/x", "no shell can start"},
 		{"a repo by its address", "github-repos = owner/app, https://github.com/owner/site", `GitHub repos: "https://github.com/owner/site" is no owner/name`},
+		{"a folder with no beginning", "hidden-folder = state/hidden", `Hidden items in: "state/hidden" does not begin with / or ~/`},
+		{"a project folder with no beginning", "project-folders = ~/dev, work", `More folders: "work" does not begin with / or ~/`},
 		{"a repo with its host", "github-repos = github.com/owner/app", "is no owner/name"},
 		{"a host by its address", "gitlab-hosts = https://git.example.com", `GitLab hosts: "https://git.example.com" is no host such as git.example.com`},
 		{"a repo above its owner", "github-repos = ../app", "is no owner/name"},

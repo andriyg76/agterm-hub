@@ -128,7 +128,10 @@ func (o Option) clean(value string) (string, error) {
 		}
 		return strings.Join(entries, ", "), nil
 	}
-	return value, nil
+	if value == "" {
+		return "", nil
+	}
+	return value, o.takes(value)
 }
 
 var (
@@ -136,12 +139,16 @@ var (
 	hostEntry = regexp.MustCompile(`^[\w.-]+$`)
 )
 
-// takes says what is wrong with one entry of a list that nothing could use.
+// takes says what is wrong with a text, or with one entry of a list, that nothing could use.
 func (o Option) takes(entry string) error {
 	switch o.Name {
 	case "claude":
 		if line, _ := takeFolder(entry); len(Command(line)) == 0 {
 			return fmt.Errorf("%s: no shell can start %q", o.Title, entry)
+		}
+	case "project-folders", "jev-key-file", "hidden-folder":
+		if !isFolder(entry) {
+			return fmt.Errorf("%s: %q does not begin with / or ~/", o.Title, entry)
 		}
 	case "github-repos":
 		if !repoEntry.MatchString(entry) {
