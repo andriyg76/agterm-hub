@@ -1,0 +1,161 @@
+package board
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/umputun/agterm-hub/app/forge"
+	"github.com/umputun/agterm-hub/app/store"
+	"github.com/umputun/agterm-hub/app/words"
+)
+
+// errHasTask is a text for an item that has a task, which would be lost.
+const errHasTask = store.RefusedError("A task works on it already. Open it to send this there")
+
+// Item is what the open item shows beside its row.
+func (w *Window) Item(ctx context.Context, id int64) (any, error) {
+	res, err := w.Items.Details(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("read the item: %w", err)
+	}
+	return res, nil
+}
+
+// ItemPicture is a picture in the thread of an item, by its address there.
+func (w *Window) ItemPicture(ctx context.Context, id int64, address string) (Picture, error) {
+	data, kind, err := w.Items.Picture(ctx, id, address)
+	if err != nil {
+		return Picture{}, fmt.Errorf("read a picture of the item: %w", err)
+	}
+	return Picture{Data: data, Type: kind}, nil
+}
+
+// Image is a picture of this window by its name, false for any other name.
+func (w *Window) Image(name string) (Picture, bool) {
+	data, kind, ok := w.Images.Read(name)
+	return Picture{Data: data, Type: kind}, ok
+}
+
+// CheckForge has the list of a forge read again.
+func (w *Window) CheckForge(name string) { w.Items.Check(name) }
+
+// Hide hides an item for as long as it is as the user saw it, or shows it again.
+func (w *Window) Hide(ctx context.Context, item int64, changed string, hide bool) error {
+	if err := w.Items.Hide(ctx, item, changed, hide); err != nil {
+		return fmt.Errorf("hide the item: %w", err)
+	}
+	return nil
+}
+
+// SeeItem keeps the version of an item the user has read.
+func (w *Window) SeeItem(ctx context.Context, item int64, changed string) error {
+	if err := w.Items.Look(ctx, w.id, item, changed); err != nil {
+		return fmt.Errorf("keep that the item was read: %w", err)
+	}
+	return nil
+}
+
+// Begin starts a task from an item, with the user's own words or with those for a review. An item that has a task gets no
+// other one.
+func (w *Window) Begin(ctx context.Context, item int64, text string, pilot int) error {
+	return w.write(ctx, func() error { return w.beginOne(ctx, item, item, text, pilot) })
+}
+
+// BeginAll starts a task from each item the user picked, and gives those that got none with the reason.
+func (w *Window) BeginAll(ctx context.Context, items []int64, text string, pilot int) []Refusal {
+	w.busy.Lock()
+	defer w.busy.Unlock()
+	defer w.again(ctx)
+	res := []Refusal{}
+	for _, id := range items {
+		if err := w.beginOne(ctx, id, 0, text, pilot); err != nil {
+			res = append(res, Refusal{Item: id, Error: err.Error()})
+		}
+	}
+	return res
+}
+
+// beginOne records the task of one item. box is the item whose box the text was typed in, 0 for that over the list.
+func (w *Window) beginOne(ctx context.Context, id, box int64, text string, pilot int) error {
+	if text != "" {
+		if err := checkText(text); err != nil {
+			return err
+		}
+	}
+	item, err := w.Items.Item(ctx, id)
+	if err != nil {
+		return err //nolint:wrapcheck // words for the user
+	}
+	title, prompt, brief := w.workOn(item, text)
+	b := store.Beginning{Task: store.Task{Window: w.id, Project: item.Cwd, Title: title, Pilot: pilot}, Item: box, Words: prompt, Brief: brief}
+
+	// the repo of a project is read from its checkout, which the write must not wait for
+	ref := w.hosts().Ref(item.Host+"/"+item.Repo, item.Kind, strconv.Itoa(item.Number))
+	tasks, err := w.Store.Tasks(ctx, w.id)
+	if err != nil {
+		return fmt.Errorf("read the tasks: %w", err)
+	}
+	for _, t := range tasks {
+		w.refsOf(ctx, t, "")
+	}
+	b.Same = func(t store.Task, typed string) bool { return slices.Contains(w.refsOf(ctx, t, typed), ref) }
+
+	_, isNew, err := w.Store.Begin(ctx, b)
+	switch {
+	case err != nil:
+		return w.replied(err)
+	case text != "" && !isNew:
+		return errHasTask
+	}
+	return nil
+}
+
+// workOn is the title, the first text and the instructions of a task about an item. The title has only what no stranger
+// can write, since the supervisor and other sessions read it.
+func (w *Window) workOn(item forge.Item, text string) (title, first, brief string) {
+	kind := item.Kind
+	if kind == "pr" {
+		kind = "PR"
+	}
+	it := words.Item{Link: item.URL, About: fmt.Sprintf("%s %s %d", path.Base(item.Repo), kind, item.Number)}
+	own, names := w.Images.Split(text)
+	switch {
+	case strings.TrimSpace(own) != "" || len(names) > 0:
+		// a link in the user's own words would leave it open which of them it is about, so the item comes on its own line
+		var parts []string
+		if own != "" {
+			parts = append(parts, own)
+		}
+		parts = append(parts, item.URL)
+		for _, name := range names {
+			parts = append(parts, w.Images.Dir()+"/"+name)
+		}
+		return it.About, strings.Join(parts, "\n"), w.Words.TypedItem(it)
+	case item.Forge == forge.GitLab:
+		return "Work on " + it.About, w.Words.WorkItem(it), w.Words.Report()
+	}
+	return "Review " + it.About, w.Words.ReviewItem(it), w.Words.Report()
+}
+
+// ReviewLink starts a review of an item at GitHub that a session named by its link.
+func (w *Window) ReviewLink(ctx context.Context, item Linked) error {
+	link := fmt.Sprintf("https://github.com/%s/%s/%d", item.Repo, item.Kind, item.Number)
+	about := fmt.Sprintf("%s %s %d", path.Base(item.Repo), map[string]string{"pull": "PR", "issues": "issue", "discussions": "discussion"}[item.Kind], item.Number)
+	return w.write(ctx, func() error {
+		d, err := w.Store.Draft(ctx, store.Box{Window: w.id, View: store.ViewTasks})
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return fmt.Errorf("read the box: %w", err)
+		}
+		if strings.TrimSpace(d.Text) != "" {
+			return store.RefusedError("Send or clear the text in the box for a new task first")
+		}
+		_, err = w.toSupervisor(ctx, store.Entry{Window: w.id, View: store.ViewTasks, Text: w.Words.ReviewItem(words.Item{Link: link, About: about}),
+			Context: store.ContextSeparate}, store.Draft{Window: w.id, View: store.ViewTasks})
+		return err
+	})
+}

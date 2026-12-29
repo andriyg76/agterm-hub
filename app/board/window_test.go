@@ -1,0 +1,313 @@
+package board
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/umputun/agterm-hub/app/agterm"
+	"github.com/umputun/agterm-hub/app/agterm/agtermtest"
+	"github.com/umputun/agterm-hub/app/board/mocks"
+	"github.com/umputun/agterm-hub/app/config"
+	"github.com/umputun/agterm-hub/app/forge"
+	"github.com/umputun/agterm-hub/app/images"
+	"github.com/umputun/agterm-hub/app/screen"
+	"github.com/umputun/agterm-hub/app/sessions"
+	"github.com/umputun/agterm-hub/app/store"
+	"github.com/umputun/agterm-hub/app/transcript"
+	"github.com/umputun/agterm-hub/app/words"
+)
+
+// bench is a window whose record and agterm are real, or as good as that, and whose other neighbors are stubs with the
+// answers below. Its clock is that of the bubble the test runs in.
+type bench struct {
+	*Window
+	t   *testing.T
+	app *agtermtest.App
+	set config.Settings
+	dir string
+
+	hub     string // the session of the supervisor
+	project string // the checkout of app
+	home    string // the session there, which gets the companions
+
+	logs    map[string]string           // the transcript of the Claude in each pane
+	turns   map[string]*transcript.Turn // by transcript
+	deaf    map[string]bool             // the panes that take no mail
+	asked   map[string]*transcript.Asked
+	rung    []string // the panes told of mail
+	prompts map[string]screen.Prompt
+	drawn   bool // the dialog of a question is on the screen
+
+	hooks    *mocks.HooksMock
+	dialogs  *mocks.DialogsMock
+	sessions *mocks.SessionsMock
+	center   *mocks.CenterMock
+	items    *mocks.ItemsMock
+	sums     *mocks.SummariesMock
+}
+
+// inWindow runs a test on a bench, after a first round.
+func inWindow(t *testing.T, test func(b *bench)) {
+	t.Helper()
+	// its goroutines wait on sockets, which would keep the clock of the bubble from moving on
+	app := agtermtest.Start(t)
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t, app)
+		b.round()
+		test(b)
+		b.jobs.Wait()
+		b.pilot.jobs.Wait()
+	})
+}
+
+func newBench(t *testing.T, app *agtermtest.App) *bench {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	b := &bench{t: t, app: app, dir: dir, project: filepath.Join(dir, "app"), drawn: true,
+		logs: map[string]string{}, turns: map[string]*transcript.Turn{}, deaf: map[string]bool{}, asked: map[string]*transcript.Asked{},
+		prompts: map[string]screen.Prompt{}}
+	require.NoError(t, os.MkdirAll(filepath.Join(b.project, ".git"), 0o700))
+	cfg, err := config.Load(filepath.Join(dir, "config"))
+	require.NoError(t, err)
+	b.set = cfg.Settings()
+
+	b.hub = app.AddSession(agtermtest.Session{Name: "agterm-hub", Cwd: dir, Left: agtermtest.Pane{Foreground: []string{"claude"}}})
+	b.home = app.AddSession(agtermtest.Session{Name: "main", Workspace: "work", Cwd: b.project})
+	b.runs(b.hub, "boss")
+
+	record, err := store.Open(t.Context(), filepath.Join(dir, "hub.db"), "mac")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, record.Close()) })
+	hub := store.Hub{Window: app.Window(), Machine: "mac", Socket: app.Socket(), Session: b.hub, Pane: b.pane(b.hub)}
+	require.NoError(t, record.SaveHub(t.Context(), hub))
+	b.stub()
+	b.Window = New(Params{Hub: hub, Store: record, Agterm: agterm.New(app.Socket()), Logs: &mocks.LogsMock{TurnFunc: b.turnOf},
+		Hooks: b.hooks, Dialogs: b.dialogs, Sessions: b.sessions, Center: b.center, Items: b.items, Summaries: b.sums,
+		Images: images.New(filepath.Join(dir, "pictures"), filepath.Join(dir, "home")), Words: words.New(cfg, "/bin/agterm-hub"),
+		Settings: func() config.Settings { return b.set }, Now: time.Now, Finder: func(context.Context, string) error { return nil }})
+	return b
+}
+
+func (b *bench) turnOf(path string, _ transcript.Look) (transcript.Turn, error) {
+	if turn := b.turns[path]; turn != nil {
+		return *turn, nil
+	}
+	return transcript.Turn{State: transcript.None}, nil
+}
+
+func (b *bench) stub() {
+	b.hooks = &mocks.HooksMock{
+		LogFunc:      func(pane string) string { return b.logs[pane] },
+		ListensFunc:  func(pane string) bool { return b.logs[pane] != "" && !b.deaf[pane] },
+		TakesFunc:    func(pane string, _ transcript.Turn) bool { return b.logs[pane] != "" && !b.deaf[pane] },
+		CutOffFunc:   func(string, transcript.Turn, float64) bool { return false },
+		DeliverFunc:  func(pane string, _ bool) { b.rung = append(b.rung, pane) },
+		AskedFunc:    func(conversation string) *transcript.Asked { return b.asked[conversation] },
+		CommandsFunc: func(string) []screen.Command { return nil },
+		StatusFunc:   func(string) string { return statusIdle },
+	}
+	b.dialogs = &mocks.DialogsMock{
+		DrawnFunc:     func(context.Context, screen.Status) bool { return b.drawn },
+		UnsaidFunc:    func(context.Context, screen.Status) bool { return false },
+		LeftOverFunc:  func(context.Context, screen.Status) bool { return false },
+		MidwayFunc:    func(context.Context, []screen.Pane) (screen.Pane, bool) { return screen.Pane{}, false },
+		LookClearFunc: func(context.Context, []screen.Pane, float64) {},
+		KeysFunc:      func(_ context.Context, look screen.Look) *screen.Keys { return b.prompts[look.Pane.ID].Keys },
+		TypingFunc:    func(context.Context, screen.Pane, screen.Agent) (bool, error) { return false, nil },
+		BegunFunc:     func(context.Context, screen.Status) (bool, error) { return false, nil },
+		ReadFunc:      func(_ context.Context, look screen.Look) (screen.Prompt, error) { return b.prompts[look.Pane.ID], nil },
+		AnswerFunc: func(context.Context, screen.Look, string, []screen.Pick) (screen.Result, error) {
+			return screen.Resolved, nil
+		},
+		PermitFunc: func(context.Context, screen.Look, string, int) (screen.Result, error) { return screen.Resolved, nil },
+		PressFunc:  func(context.Context, screen.Look, string, int) (screen.Result, error) { return screen.Resolved, nil },
+		CloseFunc:  func(context.Context, screen.Look, string) (bool, error) { return true, nil },
+	}
+	b.sessions = &mocks.SessionsMock{
+		OpenFunc: b.open,
+		ReopenFunc: func(node agterm.Session, log string, _ store.Task) (store.Reopen, error) {
+			return store.Reopen{Conversation: stem(log), Cwd: node.Cwd}, nil
+		},
+		TrustFunc:    func(context.Context, sessions.Place, string) (bool, error) { return false, nil },
+		LimitsFunc:   func(context.Context) (sessions.Limits, error) { return sessions.Limits{}, nil },
+		ProjectsFunc: func(open []string) []string { return open },
+	}
+	b.center = &mocks.CenterMock{
+		ShowingFunc:   func() bool { return false },
+		ShowFunc:      func(context.Context) {},
+		RestoreFunc:   func(context.Context) {},
+		BringBackFunc: func(context.Context, agterm.Session) {},
+		OldRulesFunc:  func() string { return "" },
+		OpenViewFunc:  func(context.Context, agterm.Overlay) error { return nil },
+		CloseViewFunc: func(context.Context, agterm.Session) error { return nil },
+	}
+	b.items = &mocks.ItemsMock{
+		SettleFunc:  func(context.Context, string, forge.View) {},
+		AddressFunc: func(_ context.Context, project string) string { return "github.com/owner/" + filepath.Base(project) },
+		TitleFunc:   func(forge.Named, bool) string { return "" },
+		CodeFunc:    func(string, forge.Day) ([]forge.Code, bool) { return nil, false },
+		StateFunc: func(context.Context, string, []int64, func(string, float64) int64) []forge.List {
+			return nil
+		},
+	}
+	none := ""
+	b.sums = &mocks.SummariesMock{
+		ReviewFunc:  func(string, string, string, []string) *string { return &none },
+		CommandFunc: func(string, string) *string { return &none },
+	}
+}
+
+// open plays the session a task gets, whose Claude listens at once in a conversation named by the task.
+func (b *bench) open(_ context.Context, o sessions.Opening) (sessions.Opened, error) {
+	id := b.app.AddSession(agtermtest.Session{Name: o.Title, Cwd: o.Project, Parent: b.home, Left: agtermtest.Pane{Foreground: []string{"claude"}}})
+	b.runs(id, "talk of "+o.Title)
+	return sessions.Opened{Session: id, PaneID: b.pane(id), Parent: b.home}, nil
+}
+
+// runs has a Claude run in the left pane of a session.
+func (b *bench) runs(session, conversation string) {
+	b.logs[b.pane(session)] = filepath.Join(b.dir, conversation+".jsonl")
+}
+
+func (b *bench) pane(session string) string {
+	s, ok := b.app.Session(session)
+	require.True(b.t, ok, "no session %s", session)
+	return s.Left.ID
+}
+
+func (b *bench) ctx() context.Context { return b.t.Context() }
+
+func (b *bench) round() {
+	b.t.Helper()
+	require.NoError(b.t, b.Round(b.ctx()))
+	synctest.Wait()
+}
+
+// after makes the round that comes once the time has passed.
+func (b *bench) after(d time.Duration) {
+	b.t.Helper()
+	time.Sleep(d)
+	b.round()
+}
+
+// task gives a task to a session of its own, which has read its first text and works.
+func (b *bench) task(title string) store.Task {
+	b.t.Helper()
+	entry, err := b.Store.Add(b.ctx(), store.Entry{Window: b.id, View: store.ViewTasks, Author: store.AuthorUser, Kind: store.KindText, Text: title, State: store.StateOpen}, nil)
+	require.NoError(b.t, err)
+	_, _, err = b.Store.Assign(b.ctx(), store.Assignment{Entry: entry, Part: 1, Task: store.Task{Window: b.id, Project: b.project, Title: title}, Words: title, Brief: "the brief"})
+	require.NoError(b.t, err)
+	require.NoError(b.t, b.Store.FinishEntry(b.ctx(), b.id, entry))
+	b.round() // opens the session
+	b.round() // finds its conversation and its mail
+	tasks, err := b.Store.Tasks(b.ctx(), b.id)
+	require.NoError(b.t, err)
+	for _, t := range tasks {
+		if t.Title != title {
+			continue
+		}
+		require.NotEmpty(b.t, t.Conversation)
+		b.takes(t)
+		b.works(t)
+		b.round()
+		return t
+	}
+	b.t.Fatal("the task is not there")
+	return store.Task{}
+}
+
+// takes has the session of a task read its mail, and gives that.
+func (b *bench) takes(t store.Task) []string {
+	b.t.Helper()
+	d, err := b.Store.Claim(b.ctx(), store.Address{Session: t.Session, Pane: t.Pane, Conversation: t.Conversation})
+	require.NoError(b.t, err)
+	if d == nil {
+		return nil
+	}
+	var ids, texts []string
+	for _, letter := range d.Letters {
+		ids, texts = append(ids, letter.ID), append(texts, letter.Text)
+	}
+	require.NoError(b.t, d.Commit(b.ctx(), ids...))
+	return texts
+}
+
+// works has the Claude of a task in the middle of a turn, and ends has it over with these words.
+func (b *bench) works(t store.Task) {
+	b.turns[b.logs[t.Pane]] = &transcript.Turn{State: transcript.Running, Started: b.now()}
+	b.app.ChangeSession(t.Session, func(s *agtermtest.Session) {
+		s.Status, s.StatusPane, s.ActivePanes = statusActive, left, []string{left}
+	})
+}
+
+func (b *bench) ends(t store.Task, said string) {
+	turn := b.turns[b.logs[t.Pane]]
+	turn.State, turn.Ended, turn.Said, turn.SaidAt, turn.Reply = transcript.Ended, b.now(), said, b.now(), said
+	b.app.ChangeSession(t.Session, func(s *agtermtest.Session) { s.Status, s.ActivePanes = statusCompleted, nil })
+}
+
+func (b *bench) reports(t store.Task, r store.Report) {
+	b.t.Helper()
+	_, err := b.Store.Report(b.ctx(), store.Caller{Window: b.id, Session: t.Session, Pane: t.Pane, Conversation: t.Conversation}, r)
+	require.NoError(b.t, err)
+}
+
+// row is a task in the list of the page, nil for one that is not there.
+func (b *bench) rowAt(id int64) *Row {
+	for _, r := range b.last.Load().rows {
+		if r.ID == id {
+			return r
+		}
+	}
+	return nil
+}
+
+// shows is the state as the page gets it.
+func (b *bench) shows(q StateQuery) state {
+	b.t.Helper()
+	res, err := b.State(b.ctx(), q)
+	require.NoError(b.t, err)
+	_, err = json.Marshal(res)
+	require.NoError(b.t, err)
+	return *res.(*state)
+}
+
+func TestWindow_TaskRunsFromTheTextToTheCompletedList(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		assert.Equal(t, rowWorking, b.rowAt(task.ID).State)
+		assert.Equal(t, "work > app", b.rowAt(task.ID).Place)
+
+		b.reports(task, store.Report{Kind: store.KindStage, Text: "reads the code", Context: store.StageAnalyzing, Minutes: 20})
+		b.round()
+		assert.Equal(t, store.StageAnalyzing, b.rowAt(task.ID).State)
+		assert.Equal(t, "reads the code", b.rowAt(task.ID).Line)
+		assert.Equal(t, statusActive, b.shows(StateQuery{}).Light)
+
+		b.reports(task, store.Report{Kind: store.KindResult, Text: "the lexer is fixed", Reason: store.ReasonGood})
+		b.ends(task, "done")
+		b.after(5 * time.Second)
+		b.round()
+		_, open := b.app.Session(task.Session)
+		assert.False(t, open, "its session closes after the result")
+		assert.Equal(t, rowCompleted, b.rowAt(task.ID).State)
+		assert.Equal(t, statusCompleted, b.shows(StateQuery{}).Light)
+
+		b.after(6 * time.Minute)
+		shown := b.shows(StateQuery{})
+		assert.Empty(t, shown.Tasks)
+		require.Len(t, shown.Completed, 1)
+		assert.Equal(t, "the lexer is fixed", shown.Completed[0].Line)
+		require.NotNil(t, shown.Day)
+		assert.Len(t, shown.Day.Runs, 1)
+	})
+}
