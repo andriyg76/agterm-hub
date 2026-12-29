@@ -1,0 +1,239 @@
+package hooks
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/umputun/agterm-hub/app/store"
+)
+
+func TestBroker_AnIdleClaudeWakesWithTheStoredText(t *testing.T) {
+	e := newEnv(t)
+	l := e.waits(0)
+	defer l.Close()
+	e.post("fix the build")
+	e.post("and the docs")
+	assert.Equal(t, Reply{Code: 2, Stderr: "agterm-hub: fix the build\n\nagterm-hub: and the docs\n"}, l.reply())
+	assert.Zero(t, e.busy(), "nobody has it yet")
+	l.got()
+	assert.NotZero(t, e.busy())
+	assert.Equal(t, statusActive, e.Status("S1"))
+	assert.Empty(t, e.left())
+	assert.False(t, e.Listens("P1"))
+	assert.Equal(t, []string{"fix the build", "and the docs"}, []string{(<-e.after).Text, (<-e.after).Text})
+}
+
+func TestBroker_MailThatWaitsGoesToTheWaiterAsItComes(t *testing.T) {
+	e := newEnv(t)
+	e.post("fix the build")
+	assert.Contains(t, e.tell(event(Wait, 0, fields{"hook_event_name": "Stop"})).Stderr, "fix the build")
+}
+
+func TestBroker_ARunningTurnHoldsMailUntilItEnds(t *testing.T) {
+	// regression: mail that came into a running turn made Claude drop the older request
+	e := newEnv(t)
+	now := store.Now()
+	e.tell(event(Prompt, now-10, nil))
+	l := e.open(event(Wait, now-10, fields{"hook_event_name": "UserPromptSubmit"}))
+	defer l.Close()
+	e.listens(true)
+	e.post("later")
+	assert.Equal(t, []string{"later"}, e.left())
+	assert.True(t, e.Listens("P1"))
+	e.tell(event(Stop, now, nil))
+	assert.Contains(t, l.reply().Stderr, "later")
+}
+
+func TestBroker_ARunningTurnTakesTheTextAfterAToolCall(t *testing.T) {
+	e := newEnv(t)
+	e.tell(event(Prompt, 0, nil))
+	assert.Equal(t, Reply{}, e.tell(event(ToolDone, 0, nil)))
+	e.post("use blue")
+	e.post("and <b>")
+	assert.Equal(t, Reply{}, e.tell(event(ToolDone, 0, fields{"agent_id": "a1"})), "the text is for the turn of its parent")
+	assert.Equal(t, Reply{}, e.tell(event(ToolFailed, 0, nil)))
+	r := e.tell(event(ToolDone, 0, nil))
+	assert.Equal(t, "agterm-hub: use blue\n\nagterm-hub: and <b>", added(t, r))
+	assert.Zero(t, r.Code)
+	assert.Empty(t, e.left())
+	assert.Equal(t, Reply{}, e.tell(event(ToolDone, 0, nil)))
+}
+
+func TestBroker_ATurnWokenByAMessageTakesTheNextOne(t *testing.T) {
+	e := newEnv(t)
+	e.post("one")
+	e.tell(event(Wait, 0, fields{"hook_event_name": "Stop"}))
+	e.post("two")
+	assert.Contains(t, added(t, e.tell(event(ToolDone, 0, nil))), "two")
+}
+
+func TestBroker_ALateStopDoesNotEndTheTurnItsWaiterWoke(t *testing.T) {
+	e := newEnv(t)
+	at := store.Now()
+	e.post("one")
+	e.tell(event(Wait, at, fields{"hook_event_name": "Stop"}))
+	e.tell(event(Stop, at, nil))
+	assert.NotZero(t, e.busy())
+}
+
+func TestBroker_MailReachesOnlyItsPaneAndConversation(t *testing.T) {
+	e := newEnv(t)
+	for _, to := range []store.Address{{Session: "S1", Pane: "P9", Conversation: "C1"}, {Session: "S9", Pane: "P1", Conversation: "C1"}, {Session: "S1", Pane: "P1", Conversation: "C0"}} {
+		_, err := e.record.Post(t.Context(), store.Message{Kind: store.MailJob, Text: "no", Session: to.Session, Pane: to.Pane, Conversation: to.Conversation})
+		require.NoError(t, err)
+	}
+	assert.Equal(t, Reply{}, e.tell(event(ToolDone, 0, nil)))
+	l := e.waits(0)
+	defer l.Close()
+	e.post("yes")
+	assert.Equal(t, "agterm-hub: yes\n", l.reply().Stderr)
+}
+
+func TestBroker_AWaiterFollowsTheConversationOfItsPane(t *testing.T) {
+	// regression: the undelivered text of a cleared conversation went to the new one
+	e := newEnv(t)
+	l := e.waits(0)
+	defer l.Close()
+	e.tell(event(SessionStart, 0, fields{"source": "clear", "session_id": "C2"}))
+	e.post("old")
+	e.postTo("C2", "new")
+	assert.Equal(t, "agterm-hub: new\n", l.reply().Stderr)
+	l.got()
+	assert.Equal(t, []string{"old"}, e.left())
+}
+
+func TestBroker_AConnectionThatBreaksGivesTheMailBack(t *testing.T) {
+	e := newEnv(t)
+	for name, hook := range map[string]Event{"idle": event(Wait, 0, fields{"hook_event_name": "Stop"}), "mid turn": event(ToolDone, 0, nil)} {
+		t.Run(name, func(t *testing.T) {
+			e.post("one " + name)
+			l := e.open(hook)
+			assert.NotEqual(t, Reply{}, l.reply())
+			assert.Empty(t, e.left(), "nobody else gets it meanwhile")
+			require.NoError(t, l.Close())
+			e.eventually(func() bool { return len(e.left()) == 1 })
+			e.eventually(func() bool { return e.tell(event(ToolDone, 0, nil)) != Reply{} })
+			e.tell(event(Stop, 0, nil))
+		})
+	}
+}
+
+func TestBroker_TheTwoHooksNeverDeliverAtTheSameTime(t *testing.T) {
+	e := newEnv(t)
+	e.post("one")
+	tool := e.open(event(ToolDone, 0, nil))
+	assert.Contains(t, tool.reply().Stdout, "one")
+	e.post("two")
+	assert.Equal(t, Reply{}, e.tell(event(ToolDone, 0, nil)), "it does not wait")
+	waiter := e.waits(0)
+	defer waiter.Close()
+	require.NoError(t, waiter.SetReadDeadline(time.Now().Add(30*time.Millisecond)))
+	_, err := waiter.Read(make([]byte, 1))
+	require.ErrorContains(t, err, "timeout")
+	tool.got()
+	assert.Equal(t, "agterm-hub: two\n", waiter.reply().Stderr)
+}
+
+func TestBroker_TheNewestWaiterHasThePlace(t *testing.T) {
+	// regression: after a restart of the pane the new waiter found the place of the old one taken, and Claude went deaf
+	e := newEnv(t)
+	now := store.Now()
+	old := e.waits(now - 10)
+	defer old.Close()
+	fresh := e.open(event(Wait, now, fields{"hook_event_name": "SessionStart", "source": "startup"}))
+	defer fresh.Close()
+	assert.Equal(t, Reply{}, old.reply())
+	assert.Equal(t, Reply{}, e.tell(event(Wait, now-10, fields{"hook_event_name": "Stop"})), "it asks again after a restart of the server")
+	assert.True(t, e.Listens("P1"))
+	e.post("one")
+	assert.Contains(t, fresh.reply().Stderr, "one")
+}
+
+func TestBroker_AWaiterThatIsGoneListensNoMore(t *testing.T) {
+	e := newEnv(t)
+	require.NoError(t, e.waits(0).Close())
+	e.listens(false)
+}
+
+func TestBroker_WhatClaudeCodeWouldCutOffComesWithTheNextHook(t *testing.T) {
+	e := newEnv(t)
+	long := strings.Repeat("\U0001F600", 2400) // two units each in JavaScript
+	for i := range 3 {
+		e.post(fmt.Sprint(i, long))
+	}
+	first := added(t, e.tell(event(ToolDone, 0, nil)))
+	assert.Equal(t, 2, strings.Count(first, "agterm-hub: "))
+	assert.LessOrEqual(t, units(first), shownMax)
+	assert.Contains(t, added(t, e.tell(event(ToolDone, 0, nil))), "2"+long)
+
+	e.post(strings.Repeat("x", 2*shownMax))
+	assert.Greater(t, units(added(t, e.tell(event(ToolDone, 0, nil)))), shownMax, "one that is too long goes alone")
+}
+
+func TestBroker_ATextOfTheUserComesWithTheFirstOneItsSessionNeverGot(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	typed := func(text string) int64 {
+		id, err := e.record.Add(ctx, store.Entry{Window: "W1", View: store.ViewTasks, Author: store.AuthorUser, Kind: store.KindText, Text: text, State: store.StateOpen}, nil)
+		require.NoError(t, err)
+		return id
+	}
+	task, _, err := e.record.Assign(ctx, store.Assignment{Entry: typed("go"), Part: 1, Words: "/fix it\nsoon", Brief: "the brief",
+		Task: store.Task{Window: "W1", Session: "S1", Pane: "P1", Conversation: "C1", Project: "/p/app", Title: "fix"}})
+	require.NoError(t, err)
+	mail, err := e.record.Undelivered(ctx, "W1")
+	require.NoError(t, err)
+	require.NoError(t, e.record.FailMessage(ctx, mail[0].ID, "no"))
+	_, err = e.record.Reply(ctx, store.Draft{Window: "W1", View: store.ViewTasks, Text: "and the docs", Task: task.ID, Conversation: "C1"}, "")
+	require.NoError(t, err)
+
+	got := added(t, e.tell(event(ToolDone, 0, nil)))
+	head, brief, found := strings.Cut(got, "\n\n")
+	require.True(t, found)
+	assert.Equal(t, "From the user, typed in agterm-hub: and the docs", head)
+	order := []string{"> " + missedText, "> > /fix it", "> > soon", e.words.SkillUse("/fix it"), "> the brief"}
+	for _, part := range order {
+		_, rest, ok := strings.Cut(brief, part)
+		require.True(t, ok, part)
+		brief = rest
+	}
+	assert.Equal(t, store.MailUser, (<-e.after).Kind)
+}
+
+func TestBroker_AMissedTextSaysWhatAnEarlierSessionGot(t *testing.T) {
+	e := newEnv(t)
+	got := e.shown(store.Letter{Kind: store.MailUser, Text: "go on", Brief: "its own",
+		Missed: &store.Missed{Text: "fix it", Again: true, Later: []string{"yes", "push it"}}})
+	assert.Contains(t, got, strings.Join([]string{"> " + missedText, "> ", "> > fix it", "> ", "> " + againText, "> ", "> " + laterText, "> - yes", "> - push it"}, "\n"))
+	assert.NotContains(t, got, "its own")
+}
+
+type brokenStore struct{ tries atomic.Int64 }
+
+func (s *brokenStore) Claim(context.Context, store.Address) (*store.Delivery, error) {
+	s.tries.Add(1)
+	return nil, errors.New("disk")
+}
+
+func TestBroker_ARecordItCannotReadHoldsTheMailAndIsReadAgain(t *testing.T) {
+	e := newEnv(t)
+	broken := &brokenStore{}
+	e.stop()
+	e.start()
+	e.post("one")
+	e.Store = broken
+	assert.Equal(t, Reply{}, e.tell(event(ToolDone, 0, nil)))
+	e.tell(event(Stop, 0, nil))
+	l := e.waits(0)
+	defer l.Close()
+	e.eventually(func() bool { return broken.tries.Load() >= 3 })
+	assert.True(t, e.Listens("P1"))
+}

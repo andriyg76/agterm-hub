@@ -1,0 +1,68 @@
+package hooks
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/umputun/agterm-hub/app/store"
+)
+
+func TestBroker_ANewServerKnowsWhatTheLastOneDid(t *testing.T) {
+	e := newEnv(t)
+	now := store.Now()
+	e.tell(event(Prompt, now-10, nil))
+	e.tell(ask(Tool, now-9, oneQuestion, nil))
+	e.tell(bash(Permission, now-8, "make", nil))
+	asked, commands := e.Asked("C1"), e.Commands("C1")
+	require.Len(t, commands, 1)
+	e.restart()
+	assert.Equal(t, "/logs/C1.jsonl", e.Log("P1"))
+	assert.InDelta(t, now-10, e.busy(), 0.001)
+	assert.Equal(t, statusBlocked, e.Status("S1"))
+	assert.Equal(t, asked, e.Asked("C1"))
+	assert.Equal(t, commands, e.Commands("C1"))
+	assert.False(t, e.Listens("P1"))
+	e.tell(event(Stop, now, nil))
+	assert.Zero(t, e.busy())
+}
+
+func TestBroker_TheFileIsForTheOwnerAloneAndReplacedInOneStep(t *testing.T) {
+	e := newEnv(t)
+	path := filepath.Join(e.folder, "panes.json")
+	e.tell(event(Prompt, 0, nil))
+	before, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), before.Mode().Perm())
+	e.tell(event(ToolDone, 0, nil))
+	same, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.True(t, os.SameFile(before, same), "nothing changed")
+	e.tell(event(Stop, 0, nil))
+	after, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.False(t, os.SameFile(before, after))
+	left, err := filepath.Glob(path + ".*")
+	require.NoError(t, err)
+	assert.Empty(t, left)
+}
+
+func TestNew_AFileItCannotReadIsNone(t *testing.T) {
+	folder := t.TempDir()
+	path := filepath.Join(folder, "deep", "panes.json")
+	b := New(Params{Path: path, Now: store.Now, Serves: func(string) bool { return false }})
+	_, _ = b.handle(t.Context(), event(Prompt, 0, nil))
+	assert.FileExists(t, path)
+
+	require.NoError(t, os.WriteFile(path, []byte(`{"panes":[`), 0o600))
+	assert.Empty(t, New(Params{Path: path, Now: store.Now}).panes)
+	require.NoError(t, os.WriteFile(path, []byte(`{"panes":[null,{"id":""},{"id":"P1","new":1}]}`), 0o600))
+	assert.Len(t, New(Params{Path: path, Now: store.Now}).panes, 1)
+
+	b = New(Params{Path: filepath.Join(path, "under a file"), Now: store.Now, Serves: func(string) bool { return false }})
+	_, _ = b.handle(t.Context(), event(Prompt, 0, nil))
+	assert.Equal(t, "/logs/C1.jsonl", b.Log("P1"), "it goes on without the file")
+}
