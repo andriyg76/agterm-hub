@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -116,7 +117,7 @@ func TestPick_IsNotKeptForLater(t *testing.T) {
 func TestPick_IsNotSentOnceItsQuestionWentOrChanged(t *testing.T) {
 	for name, change := range map[string]func(c *claude, need int64) (refused string){
 		"it went": func(c *claude, need int64) string {
-			c.run("answered", fmt.Sprint(need))
+			c.run("answered", strconv.FormatInt(need, 10))
 			return "Not sent. The question went away"
 		},
 		"it changed": func(c *claude, _ int64) string {
@@ -162,13 +163,13 @@ func TestReply_WordsTheUserTypedStayWhenTheirQuestionGoesAndAPickDoesNot(t *test
 			if review {
 				id = h.review("S1", agtermtest.Review{Title: "Look at this"})
 			} else {
-				h.claude("S1").run("answered", fmt.Sprint(h.task(one).Need))
+				h.claude("S1").run("answered", strconv.FormatInt(h.task(one).Need, 10))
 			}
 			p.until("document.querySelectorAll('button.choice').length === 0")
 			assert.Equal(t, []string{left, said}, []string{p.box(), p.said()})
 			if review {
 				h.app.EndReview(id, false)
-				h.claude("S1").run("answered", fmt.Sprint(h.task(one).Need))
+				h.claude("S1").run("answered", strconv.FormatInt(h.task(one).Need, 10))
 			}
 			p.until("document.getElementById('attention').hidden && document.querySelector('footer #box').checkVisibility()")
 			assert.Equal(t, left, p.box())
@@ -365,7 +366,7 @@ func TestQuestion_ThePlanOpensOverOneThatStaysInView(t *testing.T) {
 func TestOffer_StandsOnceAndWholeBesideANewQuestion(t *testing.T) {
 	h := newHub(t)
 	p, _, _, three := h.three()
-	h.boss.run("offer", fmt.Sprint(h.asked("and push it\nonly after "+strings.Repeat("the long checks ", 20)).ID), fmt.Sprint(three))
+	h.boss.run("offer", strconv.FormatInt(h.asked("and push it\nonly after "+strings.Repeat("the long checks ", 20)).ID, 10), strconv.FormatInt(three, 10))
 	p.openTask("three")
 	p.waitFor("#lines .unsent")
 	h.claude("S3").run("need", "Merge it?")
@@ -457,7 +458,7 @@ func TestTabs_LeftAndRightSwitchThemWhileTheBoxIsEmpty(t *testing.T) {
 func TestDetails_NothingOfTheTaskThatWasLeftCanBePressed(t *testing.T) {
 	h := newHub(t)
 	p, one, _, three := h.three()
-	h.boss.run("offer", fmt.Sprint(h.asked("yes").ID), fmt.Sprint(one))
+	h.boss.run("offer", strconv.FormatInt(h.asked("yes").ID, 10), strconv.FormatInt(one, 10))
 	p.openTask("one")
 	p.waitFor("#lines .unsent button")
 	at := get[[2]float64](p, "((r) => [r.x + 5, r.y + 5])(document.querySelector('#lines .unsent button').getBoundingClientRect())")

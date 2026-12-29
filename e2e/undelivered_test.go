@@ -6,7 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -65,7 +65,7 @@ func (p *page) pickGoes() {
 	p.t.Helper()
 	for _, one := range p.h.tasks() {
 		if one.Title == "three" {
-			p.h.claude("S3").run("answered", fmt.Sprint(one.Need))
+			p.h.claude("S3").run("answered", strconv.FormatInt(one.Need, 10))
 		}
 	}
 	p.until("document.querySelectorAll('button.choice').length === 0")
@@ -201,11 +201,11 @@ func TestTalk_ATextPassedOnDoesNotMoveWhatIsRead(t *testing.T) {
 	p.eval("document.getElementById('talk').scrollTop = 200")
 	p.quiet()
 	entry := h.asked("shorten the title").ID
-	h.boss.run("offer", fmt.Sprint(h.asked("yes").ID), fmt.Sprint(two))
+	h.boss.run("offer", strconv.FormatInt(h.asked("yes").ID, 10), strconv.FormatInt(two, 10))
 	p.click("#board .unsent >> text=Send to this task")
 	p.until("document.querySelectorAll('#board .unsent').length === 0 && !document.getElementById('box').readOnly")
 	p.rounds()
-	h.boss.run("forward", fmt.Sprint(entry), fmt.Sprint(one))
+	h.boss.run("forward", strconv.FormatInt(entry, 10), strconv.FormatInt(one, 10))
 	assert.Contains(t, h.claude("S1").takes(), "shorten the title")
 	p.until("document.getElementById('lines').textContent.includes('shorten the title')")
 	assert.Less(t, p.num("document.getElementById('talk').scrollTop"), 400.)
@@ -226,5 +226,5 @@ func TestTask_IsNotTakenOffTheListUnderAReplyBegunBeforeItsQuestion(t *testing.T
 	h.app.Close("S3")
 	p.click("text=Take off the list")
 	assert.Equal(t, []string{"Send or clear the text in the box first", "yes"}, []string{p.said(), p.box()})
-	assert.True(t, strings.Contains(strings.Join(p.titles(), " "), "three"))
+	assert.Contains(t, p.titles(), "three")
 }

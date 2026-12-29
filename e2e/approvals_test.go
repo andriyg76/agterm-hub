@@ -5,7 +5,7 @@ package e2e
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -78,7 +78,7 @@ func TestReview_OpensFromItsTaskAndLeavesTheCountOnceItIsPutAside(t *testing.T) 
 	assert.Empty(t, h.overHub())
 	p.press("Enter")
 	p.untilHere("the review is over the hub again", func() bool { return h.overHub() == id })
-	h.claude("S3").run("answered", fmt.Sprint(h.task(three).Need))
+	h.claude("S3").run("answered", strconv.FormatInt(h.task(three).Need, 10))
 	h.app.ChangeReview(id, func(r *agtermtest.Review) { r.Notes = []agtermtest.Note{{Text: "a"}, {Text: "b"}} })
 	h.putsAside(id)
 	p.until("document.getElementById('attention').hidden")

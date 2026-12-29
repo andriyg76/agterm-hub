@@ -3,8 +3,8 @@
 package e2e
 
 import (
-	"fmt"
 	"net/http"
+	"strconv"
 	"sync/atomic"
 	"testing"
 
@@ -142,6 +142,6 @@ func TestRow_ShowsItsQuestionAlsoWhileARemarkIsOnItsWay(t *testing.T) {
 	h := newHub(t)
 	p, _, _, three := h.three()
 	h.claude("S3").run("need", "Push it?", "Yes", "No")
-	h.boss.run("forward", fmt.Sprint(h.asked("shorten the title").ID), fmt.Sprint(three))
+	h.boss.run("forward", strconv.FormatInt(h.asked("shorten the title").ID, 10), strconv.FormatInt(three, 10))
 	p.until("document.querySelector('.task.needs p')?.textContent === 'Push it?'")
 }

@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -222,7 +223,7 @@ func TestPress_ATextBegunAfterOneIsNotForAQuestionThatIsNotDrawnYet(t *testing.T
 
 func TestPress_AnAnswerOfTheSupervisorMovesNothingUnderIt(t *testing.T) {
 	h := newHub(t)
-	entry := fmt.Sprint(h.asked("start this").ID)
+	entry := strconv.FormatInt(h.asked("start this").ID, 10)
 	h.work("S1", "one", "app")
 	h.work("S2", "two", "web")
 	p := h.open(look{height: 360})
@@ -239,7 +240,7 @@ func TestPress_AnAnswerOfTheSupervisorMovesNothingUnderIt(t *testing.T) {
 
 func TestPress_AnAnswerOfTheSupervisorDoesNotMoveTheSendButton(t *testing.T) {
 	h := newHub(t)
-	entry := fmt.Sprint(h.asked("start this").ID)
+	entry := strconv.FormatInt(h.asked("start this").ID, 10)
 	p := h.open()
 	p.types("paint it")
 	const at = "((r) => [r.x, r.y, r.width, r.height])(document.getElementById('send').getBoundingClientRect())"
@@ -296,7 +297,7 @@ func TestPress_AQuestionThatComesOrGoesDoesNotMoveARowAway(t *testing.T) {
 		if one.asks {
 			h.claude("S1").run("need", "Which color?", "Yes", "No")
 		} else {
-			h.claude("S1").run("answered", fmt.Sprint(h.task(first).Need))
+			h.claude("S1").run("answered", strconv.FormatInt(h.task(first).Need, 10))
 		}
 		p.until(fmt.Sprintf("!!document.querySelector('#ask #box') === %t", one.asks))
 		p.letsGo()
