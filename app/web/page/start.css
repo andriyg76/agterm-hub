@@ -1,0 +1,7 @@
+.calm > .guide { max-width:62ch; margin-top:14px; font-size:14px; line-height:1.55; text-wrap:pretty }
+.calm > .guide .tool { margin:8px 0 0; display:flex; width:max-content }
+.no-project { max-width:62ch; margin-top:16px; padding:12px 14px; border-radius:9px; background:var(--raised); color:var(--ink); line-height:1.5 }
+.no-project p { margin-top:3px; color:var(--dim); text-wrap:pretty }
+.no-project .tool { margin-top:10px; background:var(--fill); color:var(--on) }
+.prefs .setting input:has(~ .tool) { flex-basis:100% }
+.tool[aria-disabled=true] { opacity:.5; cursor:default }

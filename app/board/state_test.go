@@ -49,7 +49,7 @@ func (b *bench) bDetails(id int64) details {
 }
 
 const (
-	bStateKeys = "tasks events day light window images ready old_rules wish style projects autopilot autopilot_known completed forges older chats talk given said drafts"
+	bStateKeys = "tasks events day light window images ready old_rules wish style projects found autopilot autopilot_known completed forges older chats talk given said drafts"
 	bRowKeys   = `id session title heading project name place conversation origin link state stage source flew told added quiet line report steps pace
 		need question free kept held asked result dialog prompt review decisions preview aside notes there again why stops parent moved closed now
 		answered snoozed reported created idle idle_since last new blink pilot clock answer unsent sending`
@@ -73,6 +73,7 @@ func TestWindow_EmptyStateHasListsAndNoNull(t *testing.T) {
 		assert.Equal(t, false, got["autopilot"])
 		assert.Equal(t, filepath.Join(b.dir, "pictures"), got["images"])
 		assert.Equal(t, []any{b.project}, got["projects"])
+		assert.InDelta(t, 1, got["found"], 0)
 		look := func(color string) map[string]any { return map[string]any{"color": color, "shape": "circle"} }
 		assert.Equal(t, map[string]any{"active": look("#DBD9E6"), "blocked": look("#FF9F0A"), "completed": look("#32D74B")}, got["style"])
 	})

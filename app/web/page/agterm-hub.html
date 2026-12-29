@@ -2342,7 +2342,7 @@ code { font-family:var(--mono); font-size:.92em }
   // of the newest day with a result, by its own hours: what ran before or after it is left out
   function drawDay() {
     const filed = [...new Map([...state.day.rows, ...state.completed].map((t) => [t.id, t])).values()], all = new Map(state.day.runs.map((run) => [run.task, run.parts])), done = filed.filter((t) => all.has(t.id));
-    if (!done.length) return [el('h2', '', 'All quiet', el('span', '', 'no task completed yet'))];
+    if (!done.length) return firstSteps();
     const newest = Math.max(...done.map((t) => t.reported)), name = day(newest), midnight = new Date(newest * 1000).setHours(0, 0, 0, 0) / 1000, next = new Date(midnight * 1000);
     // not 24 hours on, as in day()
     next.setDate(next.getDate() + 1);
@@ -2366,7 +2366,7 @@ code { font-family:var(--mono); font-size:.92em }
   }
   function drawCalm() {
     const all = offers(), from = Object.keys(FORGES).filter((id) => all.some((o) => o.at === id)).map((id) => FORGES[id]).join(' and ');
-    return el('div', 'calm', ...drawDay(), all.length ? el('div', 'offers', el('h3', '', 'Pick one up', el('span', '', `newest from ${from}`)), ...all.map(drawOffer)) : '');
+    return el('div', 'calm', ...withProject(drawDay()), all.length ? el('div', 'offers', el('h3', '', 'Pick one up', el('span', '', `newest from ${from}`)), ...all.map(drawOffer)) : '');
   }
   // the older offers go first, then where the time went, what changed and the year. what still has no room scrolls
   function fitCalm() {

@@ -52,16 +52,19 @@
     function settingRow(o) {
       const row = el('div', 'setting'), name = el('label', '', o.title), value = el('div', 'value'), err = el('p', 'err');
       let field;
+      const renewRow = () => {
+        // an answer before this one can have drawn the row anew
+        const old = $(`set-${o.name}`)?.closest('.setting');
+        if (!old) return;
+        const now = settingRow(had.options.find((x) => x.name === o.name)), here = old.contains(document.activeElement);
+        old.replaceWith(now);
+        if (here && prefs.open) now.querySelector('input, select, [role=switch]').focus();
+      };
       const save = async (to) => {
         try {
           had = await post('/api/setting', { name: o.name, value: to });
           reloads ||= RELOADS.includes(o.name);
-          // an answer before this one can have drawn the row anew
-          const old = $(`set-${o.name}`)?.closest('.setting');
-          if (!old) return;
-          const now = settingRow(had.options.find((x) => x.name === o.name)), here = old.contains(document.activeElement);
-          old.replaceWith(now);
-          if (here && prefs.open) now.querySelector('input, select, [role=switch]').focus();
+          renewRow();
         } catch (e) {
           err.textContent = e.message;
           if (!row.contains(err)) row.append(err);
@@ -97,6 +100,14 @@
         back.title = o.default ? `The default is ${o.default}` : 'The default is empty';
         value.append(back);
       }
+      if (o.name === 'project-folders' && !touch) value.append(folderButton(async () => {
+        // what he typed there is saved first, since the server adds the folder to that
+        row.pending();
+        await row.saving;
+        if (err.isConnected || !await pickFolder()) return;
+        had = await call('/api/settings');
+        renewRow();
+      }, (e) => { err.textContent = e.message; row.append(err); }));
       row.append(name, el('p', '', o.about), value);
       return row;
     }

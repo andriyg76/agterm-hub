@@ -60,8 +60,9 @@ type Params struct {
 	Program string // the hub as the sessions and their hooks call it
 	Version string // of this program. A client with another one has the server end, so that an update takes effect
 	Config  *config.Config
-	Run     forge.Runner // starts gh, glab, git and the models that judge or write a summary
-	Client  forge.Doer   // asks what has no program
+	Run     forge.Runner                              // starts gh, glab, git and the models that judge or write a summary
+	Client  forge.Doer                                // asks what has no program
+	Pick    func(ctx context.Context) (string, error) // has the user pick a folder, "" for none
 	// Looks is the time between two looks at the settings and at what is due at the forges, a second when it is 0
 	Looks time.Duration
 }
@@ -84,6 +85,7 @@ type Server struct {
 	taken     chan struct{} // closed once the recorded hubs were looked for
 	stop      func()        // has the server end
 
+	picking sync.Mutex // held while the dialog for a folder is open
 	opening sync.Mutex // held while a hub is looked for or made, so that two presses make one
 
 	mu      sync.RWMutex
@@ -276,7 +278,7 @@ func token() string {
 
 var (
 	_ ctl.Handler    = (*Server)(nil)
-	_ web.Window     = (*board.Window)(nil)
+	_ web.Window     = (*window)(nil)
 	_ forge.Doer     = (*http.Client)(nil)
 	_ board.Agterm   = (*agterm.Client)(nil)
 	_ board.Center   = (*sessions.Center)(nil)

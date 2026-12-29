@@ -22,11 +22,12 @@ import (
 // window is one agterm window with a hub.
 type window struct {
 	*board.Window
-	hub   store.Hub
-	token string
-	life  context.Context // until its hub ends
-	end   context.CancelFunc
-	ended chan struct{}
+	server *Server
+	hub    store.Hub
+	token  string
+	life   context.Context // until its hub ends
+	end    context.CancelFunc
+	ended  chan struct{}
 }
 
 // resume takes up the recorded hubs whose session is still there. One whose agterm does not answer is looked for again.
@@ -90,7 +91,7 @@ func (s *Server) start(ctx context.Context, h store.Hub) (*window, error) {
 	}
 	client := s.agterms.at(h.Socket)
 	life, end := context.WithCancel(s.life)
-	w := &window{hub: h, token: key, life: life, end: end, ended: make(chan struct{})}
+	w := &window{server: s, hub: h, token: key, life: life, end: end, ended: make(chan struct{})}
 	w.Window = board.New(board.Params{Hub: h, Store: s.store, Agterm: client, Logs: s.logs, Hooks: s.broker,
 		Dialogs:  screen.New(panes{sessions.Terminal(client), client}, board.Turns{Logs: s.logs, Hooks: s.broker}, s.path("claims")),
 		Sessions: s.sessions, Center: s.sessions.Center(h, h.URL, stale), Items: s.forges, Summaries: s.summaries,
@@ -255,7 +256,7 @@ func (s *Server) byToken(given string) (web.Window, bool) {
 	if res == nil {
 		return nil, false
 	}
-	return res.Window, true
+	return res, true
 }
 
 func (s *Server) findLog(conversation string) (string, bool) {

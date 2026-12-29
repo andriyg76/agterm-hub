@@ -120,14 +120,30 @@ func (r *rig) page() string {
 
 func get(t *testing.T, url string) (int, string) {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody)
+	code, body, err := request(t.Context(), http.MethodGet, url, "")
 	require.NoError(t, err)
+	return code, body
+}
+
+func post(t *testing.T, url, text string) (int, string) {
+	t.Helper()
+	code, body, err := request(t.Context(), http.MethodPost, url, text)
+	require.NoError(t, err)
+	return code, body
+}
+
+func request(ctx context.Context, method, url, text string) (code int, body string, err error) {
+	req, err := http.NewRequestWithContext(ctx, method, url, strings.NewReader(text))
+	if err != nil {
+		return 0, "", err //nolint:wrapcheck // of a test
+	}
 	res, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
+	if err != nil {
+		return 0, "", err //nolint:wrapcheck // of a test
+	}
 	defer res.Body.Close()
-	body, err := io.ReadAll(res.Body)
-	require.NoError(t, err)
-	return res.StatusCode, string(body)
+	data, err := io.ReadAll(res.Body)
+	return res.StatusCode, string(data), err
 }
 
 func TestRun_TheKeyOpensOneHubWithItsPage(t *testing.T) {

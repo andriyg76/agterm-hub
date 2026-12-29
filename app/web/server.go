@@ -45,6 +45,7 @@ type Window interface {
 	questions
 	places
 	items
+	start
 }
 
 type reader interface {
@@ -56,6 +57,11 @@ type reader interface {
 	ItemPicture(ctx context.Context, item int64, address string) (board.Picture, error)
 	Image(name string) (board.Picture, bool)
 	Place(ctx context.Context) (store.Place, error)
+}
+
+type start interface {
+	// PickFolder lets the user pick a folder with projects for the settings, which name it as it is returned, "" for none.
+	PickFolder(ctx context.Context) (folder string, err error)
 }
 
 type texts interface {
@@ -171,6 +177,7 @@ func (s *Server) routes() http.Handler {
 		s.placeRoutes(r)
 		s.itemRoutes(r)
 		s.settingRoutes(r)
+		s.startRoutes(r)
 	})
 	return r
 }

@@ -69,6 +69,43 @@ func TestSessions_ProjectsAreThoseBesideTheOpenOnes(t *testing.T) {
 	assert.Equal(t, []string{}, r.Projects(nil))
 }
 
+func TestSessions_AFolderOfTheSettingsCanBeAProjectItself(t *testing.T) {
+	r := newRig(t)
+	own := r.repo(t, "app")
+	inside := filepath.Join(own, "lib")
+	file(t, filepath.Join(inside, ".git", "HEAD"), "ref")
+	file(t, filepath.Join(r.p.Home, ".git", "HEAD"), "ref")
+	r.set.ProjectFolders = []string{own, "~"}
+	assert.Equal(t, []string{own, inside}, r.Projects(nil))
+}
+
+func TestSessions_ProjectFolder(t *testing.T) {
+	r := newRig(t)
+	repo := r.repo(t, "app")
+	file(t, filepath.Join(r.p.Home, "dev", "lib", ".git", "HEAD"), "ref")
+	file(t, filepath.Join(r.code, "a,b", ".git", "HEAD"), "ref")
+	file(t, filepath.Join(r.code, "notes", "x"), "")
+	for _, tt := range []struct{ name, folder, want, refused string }{
+		{"a project", repo + "/", repo, ""},
+		{"a folder with projects", r.code, r.code, ""},
+		{"one in the home folder", filepath.Join(r.p.Home, "dev"), "~/dev", ""},
+		{"the home folder", r.p.Home + "/", "", "home folder"},
+		{"above the home folder", "/", "", "home folder"},
+		{"without a project", filepath.Join(r.code, "notes"), "", "no git project in notes"},
+		{"a comma", filepath.Join(r.code, "a,b"), "", "comma"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := r.ProjectFolder(tt.folder)
+			assert.Equal(t, tt.want, got)
+			if tt.refused != "" {
+				require.ErrorContains(t, err, tt.refused)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestSessions_APlainFolderIsAProjectWithNoneBesideIt(t *testing.T) {
 	r := newRig(t)
 	plain := filepath.Join(r.code, "notes")

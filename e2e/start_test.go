@@ -3,10 +3,15 @@
 package e2e
 
 import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestStart_AutopilotSaysWhatItDoesBeforeTheFirstTime(t *testing.T) {
@@ -63,4 +68,60 @@ func TestStart_AutopilotIsConfirmedOnce(t *testing.T) {
 	p.press("Control+o")
 	p.untilHere("the task is on autopilot", func() bool { return h.task(two).Pilot == 1 })
 	assert.Len(t, h.front.posts("/api/autopilot-known"), 2)
+}
+
+// repo is a project as git makes one, which is found without a session in it.
+func (h *hub) repo(name string) string {
+	h.t.Helper()
+	folder := h.project(name)
+	require.NoError(h.t, os.WriteFile(filepath.Join(folder, ".git", "HEAD"), []byte("ref: refs/heads/master\n"), 0o600))
+	return folder
+}
+
+func TestStart_AWindowWithoutAProjectGetsOneFromTheDialogOfTheMac(t *testing.T) {
+	h := newHub(t)
+	folder := h.repo("app")
+	picks := make(chan string, 1)
+	h.params.Pick = func(context.Context) (string, error) { return <-picks, nil }
+	h.restart()
+	p := h.open()
+	button := "#board >> text=Add a folder…"
+	p.waitFor(".no-project")
+	p.click(button)
+	picks <- h.root
+	p.until("document.getElementById('said').matches('.err')")
+	assert.Contains(t, p.said(), "home folder")
+	p.click(button)
+	picks <- ""
+	p.until("document.getElementById('said').textContent === ''")
+	assert.Empty(t, h.config.Settings().ProjectFolders)
+
+	p.click(button)
+	picks <- folder + "/"
+	p.until("document.querySelector('.no-project') === null")
+	assert.Equal(t, []string{folder}, h.config.Settings().ProjectFolders)
+	assert.Contains(t, p.text("#board"), "It can work in one project")
+	for _, sent := range h.front.posts("/api/pick-folder") {
+		assert.Empty(t, sent)
+	}
+}
+
+func TestStart_AFolderIsAddedAtItsSetting(t *testing.T) {
+	h := newHub(t)
+	app, web := h.repo("app"), h.repo("web")
+	require.NoError(t, h.config.Set("project-folders", &app))
+	var failed error
+	h.params.Pick = func(context.Context) (string, error) { return web, failed }
+	h.restart()
+	p := h.open()
+	p.settings("Projects")
+	field, button := "document.getElementById('set-project-folders').value", ".setting >> text=Add a folder…"
+	p.fill("#set-project-folders", app+", ~/dev")
+	p.click(button)
+	p.until(field + " === " + quoted(app+", ~/dev, "+web))
+	assert.Equal(t, []string{app, "~/dev", web}, h.config.Settings().ProjectFolders)
+	failed = errors.New("no dialog here")
+	p.click(button)
+	p.until("document.querySelector('.setting .err')?.textContent === 'no dialog here'")
+	assert.Equal(t, []string{app, "~/dev", web}, h.config.Settings().ProjectFolders)
 }

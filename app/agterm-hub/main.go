@@ -142,7 +142,7 @@ func (p place) params() (hub.Params, error) {
 	}
 	machine, _ := os.Hostname()
 	return hub.Params{Folder: p.state, Home: p.home, Machine: machine, Program: p.program, Version: revision, Config: cfg, Run: program.Exec{},
-		Client: &http.Client{Timeout: 30 * time.Second}}, nil
+		Client: &http.Client{Timeout: 30 * time.Second}, Pick: hub.PickFolder}, nil
 }
 
 func main() {

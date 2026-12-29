@@ -34,6 +34,7 @@ type state struct {
 	Wish      *wished                `json:"wish"`
 	Style     Style                  `json:"style"`
 	Projects  []string               `json:"projects"`
+	Found     int                    `json:"found"`
 	Autopilot bool                   `json:"autopilot"`
 	Known     bool                   `json:"autopilot_known"` // the user confirmed what it does
 	Completed []*Row                 `json:"completed"`
@@ -155,7 +156,7 @@ func (w *Window) State(ctx context.Context, q StateQuery) (any, error) {
 		return nil, fmt.Errorf("read whether autopilot was confirmed: %w", err)
 	}
 	res := &state{Tasks: []*Row{}, Events: append([]Event{}, last.events...), Day: last.day, Light: last.light, Window: last.name, Images: w.Images.Dir(),
-		Ready: last.ready, OldRules: last.oldRules, Style: last.style, Projects: append([]string{}, last.projects...), Autopilot: on, Known: known,
+		Ready: last.ready, OldRules: last.oldRules, Style: last.style, Projects: append([]string{}, last.projects...), Found: last.found, Autopilot: on, Known: known,
 		Given: []givenText{}, Said: []saidText{}, Drafts: map[string]store.Draft{}}
 	kept := map[int64]bool{q.Task: true}
 	if asked != nil {

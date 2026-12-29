@@ -59,7 +59,7 @@ What the hub tells the agents can be changed too, see [texts](texts.md).
 |---|---|---|---|
 | `new-projects` | text | `hub` | The workspace in agterm where a project without a session gets one. |
 | `skip-workspaces` | list |  | Sessions there get no tasks and give no project its name. |
-| `project-folders` | list |  | Folders whose git checkouts can get tasks too, beside those with an open session. |
+| `project-folders` | list |  | Git projects, or folders with some in them, that can get tasks too, beside those with an open session. |
 | `shown-sources` | list |  | Tasks other programs add stay out of sight until they need you. Those of these sources show from their start. |
 
 ### Tasks

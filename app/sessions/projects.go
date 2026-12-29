@@ -73,8 +73,8 @@ func topLevel(tree agterm.Tree, hub string, leaveOut []string) []agterm.Session 
 	})
 }
 
-// Projects are the open projects, then the checkouts in the same folders and in those of the settings. The home folder
-// and those above it are left out: a look into all of it has macOS ask for permissions.
+// Projects are the open projects, then the checkouts in the same folders and in those of the settings, which can be
+// checkouts themselves. The home folder and those above it are left out: a look into all of it has macOS ask for permissions.
 func (s *Sessions) Projects(open []string) []string {
 	res, seen, folders := []string{}, map[string]bool{}, map[string]bool{}
 	add := func(at string) {
@@ -94,22 +94,53 @@ func (s *Sessions) Projects(open []string) []string {
 		}
 	}
 	for _, folder := range s.p.Settings().ProjectFolders {
-		folders[s.path(folder)] = true
+		at := s.path(folder)
+		folders[at] = true
+		if !s.aboveHome(at) && isRepo(at) {
+			add(at)
+		}
 	}
 	for _, folder := range slices.Sorted(maps.Keys(folders)) {
 		if s.aboveHome(folder) {
 			continue
 		}
-		// one that cannot be read hides no other
-		entries, _ := os.ReadDir(folder)
-		for _, e := range entries {
-			// a link can lead to a project of another folder
-			if at := filepath.Join(folder, e.Name()); e.IsDir() && isFile(filepath.Join(at, ".git", "HEAD")) {
-				add(at)
-			}
+		for _, at := range reposIn(folder) {
+			add(at)
 		}
 	}
 	return res
+}
+
+// reposIn are the checkouts one level below a folder, none when it cannot be read.
+func reposIn(folder string) []string {
+	var res []string
+	entries, _ := os.ReadDir(folder)
+	for _, e := range entries {
+		// a link can lead to a project of another folder
+		if at := filepath.Join(folder, e.Name()); e.IsDir() && isRepo(at) {
+			res = append(res, at)
+		}
+	}
+	return res
+}
+
+func isRepo(folder string) bool { return isFile(filepath.Join(folder, ".git", "HEAD")) }
+
+// ProjectFolder checks a folder the user picked for the settings and gives it as they name it.
+func (s *Sessions) ProjectFolder(folder string) (string, error) {
+	folder = filepath.Clean(folder)
+	switch {
+	case s.aboveHome(folder):
+		return "", refused("Your home folder and those above it cannot be project folders, since macOS asks for a permission for much of what is in them. Pick a folder in it")
+	case strings.Contains(folder, ","):
+		return "", refused("The settings cannot keep a folder with a comma in its path")
+	case !isRepo(folder) && len(reposIn(folder)) == 0:
+		return "", refused("There is no git project in " + filepath.Base(folder) + ", nor in a folder right in it. Pick another folder")
+	}
+	if rel, err := filepath.Rel(s.p.Home, folder); err == nil && filepath.IsLocal(rel) {
+		return filepath.Join("~", rel), nil
+	}
+	return folder, nil
 }
 
 // aboveHome is whether a folder is the home folder or one that holds it.

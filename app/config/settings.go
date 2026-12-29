@@ -32,7 +32,7 @@ type Settings struct {
 
 	NewProjects    string   `set:"new-projects" group:"Projects" title:"Workspace for new sessions" default:"hub" about:"The workspace in agterm where a project without a session gets one."`
 	SkipWorkspaces []string `set:"skip-workspaces" group:"Projects" title:"Workspaces to leave out" about:"Sessions there get no tasks and give no project its name."`
-	ProjectFolders []string `set:"project-folders" group:"Projects" title:"More folders" about:"Folders whose git checkouts can get tasks too, beside those with an open session."`
+	ProjectFolders []string `set:"project-folders" group:"Projects" title:"More folders" about:"Git projects, or folders with some in them, that can get tasks too, beside those with an open session."`
 	ShownSources   []string `set:"shown-sources" group:"Projects" title:"Sources shown at once" about:"Tasks other programs add stay out of sight until they need you. Those of these sources show from their start."`
 
 	AutopilotSeconds int `set:"autopilot-seconds" group:"Tasks" title:"Autopilot waits" default:"10" min:"3" max:"600" unit:"s" about:"How long a question of a task on autopilot stays open before it gets the recommended answer."`

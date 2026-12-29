@@ -33,7 +33,7 @@ func (w *Window) refresh(ctx context.Context) error {
 	}
 	// the user can have cleared it in agterm, which forgets it over a restart too
 	w.lit.shown = l.light
-	workspaces, projects := w.settleProjects(ctx, l)
+	workspaces, projects, found := w.settleProjects(ctx, l)
 
 	now := w.now()
 	sorted := w.sorted(tasks, filed, now)
@@ -54,7 +54,7 @@ func (w *Window) refresh(ctx context.Context) error {
 
 	shown := slices.DeleteFunc(slices.Clone(tasks), func(t store.Task) bool { return t.Quiet })
 	next := &snapshot{look: l, rows: w.rows, done: w.filedRows(ctx, sorted.done, lines, l, false), older: sorted.older,
-		events: newestEvents(slices.Concat(shown, sorted.done), lines, now), working: w.working, light: w.lit.lit, projects: projects,
+		events: newestEvents(slices.Concat(shown, sorted.done), lines, now), working: w.working, light: w.lit.lit, projects: projects, found: found,
 		name: w.last.Load().name, oldRules: w.Center.OldRules(), style: styleIn(w.AgtermSettings), ready: true}
 	if len(shown) > 0 {
 		w.daySince = 0
@@ -131,8 +131,8 @@ func ids(tasks []store.Task) []int64 {
 }
 
 // settleProjects names the workspace of each project and the projects with a session, and has the forges of the window
-// found.
-func (w *Window) settleProjects(ctx context.Context, l *look) (workspaces map[string]string, projects []string) {
+// found, which is also how many projects work can start in.
+func (w *Window) settleProjects(ctx context.Context, l *look) (workspaces map[string]string, projects []string, found int) {
 	workspaces = map[string]string{}
 	open := map[string]bool{}
 	var folders []string
@@ -153,8 +153,9 @@ func (w *Window) settleProjects(ctx context.Context, l *look) (workspaces map[st
 		}
 	}
 	projects = slices.Sorted(maps.Keys(open))
-	w.Items.Settle(ctx, w.id, forge.View{Sessions: folders, Projects: w.Sessions.Projects(projects)})
-	return workspaces, projects
+	all := w.Sessions.Projects(projects)
+	w.Items.Settle(ctx, w.id, forge.View{Sessions: folders, Projects: all})
+	return workspaces, projects, len(all)
 }
 
 // makeRows makes a row for each task that is not filed. One that cannot be made has the error in its place, and no other

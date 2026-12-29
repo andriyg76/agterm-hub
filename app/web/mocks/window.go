@@ -110,6 +110,9 @@ import (
 //			OpenWebFunc: func(ctx context.Context, url string) error {
 //				panic("mock out the OpenWeb method")
 //			},
+//			PickFolderFunc: func(ctx context.Context) (string, error) {
+//				panic("mock out the PickFolder method")
+//			},
 //			PlaceFunc: func(ctx context.Context) (store.Place, error) {
 //				panic("mock out the Place method")
 //			},
@@ -290,6 +293,9 @@ type WindowMock struct {
 
 	// OpenWebFunc mocks the OpenWeb method.
 	OpenWebFunc func(ctx context.Context, url string) error
+
+	// PickFolderFunc mocks the PickFolder method.
+	PickFolderFunc func(ctx context.Context) (string, error)
 
 	// PlaceFunc mocks the Place method.
 	PlaceFunc func(ctx context.Context) (store.Place, error)
@@ -605,6 +611,11 @@ type WindowMock struct {
 			// URL is the url argument value.
 			URL string
 		}
+		// PickFolder holds details about calls to the PickFolder method.
+		PickFolder []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+		}
 		// Place holds details about calls to the Place method.
 		Place []struct {
 			// Ctx is the ctx argument value.
@@ -844,6 +855,7 @@ type WindowMock struct {
 	lockOpenReview   sync.RWMutex
 	lockOpenRevmux   sync.RWMutex
 	lockOpenWeb      sync.RWMutex
+	lockPickFolder   sync.RWMutex
 	lockPlace        sync.RWMutex
 	lockPress        sync.RWMutex
 	lockPutAside     sync.RWMutex
@@ -2014,6 +2026,38 @@ func (mock *WindowMock) OpenWebCalls() []struct {
 	mock.lockOpenWeb.RLock()
 	calls = mock.calls.OpenWeb
 	mock.lockOpenWeb.RUnlock()
+	return calls
+}
+
+// PickFolder calls PickFolderFunc.
+func (mock *WindowMock) PickFolder(ctx context.Context) (string, error) {
+	if mock.PickFolderFunc == nil {
+		panic("WindowMock.PickFolderFunc: method is nil but Window.PickFolder was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+	}{
+		Ctx: ctx,
+	}
+	mock.lockPickFolder.Lock()
+	mock.calls.PickFolder = append(mock.calls.PickFolder, callInfo)
+	mock.lockPickFolder.Unlock()
+	return mock.PickFolderFunc(ctx)
+}
+
+// PickFolderCalls gets all the calls that were made to PickFolder.
+// Check the length with:
+//
+//	len(mockedWindow.PickFolderCalls())
+func (mock *WindowMock) PickFolderCalls() []struct {
+	Ctx context.Context
+} {
+	var calls []struct {
+		Ctx context.Context
+	}
+	mock.lockPickFolder.RLock()
+	calls = mock.calls.PickFolder
+	mock.lockPickFolder.RUnlock()
 	return calls
 }
 
