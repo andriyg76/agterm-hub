@@ -213,7 +213,6 @@ func TestForm_TheTextOfAQuestionKeepsItsParagraphsListsAndCode(t *testing.T) {
 	assert.True(t, p.is("document.getElementById('talk').scrollWidth <= document.getElementById('talk').clientWidth"))
 
 	// a press on the button of the code sent the answers
-	p.eval("() => { navigator.clipboard.writeText = (text) => new Promise((done) => setTimeout(() => { window.copied = text; done(); })); }")
 	p.press("Alt+Digit3", "Alt+Digit1", "Alt+Digit3")
 	p.click("#ask .snippet button")
 	p.waitFor("#ask .copied")
