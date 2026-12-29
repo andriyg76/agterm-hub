@@ -1,6 +1,8 @@
 package config
 
 import (
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,7 +37,7 @@ func TestLoad_RefusesWhatItCannotUse(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			require.NoError(t, os.WriteFile(filepath.Join(dir, fileName), []byte(tt.file), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, File), []byte(tt.file), 0o600))
 			_, err := Load(dir)
 			require.ErrorContains(t, err, tt.err)
 		})
@@ -45,7 +47,7 @@ func TestLoad_RefusesWhatItCannotUse(t *testing.T) {
 func TestReload_KeepsTheOldSettingsOnAnError(t *testing.T) {
 	c, err := Load(t.TempDir())
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(c.Dir(), fileName), []byte("nonsense = 1"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(c.Dir(), File), []byte("nonsense = 1"), 0o600))
 	require.Error(t, c.Reload())
 	assert.Equal(t, 10, c.Settings().AutopilotSeconds)
 }
@@ -53,7 +55,7 @@ func TestReload_KeepsTheOldSettingsOnAnError(t *testing.T) {
 func TestSet_ChangesOneLine(t *testing.T) {
 	c, err := Load(t.TempDir())
 	require.NoError(t, err)
-	path := filepath.Join(c.Dir(), fileName)
+	path := filepath.Join(c.Dir(), File)
 	set := func(name, value string) {
 		t.Helper()
 		require.NoError(t, c.Set(name, &value))
@@ -88,7 +90,7 @@ func TestSet_PutsAValueUnderItsExplanation(t *testing.T) {
 	require.NoError(t, err)
 	value := "codex"
 	require.NoError(t, c.Set("judge", &value))
-	data, err := os.ReadFile(filepath.Join(c.Dir(), fileName))
+	data, err := os.ReadFile(filepath.Join(c.Dir(), File))
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "# judge = claude\njudge = codex\n")
 	for _, o := range c.Options() {
@@ -101,7 +103,7 @@ func TestSet_KeepsALinkedFileALink(t *testing.T) {
 	require.NoError(t, err)
 	target := filepath.Join(t.TempDir(), "kept")
 	require.NoError(t, os.WriteFile(target, nil, 0o600))
-	link := filepath.Join(c.Dir(), fileName)
+	link := filepath.Join(c.Dir(), File)
 	require.NoError(t, os.Symlink(target, link))
 	value := "9"
 	require.NoError(t, c.Set("file-minutes", &value))
@@ -144,7 +146,7 @@ func TestExport_LeavesFilesThatAreThere(t *testing.T) {
 	c, err := Load(t.TempDir())
 	require.NoError(t, err)
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, fileName), []byte("file-minutes = 9"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, File), []byte("file-minutes = 9"), 0o600))
 	written, err := c.Export(dir)
 	require.NoError(t, err)
 	assert.Len(t, written, len(c.Texts()))
@@ -166,4 +168,70 @@ func TestOptions_EachIsComplete(t *testing.T) {
 		require.NoError(t, err, o.Name)
 		assert.Equal(t, o.Default, cleaned, o.Name)
 	}
+}
+
+func TestTexts_AreAllThereAreInTheOrderOfTheirPage(t *testing.T) {
+	c, err := Load(t.TempDir())
+	require.NoError(t, err)
+	listed, rows := make([]string, 0, len(c.Texts())), make([]string, 0, len(c.Texts()))
+	for _, text := range c.Texts() {
+		listed, rows = append(listed, text.Name), append(rows, text.Group+" | "+text.Name+" | "+text.About)
+	}
+	built := []string{}
+	require.NoError(t, fs.WalkDir(defaults, "defaults", func(path string, d fs.DirEntry, err error) error {
+		if !d.IsDir() {
+			built = append(built, strings.TrimPrefix(path, "defaults/"))
+		}
+		return err
+	}))
+	assert.ElementsMatch(t, built, listed)
+
+	page, err := os.ReadFile("../../docs/texts.md")
+	require.NoError(t, err)
+	group, documented := "", []string{}
+	for line := range strings.Lines(string(page)) {
+		line = strings.TrimSpace(line)
+		if title, ok := strings.CutPrefix(line, "## "); ok {
+			group = title
+		}
+		if cells := strings.Split(line, "|"); len(cells) == 4 && strings.HasPrefix(cells[1], " `") && !strings.Contains(cells[1], "{{") {
+			documented = append(documented, group+" | texts/"+strings.Trim(cells[1], " `")+" | "+strings.TrimSpace(cells[2]))
+		}
+	}
+	assert.Equal(t, documented, rows)
+}
+
+func TestOptions_StandOnTheirPage(t *testing.T) {
+	page, err := os.ReadFile("../../docs/settings.md")
+	require.NoError(t, err)
+	group, documented := "", []string{}
+	for line := range strings.Lines(string(page)) {
+		line = strings.TrimSpace(line)
+		if title, ok := strings.CutPrefix(line, "### "); ok {
+			group = title
+		}
+		if group != "" && strings.HasPrefix(line, "| `") {
+			documented = append(documented, group+" "+line)
+		}
+	}
+	rows := make([]string, 0, len(options()))
+	for _, o := range options() {
+		rows = append(rows, o.Group+" "+documentedRow(o))
+	}
+	assert.Equal(t, strings.Join(rows, "\n"), strings.Join(documented, "\n"))
+}
+
+func documentedRow(o Option) string {
+	takes := map[string]string{"text": "text", "list": "list", "switch": "`true`, `false`"}[o.Kind]
+	switch o.Kind {
+	case "number":
+		takes = strings.TrimSpace(fmt.Sprintf("%d to %d %s", o.Min, o.Max, o.Unit))
+	case "choice":
+		takes = "`" + strings.Join(o.Choices, "`, `") + "`"
+	}
+	builtin := ""
+	if o.Default != "" {
+		builtin = "`" + o.Default + "`"
+	}
+	return "| `" + o.Name + "` | " + takes + " | " + builtin + " | " + o.About + " |"
 }

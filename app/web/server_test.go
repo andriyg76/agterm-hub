@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/umputun/agterm-hub/app/board"
+	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/store"
 	"github.com/umputun/agterm-hub/app/web/mocks"
 )
@@ -26,7 +28,9 @@ func newServer(t *testing.T, win *mocks.WindowMock) *Server {
 	t.Helper()
 	page, err := NewPage("", func() Settings { return Settings{Clock: 10} })
 	require.NoError(t, err)
-	return New(func(token string) (Window, bool) { return win, token == testToken }, page)
+	cfg, err := config.Load(filepath.Join(t.TempDir(), "agterm-hub"))
+	require.NoError(t, err)
+	return New(func(token string) (Window, bool) { return win, token == testToken }, page, noProblems{cfg})
 }
 
 func ask(s *Server, method, path, body string, header ...string) *httptest.ResponseRecorder {

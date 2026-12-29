@@ -1,0 +1,107 @@
+package hub
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/umputun/agterm-hub/app/board"
+	"github.com/umputun/agterm-hub/app/forge"
+	"github.com/umputun/agterm-hub/app/review"
+	"github.com/umputun/agterm-hub/app/store"
+	"github.com/umputun/agterm-hub/app/transcript"
+	"github.com/umputun/agterm-hub/app/words"
+)
+
+// Lookups are the commands that only read the record. They need no server, and work in the sandbox of codex, which
+// refuses every socket.
+var Lookups = []string{"tasks", "task", "approval"}
+
+const pendingPause = 200 * time.Millisecond
+
+var taskNumber = regexp.MustCompile(`^\d{1,18}$`)
+
+// Look runs one of the Lookups and gives what it prints.
+func Look(ctx context.Context, p Params, by store.Caller, name string, args []string) (string, error) {
+	if !slices.Contains(Lookups, name) {
+		return "", fmt.Errorf("%s is no lookup", name)
+	}
+	if _, err := os.Stat(p.path(Record)); errors.Is(err, os.ErrNotExist) {
+		return "", errNoHub
+	}
+	st, err := store.OpenReadOnly(ctx, p.path(Record))
+	if err != nil {
+		return "", err //nolint:wrapcheck // it says what it did
+	}
+	defer st.Close()
+	if name == "approval" {
+		return approval(ctx, st, args)
+	}
+	h, err := st.Hub(ctx, by.Window)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", errNoHub
+	}
+	if err != nil {
+		return "", err //nolint:wrapcheck // it says what it did
+	}
+	folders := folders(p.Config.Settings(), p.Home)
+	records := board.Records{Session: by.Session, Window: board.New(board.Params{Hub: h, Store: st, Items: origins{run: p.Run},
+		Words: words.New(p.Config, p.Program), Settings: p.Config.Settings, Now: now,
+		FindLog: func(conversation string) (string, bool) { return transcript.Find(folders, conversation) }})}
+	if name == "tasks" {
+		return records.Tasks(ctx, strings.Join(args, " ")) //nolint:wrapcheck // it says what it did
+	}
+	if len(args) != 1 || !taskNumber.MatchString(args[0]) {
+		return "", store.RefusedError("Usage: task NUMBER")
+	}
+	id, _ := strconv.ParseInt(args[0], 10, 64)
+	return records.Task(ctx, id) //nolint:wrapcheck // it says what it did
+}
+
+// approval is who approved a draft with the submit of the hub, and which revision of it.
+func approval(ctx context.Context, st *store.Store, args []string) (string, error) {
+	if len(args) != 1 {
+		return "", store.RefusedError("Usage: approval REVIEW")
+	}
+	for {
+		var found *store.Approval
+		given, err := st.Approval(ctx, args[0])
+		switch {
+		case err == nil:
+			found = &given
+		case !errors.Is(err, store.ErrNotFound):
+			return "", err //nolint:wrapcheck // it says what it did
+		}
+		res, pending, err := review.Approved(found, store.Now())
+		if err != nil {
+			return "", err //nolint:wrapcheck // for the caller
+		}
+		if !pending {
+			data, err := json.Marshal(res)
+			return string(data), err
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(pendingPause):
+		}
+	}
+}
+
+// origins are the addresses of the projects, which is all of the forges that a lookup needs.
+type origins struct {
+	board.Items
+	run forge.Runner
+}
+
+// Address is host/owner/repo of a project.
+func (o origins) Address(ctx context.Context, project string) string {
+	return forge.Origin(ctx, o.run, project)
+}

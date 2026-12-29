@@ -119,9 +119,6 @@ import (
 //			RestartClockFunc: func(ctx context.Context, task int64) error {
 //				panic("mock out the RestartClock method")
 //			},
-//			RestoreFunc: func()  {
-//				panic("mock out the Restore method")
-//			},
 //			RevealFunc: func(ctx context.Context, path string) error {
 //				panic("mock out the Reveal method")
 //			},
@@ -154,9 +151,6 @@ import (
 //			},
 //			SeparateFunc: func(ctx context.Context, entry int64) error {
 //				panic("mock out the Separate method")
-//			},
-//			ShowFunc: func()  {
-//				panic("mock out the Show method")
 //			},
 //			ShowTaskFunc: func(ctx context.Context, task int64) error {
 //				panic("mock out the ShowTask method")
@@ -303,9 +297,6 @@ type WindowMock struct {
 	// RestartClockFunc mocks the RestartClock method.
 	RestartClockFunc func(ctx context.Context, task int64) error
 
-	// RestoreFunc mocks the Restore method.
-	RestoreFunc func()
-
 	// RevealFunc mocks the Reveal method.
 	RevealFunc func(ctx context.Context, path string) error
 
@@ -338,9 +329,6 @@ type WindowMock struct {
 
 	// SeparateFunc mocks the Separate method.
 	SeparateFunc func(ctx context.Context, entry int64) error
-
-	// ShowFunc mocks the Show method.
-	ShowFunc func()
 
 	// ShowTaskFunc mocks the ShowTask method.
 	ShowTaskFunc func(ctx context.Context, task int64) error
@@ -636,9 +624,6 @@ type WindowMock struct {
 			// Task is the task argument value.
 			Task int64
 		}
-		// Restore holds details about calls to the Restore method.
-		Restore []struct {
-		}
 		// Reveal holds details about calls to the Reveal method.
 		Reveal []struct {
 			// Ctx is the ctx argument value.
@@ -725,9 +710,6 @@ type WindowMock struct {
 			Ctx context.Context
 			// Entry is the entry argument value.
 			Entry int64
-		}
-		// Show holds details about calls to the Show method.
-		Show []struct {
 		}
 		// ShowTask holds details about calls to the ShowTask method.
 		ShowTask []struct {
@@ -854,7 +836,6 @@ type WindowMock struct {
 	lockPress        sync.RWMutex
 	lockPutAside     sync.RWMutex
 	lockRestartClock sync.RWMutex
-	lockRestore      sync.RWMutex
 	lockReveal       sync.RWMutex
 	lockReviewLink   sync.RWMutex
 	lockSaveDraft    sync.RWMutex
@@ -866,7 +847,6 @@ type WindowMock struct {
 	lockSend         sync.RWMutex
 	lockSendOffered  sync.RWMutex
 	lockSeparate     sync.RWMutex
-	lockShow         sync.RWMutex
 	lockShowTask     sync.RWMutex
 	lockSkills       sync.RWMutex
 	lockSnooze       sync.RWMutex
@@ -2141,33 +2121,6 @@ func (mock *WindowMock) RestartClockCalls() []struct {
 	return calls
 }
 
-// Restore calls RestoreFunc.
-func (mock *WindowMock) Restore() {
-	if mock.RestoreFunc == nil {
-		panic("WindowMock.RestoreFunc: method is nil but Window.Restore was just called")
-	}
-	callInfo := struct {
-	}{}
-	mock.lockRestore.Lock()
-	mock.calls.Restore = append(mock.calls.Restore, callInfo)
-	mock.lockRestore.Unlock()
-	mock.RestoreFunc()
-}
-
-// RestoreCalls gets all the calls that were made to Restore.
-// Check the length with:
-//
-//	len(mockedWindow.RestoreCalls())
-func (mock *WindowMock) RestoreCalls() []struct {
-} {
-	var calls []struct {
-	}
-	mock.lockRestore.RLock()
-	calls = mock.calls.Restore
-	mock.lockRestore.RUnlock()
-	return calls
-}
-
 // Reveal calls RevealFunc.
 func (mock *WindowMock) Reveal(ctx context.Context, path string) error {
 	if mock.RevealFunc == nil {
@@ -2581,33 +2534,6 @@ func (mock *WindowMock) SeparateCalls() []struct {
 	mock.lockSeparate.RLock()
 	calls = mock.calls.Separate
 	mock.lockSeparate.RUnlock()
-	return calls
-}
-
-// Show calls ShowFunc.
-func (mock *WindowMock) Show() {
-	if mock.ShowFunc == nil {
-		panic("WindowMock.ShowFunc: method is nil but Window.Show was just called")
-	}
-	callInfo := struct {
-	}{}
-	mock.lockShow.Lock()
-	mock.calls.Show = append(mock.calls.Show, callInfo)
-	mock.lockShow.Unlock()
-	mock.ShowFunc()
-}
-
-// ShowCalls gets all the calls that were made to Show.
-// Check the length with:
-//
-//	len(mockedWindow.ShowCalls())
-func (mock *WindowMock) ShowCalls() []struct {
-} {
-	var calls []struct {
-	}
-	mock.lockShow.RLock()
-	calls = mock.calls.Show
-	mock.lockShow.RUnlock()
 	return calls
 }
 

@@ -1,0 +1,54 @@
+.prefs { width:900px; height:660px; max-width:calc(100vw - 32px); max-height:calc(100vh - 32px); padding:0; overflow:hidden; background:var(--bg); color:var(--ink); border:1px solid var(--hover); border-radius:13px; outline:none; font-size:13.5px; line-height:1.45 }
+.prefs[open] { display:grid; grid-template:auto minmax(0,1fr) auto / 206px minmax(0,1fr) }
+.prefs::backdrop { background:rgb(0 0 0 / .5) }
+.prefs > .head { grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; height:46px; padding:0 12px 0 20px; background:none; border-bottom:1px solid var(--line) }
+.prefs h2 { font-weight:600; font-size:15.5px }
+.prefs nav { padding:10px 8px; overflow:auto; border-right:1px solid var(--line) }
+.prefs nav button { display:flex; justify-content:space-between; gap:8px; width:100%; padding:6px 12px; border-radius:7px; font:13.5px/1.45 var(--sans); color:var(--ink); text-align:left; white-space:normal }
+.prefs nav button:hover { background:var(--raised) }
+.prefs nav button[aria-current=true] { background:var(--sel) }
+.prefs nav .apart { margin-top:9px }
+.prefs nav .apart::before { content:''; position:absolute; margin-top:-11px; width:166px; border-top:1px solid var(--line) }
+.prefs .side { overflow:auto; padding:6px 20px 20px; outline:none }
+.prefs > .foot { display:flex; align-items:center; gap:16px; grid-column:1 / -1; min-height:36px; padding:6px 20px; border-top:1px solid var(--line); font-size:12.5px; color:var(--dim) }
+.prefs > .foot code { font:12px var(--mono); user-select:text; -webkit-user-select:text }
+.prefs .setting { display:grid; grid-template:auto 1fr / minmax(0,1fr) 270px; gap:3px 24px; padding:13px 0; border-bottom:1px solid var(--hair) }
+.prefs .setting:last-child { border-bottom:none }
+.prefs .setting label { font-weight:600 }
+.prefs .setting p { color:var(--dim); font-size:12.5px; text-wrap:pretty }
+.prefs .setting .value { grid-column:2; grid-row:1 / 3; display:flex; flex-wrap:wrap; align-items:center; align-content:start; justify-content:flex-end; gap:8px }
+.prefs :is(input, select, textarea) { height:28px; padding:0 9px; border-radius:7px; background:var(--raised); font:12.5px var(--mono); color:var(--ink); outline:1px solid var(--line); outline-offset:-1px }
+.prefs :is(input, select, textarea):focus { outline:2px solid var(--blue) }
+.prefs input { flex:1; min-width:0 }
+.prefs input[inputmode=numeric] { flex:none; width:72px; text-align:right }
+.prefs select { appearance:none; border:none; margin:0; min-width:120px; padding-right:26px; background-image:linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%); background-size:5px 5px; background-position:right 14px center, right 9px center; background-repeat:no-repeat }
+.prefs [role=switch] { position:relative; width:38px; height:22px; border-radius:11px; background:var(--hover) }
+.prefs [role=switch]::after { content:''; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:var(--ink); transition:left .12s }
+.prefs [role=switch][aria-checked=true] { background:var(--fill) }
+.prefs [role=switch][aria-checked=true]::after { left:19px; background:var(--on) }
+.prefs .back { font:12px var(--sans); color:var(--faint) }
+.prefs .back:hover { color:var(--ink); text-decoration:underline }
+.prefs .setting .value .back { flex-basis:100%; text-align:right }
+.prefs .err { color:var(--yellow); font-size:12.5px }
+.prefs .setting .err { grid-column:1 / -1 }
+.prefs .side > p { padding:12px 0 4px; color:var(--dim) }
+.prefs h3 { margin:16px 0 4px; font:600 12px var(--sans); color:var(--faint) }
+.prefs .text { display:grid; grid-template-columns:190px minmax(0,1fr) auto; gap:14px; width:calc(100% + 20px); margin:0 -10px; padding:6px 10px; border-radius:7px; font:13px/1.45 var(--sans); text-align:left; white-space:normal }
+.prefs .text:hover { background:var(--raised) }
+.prefs .text code { font:12.5px var(--mono); color:var(--ink) }
+.prefs .text b { font:12px var(--sans); color:var(--blue) }
+.prefs .text b.err { color:var(--yellow) }
+.prefs .side.editing { display:flex; flex-direction:column; gap:10px; padding-top:14px }
+.prefs .editing textarea { flex:1; height:auto; min-height:120px; padding:10px 12px; resize:none; line-height:1.55; white-space:pre-wrap; tab-size:2 }
+.prefs .editing .below { display:flex; align-items:center; gap:10px }
+.prefs .editing .below .err { flex:1 }
+.prefs .editing .below .tool:first-of-type { margin-left:auto }
+@media (max-width:700px) {
+  .prefs[open] { grid-template:auto auto minmax(0,1fr) auto / minmax(0,1fr) }
+  .prefs nav { display:flex; border-right:none; border-bottom:1px solid var(--line) }
+  .prefs nav button { width:auto; white-space:nowrap }
+  .prefs nav .apart { margin-top:0 }
+  .prefs nav .apart::before { display:none }
+  .prefs .setting { grid-template:none / minmax(0,1fr) }
+  .prefs .setting .value { grid-column:1; grid-row:auto; justify-content:start }
+}

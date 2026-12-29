@@ -27,6 +27,8 @@ type Settings struct {
 	Gitea []string `json:"gitea"` // hosts
 	Own   []string `json:"own"`   // accounts left out of the name of a repo
 	Clock int      `json:"clock"` // seconds until autopilot answers
+	// Limits is whether a command reads the weekly limits
+	Limits bool `json:"limits"`
 }
 
 // Page is the page with its libraries in it, but for what changes from load to load.
@@ -43,6 +45,16 @@ func NewPage(agtermSettings string, settings func() Settings) (*Page, error) {
 		return nil, fmt.Errorf("read the page: %w", err)
 	}
 	html := string(data)
+	for name, file := range map[string]string{"SETTINGS_STYLE": "settings.css", "SETTINGS_SCREEN": "settings.js"} {
+		part, err := files.ReadFile("page/" + file)
+		if err != nil {
+			return nil, fmt.Errorf("read a part of the page: %w", err)
+		}
+		if strings.Count(html, "/*__"+name+"__*/") != 1 {
+			return nil, errors.New("the page has no single place for " + file)
+		}
+		html = strings.Replace(html, "/*__"+name+"__*/", string(part), 1)
+	}
 	for name, file := range map[string]string{"MARKDOWN_IT": "markdown-it-14.1.0.min.js", "HIGHLIGHT": "highlight-11.11.1.min.js"} {
 		lib, err := files.ReadFile("page/" + file)
 		if err != nil {

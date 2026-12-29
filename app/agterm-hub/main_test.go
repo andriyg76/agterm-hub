@@ -1,0 +1,180 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/umputun/agterm-hub/app/agterm/agtermtest"
+	"github.com/umputun/agterm-hub/app/hub"
+	"github.com/umputun/agterm-hub/app/store"
+)
+
+const asProgram = "AGTERM_HUB_TEST_PROGRAM"
+
+// TestMain lets the binary of the tests stand for the program, so that a test can start it as a process of its own.
+func TestMain(m *testing.M) {
+	if os.Getenv(asProgram) != "" {
+		main()
+	}
+	os.Exit(m.Run())
+}
+
+// clean gives an environment with folders of its own and nothing of the session the tests run in.
+func clean(t *testing.T) (state string) {
+	t.Helper()
+	for _, one := range os.Environ() {
+		name, _, _ := strings.Cut(one, "=")
+		if strings.HasPrefix(name, "AGT_") || strings.HasPrefix(name, "AGTERM_") || strings.HasPrefix(name, "CLAUDE") {
+			t.Setenv(name, "")
+			require.NoError(t, os.Unsetenv(name))
+		}
+	}
+	// the folder of a test can be too long for the path of a socket
+	root, err := os.MkdirTemp("", "main")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "home"), 0o700))
+	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("AGTERM_HUB_CONFIG", filepath.Join(root, "config"))
+	t.Setenv("AGTERM_HUB_STATE", filepath.Join(root, "state"))
+	t.Setenv(asProgram, "1")
+	return filepath.Join(root, "state")
+}
+
+func do(t *testing.T, stdin string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	var out, failed bytes.Buffer
+	code = run(t.Context(), args, strings.NewReader(stdin), &out, &failed)
+	return code, out.String(), failed.String()
+}
+
+func TestRun_WithoutAServer(t *testing.T) {
+	state := clean(t)
+	tests := []struct {
+		name        string
+		args        []string
+		code        int
+		out, failed string
+	}{
+		{"version", []string{"--version"}, 0, "agterm-hub unknown\n", ""},
+		{"nothing", nil, 1, "", "agterm-hub: a command is missing, see --help\n"},
+		{"unknown", []string{"stagee"}, 1, "", "agterm-hub: there is no command stagee, see --help\n"},
+		{"report", []string{"stage", "planning", "-x"}, 1, "", "agterm-hub: the hub does not run. Its key in agterm starts it\n"},
+		{"add of a script", []string{"add", "Fix it"}, 0, "", ""},
+		{"asks of a script", []string{"asks"}, 0, "", ""},
+		{"lookup", []string{"tasks"}, 1, "", "agterm-hub: This window has no agterm-hub\n"},
+		{"restore of nothing", []string{"restore"}, 0, "", ""},
+		{"stop of nothing", []string{"stop"}, 0, "", ""},
+		{"open outside agterm", []string{"open"}, 1, "", "agterm-hub: run it in agterm, or press its key there\n"},
+		{"hook", []string{"hook", "stop"}, 0, "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, out, failed := do(t, "{}", tt.args...)
+			assert.Equal(t, []any{tt.code, tt.out, tt.failed}, []any{code, out, failed})
+		})
+	}
+	code, out, _ := do(t, "", "--help")
+	assert.Zero(t, code)
+	assert.Contains(t, out, "setup")
+	assert.Contains(t, out, "tasks [WORDS]")
+	assert.NoFileExists(t, filepath.Join(state, hub.Record))
+}
+
+func TestRun_ExportsWhatIsBuiltIn(t *testing.T) {
+	state := clean(t)
+	own := filepath.Join(filepath.Dir(state), "config")
+	code, _, failed := do(t, "", "export", own)
+	assert.Equal(t, 1, code)
+	assert.Contains(t, failed, "the folder of your settings")
+	assert.NoDirExists(t, own)
+
+	to := filepath.Join(filepath.Dir(state), "built-in")
+	code, out, _ := do(t, "", "export", to)
+	assert.Equal(t, 0, code)
+	assert.Contains(t, out, "files written into "+to)
+	assert.FileExists(t, filepath.Join(to, "config"))
+	assert.FileExists(t, filepath.Join(to, "texts", "report.md"))
+}
+
+func TestRun_TheKeyStartsAServerThatOutlivesIt(t *testing.T) {
+	state := clean(t)
+	app := agtermtest.Start(t, func(a *agtermtest.App) {
+		a.OnCommand = func(c agtermtest.Command) {
+			if c.Cmd == "session.restart" {
+				a.ChangeSession(c.Session, func(s *agtermtest.Session) {
+					s.Left.Foreground, s.Left.Shell, s.Left.Lead = []string{"claude"}, "", "leader"
+					s.Left.Screen, s.Left.Cursor = "────────────\n❯ \n────────────\n", 2
+				})
+			}
+		}
+	})
+	session := app.AddSession(agtermtest.Session{Name: "app", Cwd: os.Getenv("HOME"), Selected: true})
+	node, _ := app.Session(session)
+	t.Setenv("AGT_SOCKET", app.Socket())
+	t.Setenv("AGT_WINDOW_ID", app.Window())
+	t.Setenv("AGT_SESSION_ID", session)
+	t.Setenv("AGTERM_PANE_ID", node.Left.ID)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "C1")
+	t.Cleanup(func() { _ = hub.Stop(context.WithoutCancel(t.Context()), state) })
+	said := func() string {
+		data, _ := os.ReadFile(filepath.Join(state, "server.log"))
+		return string(data)
+	}
+
+	code, _, failed := do(t, "", "open")
+	require.Zero(t, code, failed+said())
+	require.Eventually(t, func() bool { return len(app.Requests("session.overlay.open")) == 1 }, 10*time.Second, 10*time.Millisecond, said)
+	code, out, failed := do(t, "", "add", "Fix the lexer")
+	require.Zero(t, code, failed)
+	assert.Contains(t, out, "task 1\n")
+	code, out, _ = do(t, "", "task", "1")
+	assert.Zero(t, code)
+	assert.Contains(t, out, "Fix the lexer")
+
+	code, _, failed = do(t, "", "restart")
+	require.Zero(t, code, failed+said())
+	require.Eventually(t, func() bool { return len(app.Requests("session.overlay.open")) == 2 }, 10*time.Second, 10*time.Millisecond, said)
+	code, _, failed = do(t, "", "stop")
+	require.Zero(t, code, failed+said())
+	info, err := os.Stat(filepath.Join(state, "server.log"))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+}
+
+func TestPlaceFrom_TakesTheSessionFromAgterm(t *testing.T) {
+	env := map[string]string{"AGTERM_WINDOW_ID": "W1", "AGTERM_SESSION_ID": "S1", "AGTERM_PANE_ID": "P1", "AGTERM_PANE": "left", "AGTERM_SOCKET": "/a",
+		"CLAUDE_CODE_SESSION_ID": "C1", "CLAUDE_CODE_ENTRYPOINT": "cli", "AGTERM_HUB_STATE": "/state"}
+	p, err := placeFrom(func(name string) string { return env[name] })
+	require.NoError(t, err)
+	assert.Equal(t, store.Caller{Window: "W1", Session: "S1", Pane: "P1", Conversation: "C1"}, p.caller)
+	assert.Equal(t, []string{"left", "cli", "/a", "/state"}, []string{p.slot, p.entrypoint, p.socket, p.state})
+	assert.True(t, strings.HasSuffix(p.config, "/.config/agterm-hub"), p.config)
+
+	env = map[string]string{"AGT_WINDOW_ID": "W2", "AGT_SESSION_ID": "S2", "AGT_SOCKET": "/b", "AGTERM_WINDOW_ID": "W1"}
+	p, err = placeFrom(func(name string) string { return env[name] })
+	require.NoError(t, err)
+	assert.Equal(t, store.Caller{Window: "W2", Session: "S2"}, p.caller)
+	assert.Equal(t, "/b", p.socket)
+}
+
+func TestLoginPath_AsksTheShellOfTheUser(t *testing.T) {
+	clean(t)
+	profile := filepath.Join(os.Getenv("HOME"), ".profile")
+	require.NoError(t, os.WriteFile(profile, []byte("echo hello\nexport PATH=/mine:$PATH\n"), 0o600)) //nolint:gosec // a folder of the test
+	assert.True(t, strings.HasPrefix(loginPath(t.Context(), "/bin/sh"), "/mine:"))
+	assert.Empty(t, loginPath(t.Context(), "/usr/bin/false"))
+	assert.Equal(t, "/a:/b:/c", joined("/a:/b", "/b::/c:/a"))
+	assert.Equal(t, "/c", joined("", "/c"))
+	assert.Equal(t, []string{"HOME=/h", "AGTERM_HUB_STATE=/s"},
+		ofNoSession([]string{"HOME=/h", "AGTERM_SOCKET=/a", "AGT_WINDOW_ID=W", "AGTERM_HUB_STATE=/s", "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID=C"}))
+}

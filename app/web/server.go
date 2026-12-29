@@ -109,9 +109,6 @@ type places interface {
 	OpenRevmux(ctx context.Context, url string) error
 	BringUp(ctx context.Context, task int64, front bool) error
 	BroughtUp(ctx context.Context, wish int64) error
-	// Show and Restore put the page back in agterm and return at once.
-	Show()
-	Restore()
 }
 
 type items interface {
@@ -128,12 +125,13 @@ type items interface {
 type Server struct {
 	windows Windows
 	page    *Page
+	prefs   Preferences
 	http    *http.Server
 }
 
 // New makes a server that is not started yet.
-func New(windows Windows, page *Page) *Server {
-	s := &Server{windows: windows, page: page}
+func New(windows Windows, page *Page, prefs Preferences) *Server {
+	s := &Server{windows: windows, page: page, prefs: prefs}
 	s.http = &http.Server{Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	return s
 }
@@ -167,6 +165,7 @@ func (s *Server) routes() http.Handler {
 		s.questionRoutes(r)
 		s.placeRoutes(r)
 		s.itemRoutes(r)
+		s.settingRoutes(r)
 	})
 	return r
 }

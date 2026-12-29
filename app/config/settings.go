@@ -16,16 +16,16 @@ type Settings struct {
 	UserName  string   `set:"user-name" group:"You" title:"Your name" about:"How the texts for the agents call you. Empty for “the user”."`
 	OwnOwners []string `set:"own-owners" group:"You" title:"Your accounts" about:"Owners left out of the short name of a repo, such as your GitHub account."`
 
-	Claude           []string `set:"claude" group:"Agents" title:"Claude Code" default:"claude" about:"Commands that start Claude Code. The first one is for new tasks. Add COMMAND=FOLDER when one uses another config folder than ~/.claude."`
+	Claude           []string `set:"claude" group:"Agents" title:"Claude Code" default:"claude" about:"Commands that start Claude Code. The first one is for new tasks. Add COMMAND=FOLDER when one uses another config folder than ~/.claude, in quotes when it has a space."`
 	Codex            string   `set:"codex" group:"Agents" title:"Codex" default:"codex" about:"Command that starts Codex."`
 	Agy              string   `set:"agy" group:"Agents" title:"Antigravity" default:"agy" about:"Command that starts the Antigravity CLI."`
 	PeerAgent        bool     `set:"peer-agent" group:"Agents" title:"Second agent" default:"false" about:"A new task gets the agent that runs beside Claude in the project’s own session."`
 	PermissionMode   string   `set:"permission-mode" group:"Agents" title:"Permission mode" kind:"choice" of:"own,default,acceptEdits,plan,auto" default:"own" about:"The mode a new Claude session starts in. Own is the one of your Claude settings."`
-	LimitsCommand    string   `set:"limits-command" group:"Agents" title:"Weekly limits" about:"A command that prints how much of its week each account has used, as docs/settings.md says. Empty for no limits on the page."`
+	LimitsCommand    string   `set:"limits-command" group:"Agents" title:"Weekly limits" about:"A command that prints how much of its week each account has used, as docs/limits.md says. Empty for no limits on the page."`
 	DeliveredCommand string   `set:"delivered-command" group:"Agents" title:"After a delivery" about:"A command that runs after a session took a text from the page. Empty for none."`
 	AccountFull      int      `set:"account-full" group:"Agents" title:"Switch accounts at" default:"0" min:"0" max:"100" unit:"%" about:"A new task starts on the next Claude command once the week of the first one is used this far. 0 never switches."`
 
-	SupervisorCommand string `set:"supervisor-command" group:"Supervisor" title:"Command" about:"Command that starts the Claude under the page. Empty for the first one of Claude Code."`
+	SupervisorCommand string `set:"supervisor-command" group:"Supervisor" title:"Command" about:"Command that starts the Claude under the page. Empty for that of the session you press the key in, else the first one of Claude Code."`
 	SupervisorModel   string `set:"supervisor-model" group:"Supervisor" title:"Model" about:"Model of that Claude. Empty for the default of the command."`
 	SupervisorEffort  string `set:"supervisor-effort" group:"Supervisor" title:"Effort" kind:"choice" of:"low,medium,high" default:"low" about:"How much it thinks. Low is enough to sort what you type and to answer from looks."`
 

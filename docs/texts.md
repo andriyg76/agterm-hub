@@ -4,12 +4,13 @@ What the hub tells the supervisor and the sessions stands in text files that are
 same name in the `texts` folder of your settings takes the place of the built-in one. A change counts from the next text
 on; the supervisor reads its rules when it starts.
 
-A text of yours that has an error is left out: the log says why, and the built-in one is used.
+A text of yours that has an error is left out: the log says why, and the built-in one is used. The three
+`judge-` texts are the exception.
 
 ## How they are written
 
 They are Markdown or plain text with [placeholders of Go templates](https://pkg.go.dev/text/template). These work in
-every text:
+every text but the two `summary-` and the three `judge-` ones:
 
 | Placeholder | What it gives |
 |---|---|
@@ -99,7 +100,21 @@ These two are used as they are, with no placeholders.
 | `judge-gitlab.md` | the same for an issue at GitLab |
 | `judge-jev.yaml` | the questions the service jev answers in place of an agent |
 
-These three are used as they are, with no placeholders.
+The placeholders above do not work here. These do, and no others:
+
+| Placeholder | Where | What it gives |
+|---|---|---|
+| `{{.Login}}` | both `.md` files | your login at that forge |
+| `{{.Entry}}` | `instructions` in `judge-jev.yaml` | the entry that the question is about |
+| `{{.After}}` | the same | the entries of people after it |
+| `{{.By}}` | the same | who dealt with it |
+
+In `judge-jev.yaml` only `instructions` are filled, and a value that a question has no use for is empty. The names of
+its questions and criteria are fixed.
+
+An error in one of these texts, such as another placeholder or a `{{` that is meant as text, does not bring the
+built-in one back. Until it is mended the check of that forge fails, and the page says that the text for the judge
+cannot be read. With a wrong placeholder in `judge-jev.yaml` the items are read and stay unjudged.
 
 ## Parts
 

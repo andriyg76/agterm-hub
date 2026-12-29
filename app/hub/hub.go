@@ -1,0 +1,248 @@
+// Package hub is the running server: it holds the windows that have a hub, and puts the other packages together for them.
+//
+// One process serves all windows of this Mac and is the only writer of the record. Hooks and commands reach it through a
+// socket in the state folder, the pages through a port of 127.0.0.1, each with a token of its own. It ends some time
+// after its last window did, and the key or a start of agterm starts the next one.
+package hub
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	log "github.com/go-pkgz/lgr"
+
+	"github.com/umputun/agterm-hub/app/agterm"
+	"github.com/umputun/agterm-hub/app/board"
+	"github.com/umputun/agterm-hub/app/config"
+	"github.com/umputun/agterm-hub/app/ctl"
+	"github.com/umputun/agterm-hub/app/forge"
+	"github.com/umputun/agterm-hub/app/hooks"
+	"github.com/umputun/agterm-hub/app/sessions"
+	"github.com/umputun/agterm-hub/app/store"
+	"github.com/umputun/agterm-hub/app/summary"
+	"github.com/umputun/agterm-hub/app/transcript"
+	"github.com/umputun/agterm-hub/app/web"
+	"github.com/umputun/agterm-hub/app/words"
+)
+
+const (
+	tick       = time.Second
+	emptyFor   = 5 * time.Minute // without a window until the server ends
+	leaveTime  = 10 * time.Second
+	factsEvery = 2 * time.Second
+	againEvery = 5 * time.Second // between two looks for an agterm that did not answer
+
+	// Record is the file of the record in the state folder
+	Record = "hub.db"
+
+	lockFile = "server.lock"
+)
+
+// ErrRunning says that another server has this state folder.
+var ErrRunning = errors.New("agterm-hub runs already")
+
+// Params are what a Server works with.
+type Params struct {
+	Folder  string // the state folder
+	Home    string // the home folder of the user
+	Machine string // the name of this Mac in the record
+	Program string // the hub as the sessions and their hooks call it
+	Version string // of this program. A client with another one has the server end, so that an update takes effect
+	Config  *config.Config
+	Run     forge.Runner // starts gh, glab, git and the models that judge or write a summary
+	Client  forge.Doer   // asks what has no program
+}
+
+// Server has all windows.
+type Server struct {
+	Params
+	agterms   agterms
+	store     *store.Store
+	words     *words.Words
+	broker    *hooks.Broker
+	sessions  *sessions.Sessions
+	logs      *transcript.Reader
+	forges    *forge.Manager
+	summaries *summary.Writer
+	base      string          // address of the page, without a token
+	life      context.Context // ends with the server
+	running   sync.WaitGroup  // the windows
+	stop      func()          // has the server end
+
+	opening sync.Mutex // held while a hub is looked for or made, so that two presses make one
+
+	mu      sync.RWMutex
+	windows map[string]*window
+	waiting map[string]store.Hub // those whose agterm did not answer yet
+	since   time.Time            // when the last window ended, or the server started
+	taken   bool                 // the recorded hubs were looked for
+}
+
+// Paths in the state folder.
+func (p Params) path(name string) string { return filepath.Join(p.Folder, name) }
+
+// Socket is where the server of a state folder listens.
+func Socket(folder string) string { return filepath.Join(folder, "hub.sock") }
+
+// Run serves until the context ends, or until no window has had a hub for a while. It is ErrRunning when another
+// server has the state folder.
+func Run(ctx context.Context, p Params) (err error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if err = os.MkdirAll(p.Folder, 0o700); err != nil {
+		return fmt.Errorf("make the state folder: %w", err)
+	}
+	unlock, err := lock(p.path(lockFile))
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	s := &Server{Params: p, life: ctx, stop: cancel, windows: map[string]*window{}, waiting: map[string]store.Hub{}, since: time.Now()}
+	if err = s.open(ctx); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, s.close()) }()
+
+	pages, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+	if err != nil {
+		return fmt.Errorf("open a port for the page: %w", err)
+	}
+	s.base = "http://" + pages.Addr().String() + "/?t="
+	page, err := web.NewPage(filepath.Join(p.Home, agtermSettings), s.pageSettings)
+	if err != nil {
+		return errors.Join(err, pages.Close())
+	}
+	// a hook that asks before its window is there would take it that there is no hub
+	s.resume(ctx)
+	socket, err := ctl.Listen(ctx, Socket(p.Folder))
+	if err != nil {
+		return errors.Join(err, pages.Close())
+	}
+	log.Printf("[INFO] agterm-hub %s runs at %s", p.Version, s.base)
+
+	ends := make(chan error, 3)
+	var parts sync.WaitGroup
+	part := func(run func() error) { parts.Go(func() { ends <- run() }) }
+	part(func() error { return web.New(s.byToken, page, preferences{s.Config, s.words}).Run(ctx, pages) })
+	part(func() error { return ctl.Serve(ctx, socket, s) })
+	part(func() error { return s.watch(ctx) })
+	parts.Go(func() { s.tellFacts(ctx) })
+	parts.Go(func() { s.summaries.Run(ctx) })
+	err = <-ends
+	cancel()
+	s.leave(&parts)
+	return err
+}
+
+// leave gives what is at work some time to end, such as a session that is being opened.
+func (s *Server) leave(parts *sync.WaitGroup) {
+	done := make(chan struct{})
+	go func() {
+		parts.Wait()
+		s.running.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(leaveTime):
+		log.Printf("[WARN] the server ends while something is still at work")
+	}
+}
+
+func (s *Server) open(ctx context.Context) error {
+	var err error
+	if s.store, err = store.Open(ctx, s.path(Record), s.Machine); err != nil {
+		return err //nolint:wrapcheck // it says what it did
+	}
+	s.words = words.New(s.Config, s.Program)
+	s.forges, err = forge.New(ctx, forge.Options{Database: s.path("items.db"), Pictures: s.path("pictures"), Run: s.Run, Client: s.Client,
+		Settings: s.forgeSettings(), Text: s.Config.Text, Drafted: s.drafted})
+	if err != nil {
+		return errors.Join(err, s.store.Close())
+	}
+	s.broker = hooks.New(hooks.Params{Store: s.store, Words: s.words, Path: s.path("panes.json"), Serves: s.serves, Now: store.Now, After: s.delivered})
+	s.logs = transcript.New(labels, reported(s.Program))
+	s.sessions = sessions.New(sessions.Params{Agterm: func(socket string) sessions.Agterm { return s.agterms.at(socket) }, Settings: s.Config.Settings,
+		Hooks: s.broker, Words: s.words, Folder: s.Folder, Home: s.Home})
+	s.summaries = summary.New(s.Run, s.Config, s.summarySettings)
+	return nil
+}
+
+func (s *Server) close() error { return errors.Join(s.forges.Close(), s.store.Close()) }
+
+// watch does what is due each second, and returns when no window has had a hub for a while.
+func (s *Server) watch(ctx context.Context) error {
+	ticker := time.NewTicker(tick)
+	defer ticker.Stop()
+	settings := newWatched(s.Config, func() { s.forges.Set(s.forgeSettings()) })
+	looked := time.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+		}
+		settings.look()
+		s.forges.Tick()
+		if time.Since(looked) >= againEvery {
+			s.resume(ctx)
+			looked = time.Now()
+		}
+		if s.empty() {
+			log.Printf("[INFO] no window has a hub any more")
+			return nil
+		}
+	}
+}
+
+func (s *Server) empty() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.windows) == 0 && time.Since(s.since) >= emptyFor
+}
+
+// tellFacts reads how the finished tasks ran, which can take a while for a long transcript.
+func (s *Server) tellFacts(ctx context.Context) {
+	ticker := time.NewTicker(factsEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		for _, w := range s.all() {
+			for more := true; more && ctx.Err() == nil; {
+				var err error
+				if more, err = w.TellFacts(ctx); err != nil && ctx.Err() == nil {
+					log.Printf("[WARN] tell how the tasks of window %s ran: %v", w.hub.Window, err)
+				}
+			}
+		}
+	}
+}
+
+func token() string {
+	data := make([]byte, 32)
+	_, _ = rand.Read(data) // it never fails
+	return base64.RawURLEncoding.EncodeToString(data)
+}
+
+var (
+	_ ctl.Handler    = (*Server)(nil)
+	_ web.Window     = (*board.Window)(nil)
+	_ forge.Doer     = (*http.Client)(nil)
+	_ board.Agterm   = (*agterm.Client)(nil)
+	_ board.Center   = (*sessions.Center)(nil)
+	_ board.Items    = (*forge.Manager)(nil)
+	_ board.Sessions = (*sessions.Sessions)(nil)
+)

@@ -16,8 +16,8 @@ import (
 	"gopkg.in/ini.v1"
 )
 
-// fileName is the settings file in the user's folder.
-const fileName = "config"
+// File is the settings file in the user's folder.
+const File = "config"
 
 //go:embed defaults
 var defaults embed.FS
@@ -29,12 +29,6 @@ type Config struct {
 	mu   sync.RWMutex
 	opts []Option
 	set  Settings
-}
-
-// Text is a built-in text and whether the user has his own.
-type Text struct {
-	Name string `json:"name"`
-	Own  bool   `json:"own"`
 }
 
 // Load reads the folder, which need not be there. It writes nothing.
@@ -51,7 +45,7 @@ func (c *Config) Dir() string { return c.dir }
 
 // Reload reads the settings file again. On an error the settings stay as they were.
 func (c *Config) Reload() error {
-	path := filepath.Join(c.dir, fileName)
+	path := filepath.Join(c.dir, File)
 	data, err := os.ReadFile(path) //nolint:gosec // the user's own folder
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("read settings: %w", err)
@@ -96,7 +90,7 @@ func (c *Config) Set(name string, value *string) error {
 		}
 		line = name + " = " + quoted(cleaned)
 	}
-	path := filepath.Join(c.dir, fileName)
+	path := filepath.Join(c.dir, File)
 	data, err := os.ReadFile(path) //nolint:gosec // the user's own folder
 	if errors.Is(err, fs.ErrNotExist) {
 		data, err = []byte(template()), nil
@@ -109,26 +103,11 @@ func (c *Config) Set(name string, value *string) error {
 	if err != nil {
 		return fmt.Errorf("read settings from %s: %w", path, err)
 	}
-	if err := c.write(fileName, []byte(changed)); err != nil {
+	if err := c.write(File, []byte(changed)); err != nil {
 		return err
 	}
 	c.opts, c.set = opts, settingsOf(opts)
 	return nil
-}
-
-// Texts are the names of all texts that can be replaced, sorted.
-func (c *Config) Texts() []Text {
-	res := []Text{}
-	_ = fs.WalkDir(defaults, "defaults", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		name := strings.TrimPrefix(path, "defaults/")
-		_, statErr := os.Stat(filepath.Join(c.dir, filepath.FromSlash(name)))
-		res = append(res, Text{Name: name, Own: statErr == nil})
-		return nil
-	})
-	return res
 }
 
 // Text is the user's own text of that name, else the built-in one. A file of the user that is empty counts as empty.
@@ -173,8 +152,8 @@ func (c *Config) SetText(name string, text *string) error {
 // Export writes the settings with all built-in values commented out, and every built-in text, into a folder. It
 // leaves files that are there alone and names those it wrote.
 func (c *Config) Export(dir string) ([]string, error) {
-	files := map[string]string{fileName: template()}
-	names := []string{fileName}
+	files := map[string]string{File: template()}
+	names := []string{File}
 	for _, t := range c.Texts() {
 		text, err := c.Builtin(t.Name)
 		if err != nil {

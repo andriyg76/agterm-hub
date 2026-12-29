@@ -363,14 +363,6 @@ func (s *Server) placeRoutes(r *routegroup.Bundle) {
 		return win.BringUp(ctx, req.Task, req.Front == nil || *req.Front)
 	}))
 	r.HandleFunc("POST /opened", act(s, func(ctx context.Context, win Window, req wish) error { return win.BroughtUp(ctx, req.Wish) }))
-	r.HandleFunc("POST /show", act(s, func(_ context.Context, win Window, _ noArgs) error {
-		win.Show()
-		return nil
-	}))
-	r.HandleFunc("POST /restore", act(s, func(_ context.Context, win Window, _ noArgs) error {
-		win.Restore()
-		return nil
-	}))
 }
 
 var repoName = regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)

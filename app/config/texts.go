@@ -1,0 +1,82 @@
+package config
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+// Text is a built-in text the user can replace.
+type Text struct {
+	Name  string `json:"name"`
+	Group string `json:"group"`
+	About string `json:"about"`
+	Own   bool   `json:"own"` // the user has a file of that name
+}
+
+const (
+	textsSupervisor = "The supervisor"
+	textsWork       = "A session at work"
+	textsTyped      = "With a text you type"
+	textsBeside     = "Tasks at the same time"
+	textsForge      = "A task from GitHub, GitLab or Gitea"
+	textsCard       = "The card of a review and of a long command"
+	textsJudge      = "What needs you on GitHub and GitLab"
+	textsParts      = "Parts"
+)
+
+// texts are in the order of docs/texts.md, with its words.
+var texts = []Text{
+	{Name: "texts/supervisor.md", Group: textsSupervisor, About: "the rules of the Claude under the page: its commands, what is work and what is a question"},
+	{Name: "texts/chat.md", Group: textsSupervisor, About: "the subagent that answers the questions of one chat, with the head Claude Code wants in such a file"},
+	{Name: "texts/report.md", Group: textsWork, About: "a new task: the commands that say where it stands, how to ask, how to finish"},
+	{Name: "texts/followed.md", Group: textsWork, About: "a session that was at work already and was added to the page"},
+	{Name: "texts/joined.md", Group: textsWork, About: "a session another program opened and added: it is asked for its result alone"},
+	{Name: "texts/continues.md", Group: textsWork, About: "a completed task that goes on in a new session. Ends with `report.md`"},
+	{Name: "texts/passed-on.md", Group: textsWork, About: "the same, for a text the supervisor passed on. Ends with `continues.md`"},
+	{Name: "texts/resumed.md", Group: textsWork, About: "a paused task that goes on in the same conversation"},
+	{Name: "texts/past.md", Group: textsWork, About: "stands before the record of another task that a session looks up"},
+	{Name: "texts/read-all.md", Group: textsWork, About: "stands before a record too long to be shown at once"},
+	{Name: "texts/decide.md", Group: textsWork, About: "what autopilot answers when the session recommended nothing"},
+	{Name: "texts/answer-first.md", Group: textsTyped, About: "asks for an answer on the page before the work"},
+	{Name: "texts/own-task.md", Group: textsTyped, About: "when such a text is a task of its own"},
+	{Name: "texts/skill.md", Group: textsTyped, About: "added when the text has a `/name`"},
+	{Name: "texts/forwarded.md", Group: textsTyped, About: "what a text is that the supervisor passed on, right after its label"},
+	{Name: "texts/neighbor.md", Group: textsBeside, About: "tells two tasks of each other, and how they settle who goes first"},
+	{Name: "texts/neighbor-again.md", Group: textsBeside, About: "stands after the first line of `neighbor.md` for each further task in one mail"},
+	{Name: "texts/tell.md", Group: textsBeside, About: "brings what the session of one task writes to that of another one"},
+	{Name: "texts/handed.md", Group: textsBeside, About: "a new task that the session of another one opened, since you asked for it there. Ends with `report.md`"},
+	{Name: "texts/review-item.md", Group: textsForge, About: "what a task starts with that reviews a PR. It stands there as your words, so it can call a skill of yours: `/my-review {{.Link}}`"},
+	{Name: "texts/work-item.md", Group: textsForge, About: "the same for an issue to work on"},
+	{Name: "texts/typed-item.md", Group: textsForge, About: "goes with words you typed at an item. Ends with `report.md`"},
+	{Name: "texts/summary-review.md", Group: textsCard, About: "how the Claude without tools says what a review is about"},
+	{Name: "texts/summary-command.md", Group: textsCard, About: "how it says what a command does that waits for your yes"},
+	{Name: "texts/judge-github.md", Group: textsJudge, About: "how an agent decides whether an item at GitHub needs you"},
+	{Name: "texts/judge-gitlab.md", Group: textsJudge, About: "the same for an issue at GitLab"},
+	{Name: "texts/judge-jev.yaml", Group: textsJudge, About: "the questions the service jev answers in place of an agent"},
+	{Name: "texts/parts/stage.md", Group: textsParts, About: "the command `stage`"},
+	{Name: "texts/parts/plan.md", Group: textsParts, About: "the command `plan`"},
+	{Name: "texts/parts/left.md", Group: textsParts, About: "what `--left` means"},
+	{Name: "texts/parts/moved.md", Group: textsParts, About: "the command `moved`"},
+	{Name: "texts/parts/outcome.md", Group: textsParts, About: "when a result is `--good` or `--bad`"},
+	{Name: "texts/parts/complete.md", Group: textsParts, About: "what keeps a task open and what does not"},
+	{Name: "texts/parts/answer.md", Group: textsParts, About: "when a result is an `--answer`"},
+	{Name: "texts/parts/confirm.md", Group: textsParts, About: "how to ask for an approval"},
+	{Name: "texts/parts/new-task.md", Group: textsParts, About: "that a later text can be a task of its own"},
+	{Name: "texts/parts/other-work.md", Group: textsParts, About: "how to tell such a text, and the command that opens the task"},
+	{Name: "texts/parts/commands.md", Group: textsParts, About: "commands in a text are marked as code"},
+	{Name: "texts/parts/pictures.md", Group: textsParts, About: "how to show a picture on the page"},
+}
+
+// Texts are all texts that can be replaced.
+func (c *Config) Texts() []Text {
+	res := make([]Text, 0, len(texts))
+	for _, t := range texts {
+		_, err := os.Stat(filepath.Join(c.dir, filepath.FromSlash(t.Name)))
+		// one that cannot be looked at is there, and Text says what is wrong with it
+		t.Own = !errors.Is(err, fs.ErrNotExist)
+		res = append(res, t)
+	}
+	return res
+}
