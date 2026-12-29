@@ -80,11 +80,11 @@ What the hub tells the agents can be changed too, see [texts](texts.md).
 | `gitea-hosts` | list |  | Hosts that run Gitea or Forgejo. |
 | `checkout-folders` | list |  | Folders with git checkouts, also some levels down. An item whose checkout is there can be started with no session open near it. They are not offered for other tasks. |
 | `forge-minutes` | 2 to 1440 min | `10` | How often they are read. A press on the time of the last look reads them at once. |
-| `judge` | `claude`, `codex`, `agy`, `jev`, `rules` | `claude` | Who decides whether an item of a public repo at GitHub needs you. The agents read its thread on your subscription, jev is a service that needs a key, and rules go by who wrote last and send nothing anywhere. |
+| `judge` | `claude`, `codex`, `agy`, `jev`, `rules` | `claude` | Who decides whether an item of a public repo at GitHub needs you. The agents read its thread on your subscription, jev is a service of typesafe.ai that needs a key, and rules go by who wrote last and send nothing anywhere. |
 | `judge-private` | `same`, `claude`, `codex`, `agy`, `jev`, `rules` | `same` | The same for private repos at GitHub. With jev as the judge, same is claude, so private threads go to jev only when you choose it here. |
 | `judge-gitlab` | `same`, `claude`, `codex`, `agy`, `jev`, `rules` | `same` | The same for GitLab. With jev as the judge, same is claude. |
 | `judge-models` | list | `claude=haiku` | AGENT=MODEL for each agent that shall not judge with its default model. |
-| `jev-key-file` | text |  | Path of a file that holds the key and nothing else. jev can be chosen as a judge once the file is there. |
+| `jev-key-file` | text |  | Path of a file that holds a key from typesafe.ai and nothing else. jev can be chosen as a judge once the file is there. |
 | `hidden-folder` | text |  | Path of a folder where what you hide at GitHub is kept, one file for each repo, shared with other tools. Empty to keep it in the hub. |
 
 With `hidden-folder` the file of a repo is `github.com/OWNER/REPO.json` in that folder. Its object `hidden` has what is
