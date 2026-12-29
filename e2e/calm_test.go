@@ -24,7 +24,8 @@ type spent struct {
 // calm leaves the list empty, with these tasks of the day.
 func (h *hub) calm(tasks ...ran) (ids []int64) {
 	h.t.Helper()
-	at := func(hours float64) float64 { return store.Now() - hours*3600 }
+	now := store.Now() // one for all, or a task would begin after its first stage
+	at := func(hours float64) float64 { return now - hours*3600 }
 	for n, one := range tasks {
 		session := fmt.Sprintf("S%d", n+1)
 		id := h.work(session, one.title, one.project)
