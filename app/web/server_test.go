@@ -1,0 +1,291 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/umputun/agterm-hub/app/board"
+	"github.com/umputun/agterm-hub/app/store"
+	"github.com/umputun/agterm-hub/app/web/mocks"
+)
+
+const testToken = "secret"
+
+func newServer(t *testing.T, win *mocks.WindowMock) *Server {
+	t.Helper()
+	page, err := NewPage("", func() Forges { return Forges{Gitea: []string{}, Own: []string{}} })
+	require.NoError(t, err)
+	return New(func(token string) (Window, bool) { return win, token == testToken }, page)
+}
+
+func ask(s *Server, method, path, body string, header ...string) *httptest.ResponseRecorder {
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	r := httptest.NewRequest(method, path+sep+"t="+testToken, strings.NewReader(body))
+	r.Host = "127.0.0.1:4000"
+	for i := 0; i+1 < len(header); i += 2 {
+		r.Header.Set(header[i], header[i+1])
+	}
+	w := httptest.NewRecorder()
+	s.http.Handler.ServeHTTP(w, r)
+	return w
+}
+
+func TestServer_OnlyThePageOfAWindowGetsIn(t *testing.T) {
+	win := &mocks.WindowMock{DetailsFunc: func(context.Context, int64) (any, error) { return "in", nil }}
+	s := newServer(t, win)
+	tests := []struct {
+		name, host, token string
+		code              int
+	}{
+		{"own port", "127.0.0.1:4000", testToken, 200},
+		{"port of a phone", "127.0.0.1:65535", testToken, 200},
+		{"a name", "localhost:4000", testToken, 403},
+		{"a name that points here", "evil.example.com:4000", testToken, 403},
+		{"no port", "127.0.0.1", testToken, 403},
+		{"port 0", "127.0.0.1:0", testToken, 403},
+		{"port too high", "127.0.0.1:65536", testToken, 403},
+		{"more after the port", "127.0.0.1:4000.example.com", testToken, 403},
+		{"wrong token", "127.0.0.1:4000", "other", 403},
+		{"no token", "127.0.0.1:4000", "", 403},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, path := range []string{"/api/task", "/nowhere"} {
+				r := httptest.NewRequest(http.MethodGet, path+"?t="+tt.token, http.NoBody)
+				r.Host = tt.host
+				w := httptest.NewRecorder()
+				s.http.Handler.ServeHTTP(w, r)
+				want := tt.code
+				if want == 200 && path == "/nowhere" {
+					want = 404
+				}
+				assert.Equal(t, want, w.Code, path)
+				if want != 200 {
+					var got map[string]string
+					require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+					assert.NotEmpty(t, got["error"])
+				}
+			}
+		})
+	}
+}
+
+func TestServer_StateIsSentOnce(t *testing.T) {
+	tasks := 1
+	var got board.StateQuery
+	win := &mocks.WindowMock{StateFunc: func(_ context.Context, q board.StateQuery) (any, error) {
+		got = q
+		return map[string]int{"tasks": tasks}, nil
+	}}
+	s := newServer(t, win)
+
+	first := ask(s, "GET", "/api/state?chat=3&find=a%20b&whole=3&every=1&task=7", "")
+	assert.Equal(t, 200, first.Code)
+	assert.Equal(t, board.StateQuery{Chat: 3, Find: "a b", Whole: 3, Every: true, Task: 7}, got)
+	assert.JSONEq(t, `{"tasks":1}`, first.Body.String())
+	tag := first.Header().Get("ETag")
+
+	same := ask(s, "GET", "/api/state", "", "If-None-Match", tag)
+	assert.Equal(t, 304, same.Code)
+	assert.Empty(t, same.Body.String())
+	assert.Equal(t, tag, same.Header().Get("ETag"))
+
+	tasks = 2
+	changed := ask(s, "GET", "/api/state", "", "If-None-Match", tag)
+	assert.Equal(t, 200, changed.Code)
+	assert.JSONEq(t, `{"tasks":2}`, changed.Body.String())
+}
+
+type typedError struct{ final bool }
+
+func (typedError) Error() string { return "the prompt changed" }
+func (e typedError) Final() bool { return e.final }
+
+func TestServer_SaysWhyItRefused(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		code int
+		body string
+	}{
+		{"for the user", fmt.Errorf("drop: %w", store.RefusedError("That task has a session")), 409, `{"error":"That task has a session"}`},
+		{"no such task", board.MissingError("There is no task 7 in this window"), 404, `{"error":"There is no task 7 in this window"}`},
+		{"something was typed", typedError{final: true}, 409, `{"error":"the prompt changed","final":true}`},
+		{"nothing was typed", typedError{}, 409, `{"error":"the prompt changed","final":false}`},
+		{"a failure", errors.New("disk full"), 500, `{"error":"disk full"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			win := &mocks.WindowMock{DropFunc: func(context.Context, int64) error { return tt.err }}
+			w := ask(newServer(t, win), "POST", "/api/drop", `{"task":7}`)
+			assert.Equal(t, tt.code, w.Code)
+			assert.JSONEq(t, tt.body, w.Body.String())
+			assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		})
+	}
+}
+
+func TestServer_RefusesWhatThePageNeverSends(t *testing.T) {
+	s := newServer(t, &mocks.WindowMock{})
+	tests := []struct {
+		name, path, body string
+		code             int
+	}{
+		{"no body", "/api/drop", "", 400},
+		{"too much", "/api/drop", `{"x":"` + strings.Repeat("a", bodyMax) + `"}`, 400},
+		{"no object", "/api/drop", `[1]`, 400},
+		{"no number", "/api/drop", `{"task":"7"}`, 400},
+		{"unknown path", "/api/nothing", `{}`, 404},
+		{"unknown view", "/api/draft", `{"view":"feedback","text":"a"}`, 400},
+		{"an item with a task", "/api/draft", `{"view":"attention","text":"a","task":1}`, 400},
+		{"a text to an item", "/api/send", `{"view":"attention","text":"a","chat":1}`, 400},
+		{"unknown choice for autopilot", "/api/send", `{"view":"tasks","text":"a","pilot":2}`, 400},
+		{"unknown pick", "/api/stop", `{"task":1,"pick":"kill"}`, 400},
+		{"unknown time", "/api/snooze", `{"tasks":[1],"length":"3h"}`, 400},
+		{"unknown place", "/api/place", `{"view":"feedback"}`, 400},
+		{"a relative path", "/api/file", `{"path":"notes.md"}`, 400},
+		{"no web address", "/api/web", `{"url":"file:///etc/hosts"}`, 400},
+		{"no revmux page", "/api/revmux", `{"url":"http://127.0.0.1:80/ABCDEFGHIJKLMNOPQRSTUVWXYZ/more"}`, 400},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := ask(s, "POST", tt.path, tt.body)
+			assert.Equal(t, tt.code, w.Code, w.Body.String())
+		})
+	}
+}
+
+func TestServer_OneTaskAndSeveral(t *testing.T) {
+	win := &mocks.WindowMock{
+		StartAgainFunc: func(context.Context, int64) error { return nil },
+		GoOnFunc:       func(context.Context, []int64) []board.Refusal { return nil },
+		StopOneFunc:    func(context.Context, board.Stop, string) error { return nil },
+		StopFunc: func(context.Context, []board.Stop, string) []board.Refusal {
+			return []board.Refusal{{Task: 2, Error: "no"}}
+		},
+		ChoosePilotFunc:  func(context.Context, int64, bool) (bool, error) { return true, nil },
+		ChoosePilotsFunc: func(context.Context, []int64, bool) []board.Refusal { return nil },
+		BeginFunc:        func(context.Context, int64, string, int) error { return nil },
+		BeginAllFunc: func(context.Context, []int64, string, int) []board.Refusal {
+			return []board.Refusal{{Item: 5, Error: "Nothing to send"}}
+		},
+	}
+	s := newServer(t, win)
+	tests := []struct{ path, body, want string }{
+		{"/api/again", `{"task":1}`, `{"ok":true}`},
+		{"/api/again", `{"tasks":[1,2]}`, `{"refused":[]}`},
+		{"/api/stop", `{"task":1,"pick":"stop","session":"S","conversation":"C","parent":"P"}`, `{"ok":true}`},
+		{"/api/stop", `{"tasks":[{"task":2}],"pick":"pause"}`, `{"refused":[{"task":2,"error":"no"}]}`},
+		{"/api/pilot", `{"task":1,"on":false}`, `{"late":true}`},
+		{"/api/pilot", `{"tasks":[],"on":true}`, `{"refused":[]}`},
+		{"/api/begin", `{"item":5,"text":""}`, `{"ok":true}`},
+		{"/api/begin", `{"items":[5],"text":" ","pilot":1}`, `{"refused":[{"item":5,"error":"Nothing to send"}]}`},
+	}
+	for _, tt := range tests {
+		w := ask(s, "POST", tt.path, tt.body)
+		assert.Equal(t, 200, w.Code, tt.path)
+		assert.JSONEq(t, tt.want, w.Body.String(), tt.path)
+	}
+	assert.Equal(t, board.Stop{Task: 1, Session: "S", Conversation: "C", Parent: "P"}, win.StopOneCalls()[0].Task)
+}
+
+func TestServer_AnAnswerTakesTheTaskOverFirst(t *testing.T) {
+	var order []string
+	fail := false
+	win := &mocks.WindowMock{
+		TakeOverFunc: func(task int64) { order = append(order, fmt.Sprintf("take over %d", task)) },
+		AnswerFunc: func(_ context.Context, req board.Answer) (string, error) {
+			order = append(order, "answer")
+			if fail {
+				return "", store.RefusedError("An answer is on its way there already")
+			}
+			return "sent", nil
+		},
+		AnsweredFunc: func(_ context.Context, task int64) { order = append(order, fmt.Sprintf("answered %d", task)) },
+		SendFunc:     func(context.Context, board.Send) (int64, error) { return 4, nil },
+	}
+	s := newServer(t, win)
+
+	w := ask(s, "POST", "/api/answer", `{"task":7,"key":"k","picks":[{"choices":[1]}]}`)
+	assert.JSONEq(t, `{"result":"sent"}`, w.Body.String())
+	assert.Equal(t, []string{"take over 7", "answer", "answered 7"}, order)
+	assert.Equal(t, []board.Pick{{Choices: []int{1}}}, win.AnswerCalls()[0].Req.Picks)
+
+	order, fail = nil, true
+	assert.Equal(t, 409, ask(s, "POST", "/api/answer", `{"task":7,"key":"k","choice":0}`).Code)
+	assert.Equal(t, []string{"take over 7", "answer"}, order)
+	assert.Nil(t, win.AnswerCalls()[1].Req.Picks)
+
+	order = nil
+	w = ask(s, "POST", "/api/send", `{"view":"chat","text":"hi","chat":4}`)
+	assert.JSONEq(t, `{"chat":4}`, w.Body.String())
+	assert.Empty(t, order)
+}
+
+func TestServer_BringUpIsInFrontUnlessToldOtherwise(t *testing.T) {
+	win := &mocks.WindowMock{BringUpFunc: func(context.Context, int64, bool) error { return nil }}
+	s := newServer(t, win)
+	ask(s, "POST", "/api/open-task", `{"task":3}`)
+	ask(s, "POST", "/api/open-task", `{"task":3,"front":false}`)
+	assert.True(t, win.BringUpCalls()[0].Front)
+	assert.False(t, win.BringUpCalls()[1].Front)
+}
+
+func TestServer_Pictures(t *testing.T) {
+	win := &mocks.WindowMock{
+		ImageFunc: func(name string) (board.Picture, bool) {
+			return board.Picture{Data: []byte("png"), Type: "image/png"}, name == "1-1.png"
+		},
+		SaveImageFunc: func(_ context.Context, data []byte) (string, error) { return "/pictures/" + string(data), nil },
+		ItemPictureFunc: func(context.Context, int64, string) (board.Picture, error) {
+			return board.Picture{Data: []byte("<svg>"), Type: "image/gif"}, nil
+		},
+	}
+	s := newServer(t, win)
+	w := ask(s, "GET", "/api/image?name=1-1.png", "")
+	assert.Equal(t, "image/png", w.Header().Get("Content-Type"))
+	assert.Equal(t, "png", w.Body.String())
+	assert.Equal(t, 404, ask(s, "GET", "/api/image?name=../x", "").Code)
+	assert.JSONEq(t, `{"path":"/pictures/data"}`, ask(s, "POST", "/api/image", "data").Body.String())
+	assert.Equal(t, 400, ask(s, "POST", "/api/image", strings.Repeat("a", imageMax+1)).Code)
+	w = ask(s, "GET", "/api/item-image?id=1&at=x", "")
+	assert.Equal(t, "nosniff", w.Header().Get("X-Content-Type-Options"))
+	assert.Equal(t, "image/gif", w.Header().Get("Content-Type"))
+}
+
+func TestServer_RunEndsWithItsContext(t *testing.T) {
+	win := &mocks.WindowMock{PlaceFunc: func(context.Context) (store.Place, error) { return store.NewPlace("W"), nil }}
+	s := newServer(t, win)
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx, listener) }()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+listener.Addr().String()+"/?t="+testToken, http.NoBody)
+	require.NoError(t, err)
+	res, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer res.Body.Close()
+	html, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+	assert.Equal(t, 200, res.StatusCode)
+	assert.Contains(t, string(html), `"tasks_sorted":true`)
+
+	cancel()
+	require.NoError(t, <-done)
+}

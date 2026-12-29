@@ -1,0 +1,86 @@
+package web
+
+import (
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/umputun/agterm-hub/app/store"
+)
+
+//go:embed page
+var files embed.FS
+
+// the places in the page that are filled at each load
+const (
+	shiftPlace  = "/*__SIDEBAR_SHIFT__*/5"
+	placePlace  = "/*__PLACE__*/{}"
+	forgesPlace = "/*__FORGES__*/{}"
+)
+
+// Forges is what the page knows of hosts and accounts.
+type Forges struct {
+	Gitea []string `json:"gitea"`
+	Own   []string `json:"own"` // accounts left out of the name of a repo
+}
+
+// Page is the page with its libraries in it, but for what changes from load to load.
+type Page struct {
+	html     string
+	settings string
+	forges   func() Forges
+}
+
+// NewPage reads the built-in page. agtermSettings is the settings file of agterm, whose shade of the sidebar the page takes.
+func NewPage(agtermSettings string, forges func() Forges) (*Page, error) {
+	data, err := files.ReadFile("page/agterm-hub.html")
+	if err != nil {
+		return nil, fmt.Errorf("read the page: %w", err)
+	}
+	html := string(data)
+	for name, file := range map[string]string{"MARKDOWN_IT": "markdown-it-14.1.0.min.js", "HIGHLIGHT": "highlight-11.11.1.min.js"} {
+		lib, err := files.ReadFile("page/" + file)
+		if err != nil {
+			return nil, fmt.Errorf("read a library of the page: %w", err)
+		}
+		if strings.Contains(strings.ToLower(string(lib)), "</script") {
+			return nil, errors.New(file + " contains </script and cannot be put into the page")
+		}
+		html = strings.Replace(html, "/*__"+name+"__*/", string(lib), 1)
+	}
+	for _, place := range []string{shiftPlace, placePlace, forgesPlace} {
+		if strings.Count(html, place) != 1 {
+			return nil, errors.New("the page has no single place for " + place)
+		}
+	}
+	return &Page{html: html, settings: agtermSettings, forges: forges}, nil
+}
+
+// render fills in what is of this load. json.Marshal escapes "<", so nothing in it can end the script.
+func (p *Page) render(place store.Place) ([]byte, error) {
+	at, err := json.Marshal(place)
+	if err != nil {
+		return nil, fmt.Errorf("write the place: %w", err)
+	}
+	forges, err := json.Marshal(p.forges())
+	if err != nil {
+		return nil, fmt.Errorf("write the forges: %w", err)
+	}
+	return []byte(strings.NewReplacer(shiftPlace, strconv.Itoa(p.shift()), placePlace, string(at), forgesPlace, string(forges)).Replace(p.html)), nil
+}
+
+// shift is how dark agterm's sidebar is: 5 is the background of the theme, 10 the darkest, 0 the lightest.
+func (p *Page) shift() int {
+	var set struct {
+		Shift *float64 `json:"sidebarBackgroundShift"`
+	}
+	data, err := os.ReadFile(p.settings)
+	if err != nil || json.Unmarshal(data, &set) != nil || set.Shift == nil {
+		return 5
+	}
+	return int(min(10, max(0, *set.Shift)))
+}
