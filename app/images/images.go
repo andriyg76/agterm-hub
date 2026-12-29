@@ -152,7 +152,7 @@ func (im *Images) Keep(line store.Entry, project string) {
 		return
 	}
 	folders := im.temps
-	if project != "" && !under(im.home, project) {
+	if filepath.IsAbs(project) && filepath.IsAbs(im.home) && !under(im.home, filepath.Clean(project)) {
 		folders = append(slices.Clone(folders), strings.TrimSuffix(project, "/")+"/")
 	}
 	tried := []string{}
@@ -202,7 +202,7 @@ func (im *Images) write(stem string, data []byte) (string, error) {
 	case bytes.HasPrefix(data, []byte("\xff\xd8\xff")):
 		kind = "jpg"
 	default:
-		return "", errKind //nolint:wrapcheck // the user reads it as it is
+		return "", errKind
 	}
 	if err := os.MkdirAll(im.dir, 0o700); err != nil {
 		return "", fmt.Errorf("make the folder for pictures: %w", err)

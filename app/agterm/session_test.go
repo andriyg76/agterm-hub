@@ -98,6 +98,7 @@ func TestClient_ArrangesSessions(t *testing.T) {
 	require.NoError(t, c.HideScratch(ctx, window, second))
 	require.NoError(t, c.OpenHUD(ctx, HUD{Window: window, Session: second, Message: "answer here"}))
 	require.EqualError(t, c.FocusPane(ctx, window, first, Left), "session has no split")
+	require.EqualError(t, c.FocusPane(ctx, window, second, Scratch), "no such pane: scratch")
 
 	all := app.Sessions()
 	assert.Equal(t, []string{second, first}, []string{all[0].ID, all[1].ID})

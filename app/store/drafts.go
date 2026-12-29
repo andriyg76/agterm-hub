@@ -13,7 +13,8 @@ type Box struct {
 	Task   int64 // 0 in the box for new work
 }
 
-func (d Draft) box() Box { return Box{Window: d.Window, View: d.View, Chat: d.Chat, Task: d.Task} }
+// Box names the box of a draft.
+func (d Draft) Box() Box { return Box{Window: d.Window, View: d.View, Chat: d.Chat, Task: d.Task} }
 
 // Draft is the unsent text of a box, empty when none was saved.
 func (s *Store) Draft(ctx context.Context, b Box) (Draft, error) {

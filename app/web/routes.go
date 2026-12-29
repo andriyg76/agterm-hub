@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/go-pkgz/routegroup"
 
@@ -341,7 +343,7 @@ func (s *Server) placeRoutes(r *routegroup.Bundle) {
 	r.HandleFunc("POST /web", act(s, func(ctx context.Context, win Window, req placeArgs) error {
 		// url.Parse makes the scheme lowercase and refuses control characters
 		at, err := url.Parse(req.URL)
-		if err != nil || at.Scheme != "http" && at.Scheme != "https" || at.Host == "" {
+		if err != nil || at.Scheme != "http" && at.Scheme != "https" || at.Hostname() == "" || strings.ContainsFunc(req.URL, unicode.IsSpace) {
 			return malformedError("only web addresses open here")
 		}
 		return win.OpenWeb(ctx, at.String())
@@ -391,7 +393,8 @@ func (s *Server) itemRoutes(r *routegroup.Bundle) {
 		return done{OK: true}, win.Begin(ctx, req.Item, req.Text, req.Pilot)
 	}))
 	r.HandleFunc("POST /review-link", act(s, func(ctx context.Context, win Window, req board.Linked) error {
-		if !repoName.MatchString(req.Repo) || !slices.Contains([]string{"pull", "issues", "discussions"}, req.Kind) || req.Number < 1 {
+		owner, name, _ := strings.Cut(req.Repo, "/")
+		if !repoName.MatchString(req.Repo) || strings.Trim(owner, ".") == "" || strings.Trim(name, ".") == "" || !slices.Contains([]string{"pull", "issues", "discussions"}, req.Kind) || req.Number < 1 {
 			return malformedError("no such item")
 		}
 		return win.ReviewLink(ctx, req)

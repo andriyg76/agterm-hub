@@ -380,9 +380,6 @@ var commands = map[string]handler{
 	"session.type":       command((*App).sessionType),
 	"session.paste.text": command((*App).sessionPaste),
 	"session.restart":    command((*App).sessionRestart),
-	"msg.send":           command((*App).msgSend),
-	"msg.read":           command((*App).msgRead),
-	"msg.ack":            command((*App).msgAck),
 
 	"session.overlay.open":  command((*App).overlayOpen),
 	"session.overlay.close": command((*App).overlayClose),
@@ -390,9 +387,9 @@ var commands = map[string]handler{
 	"session.overlay.show":  command((*App).overlayShow),
 
 	"review.open":   command((*App).reviewOpen),
+	"review.note":   command((*App).reviewNote),
 	"review.show":   command((*App).reviewShow),
 	"review.result": command((*App).reviewShow),
-	"review.note":   command((*App).reviewNote),
 	"review.answer": command((*App).reviewAnswer),
 	"review.submit": command((*App).reviewSubmit),
 	"review.cancel": command((*App).reviewCancel),

@@ -269,7 +269,7 @@ func (s *Store) Reply(ctx context.Context, d Draft, goesOn string) (string, erro
 		if id, err = c.reply(d, "", goesOn); err != nil {
 			return err
 		}
-		return c.empty(d.box())
+		return c.empty(d.Box())
 	})
 	return id, err
 }

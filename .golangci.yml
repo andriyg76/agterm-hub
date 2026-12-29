@@ -61,6 +61,7 @@ linters:
       disabled-checks:
         - wrapperFunc
         - hugeParam
+        - sloppyReassign # asks for what the shadow check of govet refuses
         - rangeValCopy
       enabled-tags:
         - performance
@@ -75,6 +76,11 @@ linters:
       line-length: 140
     misspell:
       locale: US
+    wrapcheck:
+      extra-ignore-sigs:
+        - store.RefusedError # words for the user, which nothing may stand before
+        - context.Context).Err()
+        - context.Cause(
     revive:
       rules:
         - name: early-return

@@ -189,9 +189,14 @@ func (c *Client) MoveSession(ctx context.Context, window, session, to string) er
 	return err
 }
 
-// FocusPane puts the keyboard of a session with a split into one of its panes, and brings that into view.
+// FocusPane puts the keyboard of a session with a split into its left or right pane, and brings that into view.
 func (c *Client) FocusPane(ctx context.Context, window, session, pane string) error {
-	_, err := c.on(ctx, "session.focus", window, session, args{}.at(pane))
+	const cmd = "session.focus"
+	if pane != Left && pane != Right {
+		// agterm reads the place alone, and goes to the other pane without one
+		return &RefusedError{Cmd: cmd, Text: "no such pane: " + pane}
+	}
+	_, err := c.on(ctx, cmd, window, session, args{Pane: pane})
 	return err
 }
 

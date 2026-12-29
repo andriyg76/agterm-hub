@@ -6,17 +6,21 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Find is the log of a conversation in one of the given config folders of Claude Code, such as ~/.claude, false when none
-// has it.
+// has it. Of several it is the one written last.
 func Find(folders []string, conversation string) (string, bool) {
+	newest, at := "", time.Time{}
 	for _, folder := range folders {
-		if found := logsIn(folder, conversation); len(found) > 0 {
-			return found[0], true
+		for _, path := range logsIn(folder, conversation) {
+			if st, err := os.Stat(path); err == nil && (newest == "" || st.ModTime().After(at)) {
+				newest, at = path, st.ModTime()
+			}
 		}
 	}
-	return "", false
+	return newest, newest != ""
 }
 
 // logsIn is the logs of a conversation in one config folder. One that went on in another project has two.

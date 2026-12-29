@@ -329,12 +329,20 @@ func (a *App) sessionFocus(c *call, in paneArgs) (out, error) {
 	if s.Right == nil {
 		return nil, refuse("session has no split")
 	}
-	place, p, err := a.pane(c, s, in, "", true)
-	if err != nil {
-		return nil, err
+	switch in.Pane {
+	case left, right:
+		s.SplitFocused = in.Pane == right
+	case "", "other":
+		s.SplitFocused = !s.SplitFocused
+	default:
+		return nil, refuse("invalid pane: %s", in.Pane)
 	}
-	s.SplitFocused, s.SplitHidden = place == right, false
-	a.emit("pane.focused", s, out{"pane": place, "paneID": p.ID})
+	s.SplitHidden = false
+	place := left
+	if s.SplitFocused {
+		place = right
+	}
+	a.emit("pane.focused", s, out{"pane": place, "paneID": s.at(place).ID})
 	return out{"id": s.ID}, nil
 }
 

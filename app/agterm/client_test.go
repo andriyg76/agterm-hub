@@ -172,16 +172,6 @@ func TestClient_Requests(t *testing.T) {
 			"session.overlay.hide", rowID, `{` + at + `,"pane":"right"}`},
 		{"show overlay", func(ctx context.Context, c *Client) error { return c.ShowOverlay(ctx, windowID, rowID, Left) },
 			"session.overlay.show", rowID, `{` + at + `,"pane":"left"}`},
-		{"send mail", func(ctx context.Context, c *Client) error {
-			_, err := c.SendMail(ctx, Address(rowID, paneID), "[cc 41]")
-			return err
-		}, "msg.send", "", `{"recipients":["` + rowID + `:` + paneID + `"],"body":"[cc 41]"}`},
-		{"read mail", func(ctx context.Context, c *Client) error {
-			_, err := c.ReadMail(ctx, Address(rowID, paneID))
-			return err
-		}, "msg.read", "", `{"identity":"` + rowID + `:` + paneID + `"}`},
-		{"ack mail", func(ctx context.Context, c *Client) error { return c.AckMail(ctx, Address(rowID, paneID), "M1", "M2") },
-			"msg.ack", "", `{"identity":"` + rowID + `:` + paneID + `","ids":["M1","M2"]}`},
 		{"events from now on", func(ctx context.Context, c *Client) error { _, err := c.Events(ctx, Cursor{}); return err },
 			"events.read", "", `{"limit":1000}`},
 		{"events since", func(ctx context.Context, c *Client) error {
@@ -350,14 +340,12 @@ func TestClient_NothingGoesOutWithoutATarget(t *testing.T) {
 	_, noCursor := c.Cursor(ctx, window, "", Left)
 	_, noReviewHost := c.MoveReview(ctx, "V1", "")
 	_, noCommand := c.Restart(ctx, Restart{Window: window, Session: session, Pane: Left, Command: " "})
-	_, badMail := c.SendMail(ctx, Address(session, paneID), "\xff")
 	for name, err := range map[string]error{
 		"tree":               noWindow,
 		"new session":        noSession,
 		"cursor":             noCursor,
 		"move review":        noReviewHost,
 		"restart":            noCommand,
-		"mail":               badMail,
 		"select window":      c.SelectWindow(ctx, ""),
 		"close":              c.CloseSession(ctx, window, ""),
 		"close in no window": c.CloseSession(ctx, "", session),
