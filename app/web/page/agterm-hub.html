@@ -534,6 +534,8 @@ div.started > b { color:var(--dim) }
 .fold .got { max-width:55%; color:var(--blocked) }
 .fold :is(b, .got) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .paged fieldset + fieldset { margin-top:0 }
+/* a grid, since a block in WebKit keeps the room of its legend until the next layout, and a press then moved the button from under itself */
+.paged fieldset:not(.now-asked) { display:grid; grid-template-columns:minmax(0, 1fr) }
 .paged fieldset:not(.now-asked) > :not(.fold) { display:none }
 .paged fieldset:not(.now-asked) > .fold { display:flex }
 .paged fieldset + .now-asked { margin-top:14px }
