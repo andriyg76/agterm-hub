@@ -99,6 +99,7 @@ type questions interface {
 	Approve(ctx context.Context, req board.OnReview) error
 	PutAside(ctx context.Context, req board.OnReview) error
 	SwitchPilot(ctx context.Context, on bool) error
+	ConfirmPilot(ctx context.Context) error
 	ChoosePilot(ctx context.Context, task int64, on bool) (late bool, err error)
 	ChoosePilots(ctx context.Context, tasks []int64, on bool) []board.Refusal
 	RestartClock(ctx context.Context, task int64) error

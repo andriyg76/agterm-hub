@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -351,17 +352,17 @@ func TestUpgrade_KeepsACopyThatTheProgramBeforeCanRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hub.db")
 	s, err := Open(t.Context(), path, "mac")
 	require.NoError(t, err)
-	assert.NoFileExists(t, path+".version-1")
+	assert.NoFileExists(t, path+".version-2")
 	for range 2 {
-		require.NoError(t, s.upgrade(t.Context(), path, []string{schema, "CREATE TABLE more (id INTEGER)"}))
-		_, err = s.write.Exec("PRAGMA user_version=1; DROP TABLE more")
+		require.NoError(t, s.upgrade(t.Context(), path, slices.Concat(versions, []string{"CREATE TABLE more (id INTEGER)"})))
+		_, err = s.write.Exec("PRAGMA user_version=2; DROP TABLE more")
 		require.NoError(t, err)
 	}
 	require.NoError(t, s.Close())
-	info, err := os.Stat(path + ".version-1")
+	info, err := os.Stat(path + ".version-2")
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-	old, err := OpenReadOnly(t.Context(), path+".version-1")
+	old, err := OpenReadOnly(t.Context(), path+".version-2")
 	require.NoError(t, err)
 	require.NoError(t, old.Close())
 }

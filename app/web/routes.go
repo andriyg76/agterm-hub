@@ -306,6 +306,9 @@ func (s *Server) questionRoutes(r *routegroup.Bundle) {
 	r.HandleFunc("POST /autopilot", act(s, func(ctx context.Context, win Window, req switchArgs) error {
 		return win.SwitchPilot(ctx, req.On)
 	}))
+	r.HandleFunc("POST /autopilot-known", act(s, func(ctx context.Context, win Window, _ noArgs) error {
+		return win.ConfirmPilot(ctx)
+	}))
 	r.HandleFunc("POST /pilot", post(s, func(ctx context.Context, win Window, req switchArgs) (any, error) {
 		if req.Tasks != nil {
 			return refused(win.ChoosePilots(ctx, req.Tasks, req.On)), nil

@@ -20,7 +20,9 @@ import (
 var schema string
 
 // versions has one script for each version of the schema, run in order from the one a file is at.
-var versions = []string{schema}
+var versions = []string{schema,
+	// what holds for all windows
+	"CREATE TABLE marks (name TEXT PRIMARY KEY)"}
 
 // lockWait is how long a statement waits for another process, which can only be a reader or a backup.
 const lockWait = 5 * time.Second

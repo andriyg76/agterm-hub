@@ -595,6 +595,11 @@ func (w *Window) SwitchPilot(ctx context.Context, on bool) error {
 	})
 }
 
+// ConfirmPilot keeps that the user read what autopilot does.
+func (w *Window) ConfirmPilot(ctx context.Context) error {
+	return w.Store.SetMark(ctx, store.MarkAutopilot, true) //nolint:wrapcheck // it is ours
+}
+
 // ChoosePilot sets one task on autopilot or has it ask the user, and tells whether that came too late.
 func (w *Window) ChoosePilot(ctx context.Context, task int64, on bool) (late bool, err error) {
 	defer w.Wake()

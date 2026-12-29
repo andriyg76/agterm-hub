@@ -1975,10 +1975,10 @@ code { font-family:var(--mono); font-size:.92em }
     b.title = on ? 'On autopilot. Press to have it ask you, ⌃O' : 'Asks you. Press for autopilot, ⌃O';
     return b;
   }
-  const setPilot = (t, on = !byItself(t.pilot)) => {
+  const setPilot = (t, on = !byItself(t.pilot)) => turnPilot(on, () => {
     touched.delete(askedIn(t));
     change('/api/pilot', { task: t.id, on }, '', tooLate);
-  };
+  });
   function tooLate({ late }) { if (late) say('Autopilot has answered this one already. The next one waits for you', true); }
   // what the button says of the next text in each box that starts something: as in a task, 0 follows the switch
   const pilotsNew = {};
@@ -1990,8 +1990,10 @@ code { font-family:var(--mono); font-size:.92em }
   }
   function switchNew(at = place()) {
     const on = !byItself(pilotNew(at));
-    pilotsNew[at] = on === !!state.autopilot ? 0 : on ? 1 : -1;
-    draw(true);
+    turnPilot(on, () => {
+      pilotsNew[at] = on === !!state.autopilot ? 0 : on ? 1 : -1;
+      draw(true);
+    });
   }
   // the choice of the box once more, beside the button that starts a review with it
   function reviewPilot(at) {
@@ -3652,9 +3654,11 @@ code { font-family:var(--mono); font-size:.92em }
   function pilotChosen(on = pilotOf(chosenTasks()).on) {
     const own = chosenTasks(), { all } = pilotOf(own);
     if (!all.length || busy) return;
-    deselect();
-    for (const t of all) touched.delete(askedIn(t));
-    change('/api/pilot', { tasks: all.map((t) => t.id), on }, '', ({ refused }) => { settle(own, []); sayWhy(refused); });
+    turnPilot(on, () => {
+      deselect();
+      for (const t of all) touched.delete(askedIn(t));
+      change('/api/pilot', { tasks: all.map((t) => t.id), on }, '', ({ refused }) => { settle(own, []); sayWhy(refused); });
+    });
   }
   // a paused one is to go on, so it leaves only from its own page or menu
   const canTakeOff = (t) => canFile(t) || t.again && t.state !== 'paused';
@@ -5039,7 +5043,7 @@ code { font-family:var(--mono); font-size:.92em }
   addEventListener('focus', () => { markSeen(); markChats(); markItem(); });
   $('send').onclick = () => submit();
   $('fresh').onclick = startNew;
-  $('pilot').onclick = () => change('/api/autopilot', { on: !state.autopilot });
+  $('pilot').onclick = () => turnPilot(!state.autopilot, () => change('/api/autopilot', { on: !state.autopilot }));
   $('by-itself').onclick = switchPilot;
   function board(done) {
     show('tasks');
@@ -5278,7 +5282,7 @@ code { font-family:var(--mono); font-size:.92em }
     const hidden = x.section === 'hidden', at = forge();
     return [
       workOn(x) ? [['page', 'Open task', () => openWork(x)]] : x.section !== 'gone' && !x.task && [['eye', 'Start a review', () => review(x), x.id === item && !picks.size ? '⌃R' : ''],
-        ['wheel', 'Start a review on autopilot', () => review(x, 1)], canPick(x) && ['check', picks.has(x.id) ? 'Pick it no more' : 'Pick it', () => pick([x]), '⌘ click']],
+        ['wheel', 'Start a review on autopilot', () => turnPilot(true, () => review(x, 1))], canPick(x) && ['check', picks.has(x.id) ? 'Pick it no more' : 'Pick it', () => pick([x]), '⌘ click']],
       [['out', `Open on ${at}`, () => web(x.url)], ['link', 'Copy link', () => copy(x.url)]],
       x.section !== 'gone' && [[hidden ? 'eye' : 'hide', hidden ? 'Show it again' : 'Hide until it changes', () => hideItem(x, hidden)]],
     ];

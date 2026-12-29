@@ -117,6 +117,7 @@ func newHub(t *testing.T, more ...setup) *hub {
 
 	h.session(agtermtest.Session{ID: "HUB", Name: "agterm-hub", Cwd: root, Selected: true})
 	require.NoError(t, h.pen.SaveHub(t.Context(), store.Hub{Window: h.window, Machine: machine, Socket: h.app.Socket(), Session: idOf("HUB"), Pane: "P-HUB", Launcher: "claude"}))
+	require.NoError(t, h.pen.SetMark(t.Context(), store.MarkAutopilot, true))
 	h.front = newFront(t)
 	// before the page is open, so that it is left while its server still runs, also when a test starts another one
 	t.Cleanup(func() {

@@ -53,6 +53,9 @@ import (
 //			CloseCardFunc: func(ctx context.Context, req board.Close) error {
 //				panic("mock out the CloseCard method")
 //			},
+//			ConfirmPilotFunc: func(ctx context.Context) error {
+//				panic("mock out the ConfirmPilot method")
+//			},
 //			DecideFunc: func(ctx context.Context, req board.OnReview) error {
 //				panic("mock out the Decide method")
 //			},
@@ -230,6 +233,9 @@ type WindowMock struct {
 
 	// CloseCardFunc mocks the CloseCard method.
 	CloseCardFunc func(ctx context.Context, req board.Close) error
+
+	// ConfirmPilotFunc mocks the ConfirmPilot method.
+	ConfirmPilotFunc func(ctx context.Context) error
 
 	// DecideFunc mocks the Decide method.
 	DecideFunc func(ctx context.Context, req board.OnReview) error
@@ -463,6 +469,11 @@ type WindowMock struct {
 			Ctx context.Context
 			// Req is the req argument value.
 			Req board.Close
+		}
+		// ConfirmPilot holds details about calls to the ConfirmPilot method.
+		ConfirmPilot []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
 		}
 		// Decide holds details about calls to the Decide method.
 		Decide []struct {
@@ -814,6 +825,7 @@ type WindowMock struct {
 	lockChoosePilots sync.RWMutex
 	lockClearChat    sync.RWMutex
 	lockCloseCard    sync.RWMutex
+	lockConfirmPilot sync.RWMutex
 	lockDecide       sync.RWMutex
 	lockDetails      sync.RWMutex
 	lockDrop         sync.RWMutex
@@ -1314,6 +1326,38 @@ func (mock *WindowMock) CloseCardCalls() []struct {
 	mock.lockCloseCard.RLock()
 	calls = mock.calls.CloseCard
 	mock.lockCloseCard.RUnlock()
+	return calls
+}
+
+// ConfirmPilot calls ConfirmPilotFunc.
+func (mock *WindowMock) ConfirmPilot(ctx context.Context) error {
+	if mock.ConfirmPilotFunc == nil {
+		panic("WindowMock.ConfirmPilotFunc: method is nil but Window.ConfirmPilot was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+	}{
+		Ctx: ctx,
+	}
+	mock.lockConfirmPilot.Lock()
+	mock.calls.ConfirmPilot = append(mock.calls.ConfirmPilot, callInfo)
+	mock.lockConfirmPilot.Unlock()
+	return mock.ConfirmPilotFunc(ctx)
+}
+
+// ConfirmPilotCalls gets all the calls that were made to ConfirmPilot.
+// Check the length with:
+//
+//	len(mockedWindow.ConfirmPilotCalls())
+func (mock *WindowMock) ConfirmPilotCalls() []struct {
+	Ctx context.Context
+} {
+	var calls []struct {
+		Ctx context.Context
+	}
+	mock.lockConfirmPilot.RLock()
+	calls = mock.calls.ConfirmPilot
+	mock.lockConfirmPilot.RUnlock()
 	return calls
 }
 
