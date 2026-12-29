@@ -84,6 +84,24 @@ What the hub tells the agents can be changed too, see [texts](texts.md).
 | `judge-gitlab` | `same`, `claude`, `codex`, `agy`, `jev`, `rules` | `same` | The same for GitLab. With jev as the judge, same is claude. |
 | `judge-models` | list | `claude=haiku` | AGENT=MODEL for each agent that shall not judge with its default model. |
 | `jev-key-file` | text |  | Path of a file that holds the key and nothing else. |
+| `hidden-folder` | text |  | Path of a folder where what you hide at GitHub is kept, one file for each repo, shared with other tools. Empty to keep it in the hub. |
+
+With `hidden-folder` the file of a repo is `github.com/OWNER/REPO.json` in that folder. Its object `hidden` has what is
+hidden there, and the hub leaves everything else in the file as it is:
+
+```json
+{
+  "hidden": {
+    "issue:12": {
+      "hiddenAt": "2026-01-02T15:04:05Z"
+    }
+  }
+}
+```
+
+The kinds are `pr`, `issue` and `discussion`, and the time is that of the last change of the item as you saw it. An item
+that changed later shows again. The files alone count then: what you hid at GitHub before you named the folder shows
+again. What you hide at GitLab always stays in the hub.
 
 ### Reviews
 

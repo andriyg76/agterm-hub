@@ -381,6 +381,26 @@ func (s *items) hide(ctx context.Context, id int64, changed string) (bool, error
 	return n > 0, err
 }
 
+// takeHidden has the items of these repos at GitHub hidden that did not change since the version they are hidden at, and
+// no others.
+func (s *items) takeHidden(ctx context.Context, repos map[string]map[string]string) error {
+	_, err := s.tx(ctx, "take over what is hidden", func(w *writer) {
+		for _, repo := range sorted(repos) {
+			var own []entry
+			if w.err == nil {
+				w.err = w.tx.SelectContext(ctx, &own, "SELECT * FROM items WHERE forge = ? AND repo = ?", GitHub, repo)
+			}
+			w.exec("DELETE FROM hides WHERE item IN (SELECT id FROM items WHERE forge = ? AND repo = ?)", GitHub, repo)
+			for _, one := range own {
+				if at, ok := repos[repo][shelved(one)]; ok && seconds(one.Changed) <= seconds(at) {
+					w.exec("INSERT INTO hides (item, changed) VALUES (?, ?)", one.ID, one.Changed)
+				}
+			}
+		}
+	})
+	return err
+}
+
 func (s *items) show(ctx context.Context, id int64) error {
 	_, err := s.exec(ctx, "show an item again", "DELETE FROM hides WHERE item = ?", id)
 	return err

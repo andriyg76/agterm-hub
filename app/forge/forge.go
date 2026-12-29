@@ -81,6 +81,7 @@ type Manager struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 	months sync.Mutex // held while numbers of a month are counted
+	hiding sync.Mutex // that of the shelf
 
 	mu        sync.Mutex
 	set       Settings
@@ -375,7 +376,7 @@ func (m *Manager) bench() bench {
 // github are the repos to watch: those of the settings, else those of the sessions of all windows.
 func (m *Manager) github() *gitHub {
 	seats, known := m.bench(), m.known()
-	res := &gitHub{run: m.opts.Run, items: m.items, bench: seats, own: len(seats.set.Repos) > 0,
+	res := &gitHub{run: m.opts.Run, items: m.items, bench: seats, shelf: m.shelf(), own: len(seats.set.Repos) > 0,
 		folder: func(repo string) string { return known.at[strings.ToLower(githubHost+"/"+repo)] }}
 	repos := seats.set.Repos
 	if !res.own {
@@ -684,6 +685,12 @@ func (m *Manager) Picture(ctx context.Context, id int64, address string) (data [
 	return data, kind, nil
 }
 
+func (m *Manager) shelf() shelf {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return shelf{mu: &m.hiding, folder: m.set.HiddenFolder}
+}
+
 // Hide hides an item for as long as it is as the user saw it, or shows it again.
 func (m *Manager) Hide(ctx context.Context, id int64, changed string, hide bool) error {
 	one, err := m.entry(ctx, id)
@@ -692,6 +699,20 @@ func (m *Manager) Hide(ctx context.Context, id int64, changed string, hide bool)
 	}
 	if one.Section == sectionGone {
 		return errGone
+	}
+	if hide && one.Changed != changed {
+		return errChanged
+	}
+	if own := m.shelf(); own.folder != "" && one.Forge == GitHub {
+		own.mu.Lock()
+		defer own.mu.Unlock()
+		at := ""
+		if hide {
+			at = changed
+		}
+		if err = own.hide(one, at); err != nil {
+			return err
+		}
 	}
 	if !hide {
 		return m.items.show(ctx, id)

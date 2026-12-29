@@ -21,6 +21,7 @@ type Settings struct {
 	JudgeGitLab  string // or same
 	Models       []string
 	JevKeyFile   string
+	HiddenFolder string // "" to keep what is hidden with the lists
 	Claude       config.Account
 	Codex        string // the command that starts it
 	Agy          string

@@ -49,6 +49,7 @@ type Settings struct {
 	JudgeGitlab  string   `set:"judge-gitlab" group:"GitHub and GitLab" title:"Judge of GitLab issues" kind:"choice" of:"same,claude,codex,agy,jev,rules" default:"same" about:"The same for GitLab. With jev as the judge, same is claude."`
 	JudgeModels  []string `set:"judge-models" group:"GitHub and GitLab" title:"Models of the judges" default:"claude=haiku" about:"AGENT=MODEL for each agent that shall not judge with its default model."`
 	JevKeyFile   string   `set:"jev-key-file" group:"GitHub and GitLab" title:"Key for jev" about:"Path of a file that holds the key and nothing else."`
+	HiddenFolder string   `set:"hidden-folder" group:"GitHub and GitLab" title:"Hidden items in" about:"Path of a folder where what you hide at GitHub is kept, one file for each repo, shared with other tools. Empty to keep it in the hub."`
 
 	Summaries    bool   `set:"summaries" group:"Reviews" title:"Say what a review is about" default:"true" about:"A Claude without tools writes one or two sentences on the card of a review and of a long command. A draft can only be approved on its card with them."`
 	SummaryModel string `set:"summary-model" group:"Reviews" title:"Model" default:"sonnet" about:"Model that writes them. Empty for the default of the command."`

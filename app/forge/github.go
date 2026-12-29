@@ -43,6 +43,7 @@ type gitHub struct {
 	items  *items
 	repos  []string // as owner/name
 	folder func(repo string) string
+	shelf  shelf
 	own    bool // the user named the repos, so one he can only read is watched too
 	bench  bench
 	login  string // of the user, once the inventory was read
@@ -102,7 +103,7 @@ func (g *gitHub) check(ctx context.Context) error {
 		if !ok {
 			name := g.called(last, found, asked)
 			watched = append(watched, name)
-			if err := g.items.fail(ctx, report{Forge: GitHub, Repo: name, Cwd: g.folder(asked)}, errNothing.Error()); err != nil {
+			if err = g.items.fail(ctx, report{Forge: GitHub, Repo: name, Cwd: g.folder(asked)}, errNothing.Error()); err != nil {
 				return err
 			}
 			continue
@@ -117,12 +118,35 @@ func (g *gitHub) check(ctx context.Context) error {
 			due = append(due, read)
 		}
 	}
-	if err := g.items.forget(ctx, GitHub, watched); err != nil {
+	if err = g.items.forget(ctx, GitHub, watched); err != nil {
 		return err
 	}
-	return parallel(ctx, len(due), repoReaders, func(ctx context.Context, n int) error {
+	err = parallel(ctx, len(due), repoReaders, func(ctx context.Context, n int) error {
 		return g.read(ctx, due[n], stocks[due[n].Repo])
 	})
+	if err != nil {
+		return err
+	}
+	return g.hidden(ctx, watched)
+}
+
+// hidden takes over what other tools hid or showed again. A file that cannot be read leaves its repo as it is.
+func (g *gitHub) hidden(ctx context.Context, repos []string) error {
+	if g.shelf.folder == "" {
+		return nil
+	}
+	g.shelf.mu.Lock()
+	defer g.shelf.mu.Unlock()
+	found := map[string]map[string]string{}
+	for _, repo := range repos {
+		own, err := g.shelf.of(repo)
+		if err != nil {
+			log.Printf("[WARN] %v", err)
+			continue
+		}
+		found[repo] = own
+	}
+	return g.items.takeHidden(ctx, found)
 }
 
 // appoint makes the judges, once the login is known.

@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -144,11 +143,7 @@ func (j jev) answers(ctx context.Context, state view, questions map[string]quest
 
 // key is what stands in the file of the settings.
 func (j jev) key() (string, error) {
-	file := j.keyFile
-	if rest, ok := strings.CutPrefix(file, "~/"); ok {
-		home, _ := os.UserHomeDir()
-		file = filepath.Join(home, rest)
-	}
+	file := homed(j.keyFile)
 	// anything else, such as a pipe or a device, could be read without an end
 	if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() || info.Size() > keyBytes {
 		return "", errNoKey
