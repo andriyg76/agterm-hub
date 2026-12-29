@@ -1,0 +1,222 @@
+# What jev is asked about an item. It answers each question with one of its criteria, or with how likely a yes is.
+# The names of questions and criteria are fixed, their words are not. {{.Entry}}, {{.After}} and {{.By}} are filled in.
+
+limits:
+  opening: 6000       # characters of the first post
+  newest: 6000        # characters of each of the newest entries
+  newest_entries: 3
+  earlier: 3000       # characters of each entry before them
+  entries: 20         # how many entries get questions of their own
+  yes: 0.5            # a yes counts from here on
+  sure: 0.6           # under it the answer about a GitLab issue does not count
+
+questions:
+  owner:
+    type: choice
+    instructions: >-
+      The maintainer is `maintainer`; entries are in time order, the last one is the latest. Who has to make the NEXT
+      move in this thread right now?
+    criteria:
+      maintainer: >-
+        someone is waiting on the maintainer: an unanswered question, proposal, request, review, decision, new failure
+        report or blocker addressed to him; also when the maintainer himself promised an unfinished action (release,
+        deploy, investigate, decide, write up); also when both sides owe something; also when the thread only confirms
+        a bug or its cause but nothing is fixed yet; also when a thank-you also raises a new problem
+      contributor: >-
+        the maintainer is waiting on someone else, and nothing is waiting on him: a contributor promised or was asked
+        to deliver something (a pull request, a test result, details, an answer) and has not yet. Not when the
+        contributor offers to build something once the maintainer chooses - that waits on him
+      nobody: >-
+        nobody is waiting: the latest entries thank, agree, share information or a result, confirm the fix works,
+        report the requested work finished, or move the thread elsewhere at the maintainer's request, and they ask for
+        nothing
+      cannot_tell: >-
+        the data itself is missing a fact needed to decide: an entry is cut off exactly where it matters, a referenced
+        item's state is not given in `references`, or the entry is addressed to someone not identifiable. Not for a
+        judgment that is merely close
+  missing:
+    type: choice
+    instructions: Is a fact needed to tell who must make the next move missing from this data?
+    criteria:
+      cut_off: an entry in `events` or the opening is cut off where it matters
+      reference: the state of an item the thread refers to is not in `references`
+      addressee: it is unclear who a request is addressed to
+      none: no fact is missing
+  basis:
+    type: choice
+    instructions: Suppose nobody has to do anything further in this thread. Which reason fits the latest human entries?
+    criteria:
+      thanks: the latest entry only thanks or praises
+      informational: the latest entry shares information, a workaround or a result, and asks nothing
+      already_handled: the maintainer reports his own requested work as finished (fixed, merged, released)
+      completed_handoff: a contributor says the work moved to another item, and `references` lists that item as landed
+      no_request: the thread resolved, or moved elsewhere at the maintainer's request, and nobody asks anything
+      none: none of these fits
+  resolved:
+    type: noul
+    instructions: >-
+      Is what THIS thread asks for already done - implemented, fixed, merged, or moved elsewhere by agreement - with
+      nothing left of this request?
+    criteria:
+      "true": >-
+        an entry or a landed item in `references` completes exactly this request, or the maintainers agreed to move it
+        elsewhere
+      "false": >-
+        the request is still open, or only other related work was completed (a reference to earlier or different
+        finished work does not count)
+  contributor_pending:
+    type: noul
+    instructions: >-
+      Is a contributor (not the maintainer) still expected to deliver something - they said they would take it, or
+      someone asked them for a pull request, a change, a test result or details - and the promised or requested scope
+      is not yet fully delivered?
+  maint_promise:
+    type: noul
+    instructions: >-
+      If the maintainer wrote the last human entry in `events`: does he promise an unfinished action of his own there,
+      such as releasing, deploying, investigating, deciding or writing something up?
+  act_maintainer:
+    type: choice
+    instructions: Suppose someone is waiting on the maintainer. What is the maintainer's next move?
+    criteria:
+      answer: answer a question or reply to a proposal addressed to the maintainer
+      decide: make a decision or choose between options that someone is waiting on
+      review: review a pull request or proposed change
+      fix: investigate or fix a reported problem
+      ship: merge, release or deploy work that is ready
+      other: none of these
+  act_contributor:
+    type: choice
+    instructions: Suppose the maintainer is waiting on a contributor. What does the contributor still have to deliver?
+    criteria:
+      submit: open or submit a pull request, recipe or change they promised
+      update: update their pull request after review
+      verify: test or confirm a fix, or provide requested details or logs
+      answer: answer a question the maintainer asked them
+      other: none of these
+  # only where an open pull request about it waits for its author after a review that asked for changes
+  separate_ask:
+    type: noul
+    instructions: >-
+      Across the opening and all human events, is any request or decision for the maintainer still unanswered that is
+      separate from updating the linked PR after his CHANGES_REQUESTED review? Count a request anywhere in the thread,
+      even if the latest entry does not repeat it. A request the linked PR implements (see its `title`), or one the
+      maintainer answered in its `maintainer_entries` after it was made, is not separate.
+  effect:
+    type: choice
+    instructions: >-
+      Entry `{{.Entry}}` in `events` is the maintainer's latest response. The human entries after it are {{.After}}.
+      Taken together, what effect do these follow-ups have on the maintainer's response?
+    criteria:
+      needs_followup: >-
+        they show his proposed solution still fails, challenge an assumption it relied on, raise a new request or
+        decision for him, or supply what he needed for an action that is still his
+      contributor_work: >-
+        a contributor still owns the next concrete deliverable; answering him did not hand that work to him
+      finished: >-
+        they confirm the requested test succeeded, the fix works, or the requested scope is otherwise complete
+      information_only: they add explanation, opinions or acknowledgements and leave no concrete next action for him
+      missing_fact: the data cannot establish which of these applies
+  # entries before the newest ones, which get no question of their own
+  older_open:
+    type: noul
+    instructions: >-
+      Among the entries in `events` before `{{.Entry}}`, is there a request, failure report or proposal left for the
+      maintainer that no later human entry answered, fixed or decided?
+  # only for a pull request of the maintainer
+  hold:
+    type: choice
+    instructions: >-
+      Do the opening post and the entries in `events` marked `by_maintainer` put merging this pull request on hold, and
+      does that hold still stand?
+    criteria:
+      held: >-
+        the maintainer says this pull request must not be merged yet, or that merging it waits for something, such as a
+        release, a date or another pull request that has to be merged first, and no later entry shows that it happened;
+        somebody else only asking to merge it, and commits or a rebase, do not end his hold
+      own_work: >-
+        he holds the merge, and also says that he himself still has work to do on this pull request now, such as fixing
+        a test; merging it later is not such work
+      lifted: >-
+        he held the merge, but he later says it can go in, or a later entry from anyone shows that what it waited for
+        has happened
+      none: >-
+        he says nothing about holding this merge; holding only a different pull request, waiting or merging described as
+        behavior of the code, work planned for after the merge, and somebody else's wish to delay it all belong here
+  # one for the opening and for each of the newest entries
+  kind:
+    type: choice
+    instructions: What does {{.Entry}} do? Entries marked `automated` are bots.
+    criteria:
+      request: asks the maintainer for an answer, a decision, a review, a fix, a merge or a release
+      failure: >-
+        reports a failure or bug that is not fixed, or says the maintainer's earlier answer or fix does not work
+      decision: >-
+        raises a concern, blocker or proposal that the maintainer has to decide on, including a suggestion phrased as a
+        question ("is X worth considering?")
+      information: >-
+        answers a question, shares information, an opinion, a data point, a workaround or a status, and asks the
+        maintainer for nothing
+      thanks: thanks, agrees or confirms that something works
+      others: is addressed only to people other than the maintainer
+      promise: >-
+        its author says they will deliver something themselves, such as a pull request, fixes or details
+      delegates: >-
+        asks someone other than the maintainer to deliver something, such as a pull request, a test result or details
+  # one for each entry with a later one
+  handled:
+    type: choice
+    instructions: How did {{.By}} deal with what {{.Entry}} raised?
+    criteria:
+      settled: >-
+        it got what it asked for, from anyone - a question was answered, a requested decision was made, requested work
+        was done or delivered - or its own author says it is resolved; agreeing that requested work should happen does
+        not settle it
+      declined: the maintainer declined, rejected or redirected it, or explained why not
+      delegated: someone asked a contributor to do it, or a contributor said they would take it on
+      unsettled: others commented or suggested something, but nobody settled it
+      untouched: nothing later responds to it
+  # the two for an issue at GitLab, beside act_maintainer and act_contributor
+  position:
+    type: choice
+    instructions: >-
+      Everyone in this project is a colleague. A ticket does not by itself imply a deployment, and being assigned is not
+      by itself an action. Read the whole thread in order. Which describes the maintainer's position now?
+    criteria:
+      show: >-
+        the maintainer owes a concrete action now: a question, request or decision the text puts to him by name or
+        clearly addresses to him, a colleague's explicit request that he deploy or move the work to production,
+        unfinished work he explicitly took on himself that no later entry of his reports done, or a request put to him
+        that no later entry of his covers, even when a later entry covers another request
+      wait: >-
+        the maintainer himself handed work, a question or a verification to a named person, and delivering it is still
+        part of this ticket that nobody has reported done; a hand-off between other people, an optional offer ("feel
+        free to"), a deferral to a later date, or work moved to a separate ticket is not waiting
+      hide: >-
+        nobody owes the maintainer anything: every request put to him is covered by his own later report that the work
+        is done, or by a resolved label he added after it (an entry of kind label) unless the thread shows work he still
+        names as open; or the text is a colleague's note, proposal or plan that asks him nothing, a bare mention or cc,
+        options already chosen, work handed to a separate follow-up ticket, or a deferral with no deliverable
+  who:
+    type: choice
+    instructions: Suppose the maintainer is waiting on a colleague. Who has to deliver?
+
+# sentences that follow the words of a question
+notes:
+  # kind of the opening, when the maintainer wrote it
+  own_opening: >-
+    The opening was written by the maintainer himself: it is `delegates` when it asks someone else to deliver or answer
+    something, and `information` when it only records work or an idea.
+  # kind of the opening, when somebody wrote it who works on the repo
+  team_opening: >-
+    The opening was written by someone who works on this repository (`opened_by_role`): their note recording work to be
+    done is `information` unless it actually asks the maintainer something or needs his decision.
+  # maint_promise and kind of a pull request of the maintainer
+  own_promise: >-
+    An action he will take only after someone else delivers, such as merging once a tester confirms the fix, is not a
+    promise of his own: answer no.
+  own_kind: >-
+    Here `delegates` needs an identifiable recipient, such as the reporter or a named person; an open call like "can
+    anyone test?" is `information`.
+  # handled, when the maintainer wrote on a linked pull request later
+  linked: A linked-PR entry counts only where it addresses that same request.

@@ -1,0 +1,389 @@
+package forge
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	log "github.com/go-pkgz/lgr"
+
+	"github.com/umputun/agterm-hub/app/forge/program"
+)
+
+const (
+	readAgain      = 24 * time.Hour // the change query does not see an item of another repo that one here links to
+	repoReaders    = 4
+	repoLimit      = 3 * time.Minute
+	inventoryLimit = time.Minute
+	inventoryRepos = 25
+)
+
+const (
+	errNoRepos  = shownError("No repo at GitHub is known")
+	errNothing  = shownError("GitHub said nothing about it")
+	errNoChange = shownError("GitHub did not say what changed")
+)
+
+const inventoryFields = `nameWithOwner visibility viewerPermission hasIssuesEnabled
+issues(states: OPEN, first: 100, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number updatedAt } }
+pullRequests(states: OPEN, first: 100, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number updatedAt } }
+discussions(states: [OPEN], first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { number updatedAt } }`
+
+// gitHub reads the watched repos: their open PRs, issues and discussions.
+type gitHub struct {
+	run    Runner
+	items  *items
+	repos  []string // as owner/name
+	folder func(repo string) string
+	own    bool // the user named the repos, so one he can only read is watched too
+	bench  bench
+	login  string // of the user, once the inventory was read
+	public *judge // of public repos, which can be another one than that of private ones
+	closed *judge
+}
+
+// stock is what is open in a repo and when each item changed.
+type stock struct {
+	Name       string  `json:"nameWithOwner"`
+	Visibility string  `json:"visibility"`
+	Permission string  `json:"viewerPermission"`
+	HasIssues  bool    `json:"hasIssuesEnabled"`
+	Issues     changed `json:"issues"`
+	Pulls      changed `json:"pullRequests"`
+	Discussed  changed `json:"discussions"`
+}
+
+type changed struct {
+	Nodes []struct {
+		Number    int    `json:"number"`
+		UpdatedAt string `json:"updatedAt"`
+	} `json:"nodes"`
+}
+
+// list is all of it by number, since the order of the answer can change with nothing new.
+func (c changed) list() string {
+	res := make([]string, 0, len(c.Nodes))
+	for _, one := range c.Nodes {
+		res = append(res, strconv.Itoa(one.Number)+"@"+one.UpdatedAt)
+	}
+	slices.Sort(res)
+	return strings.Join(res, " ")
+}
+
+// check reads what changed in the repos.
+func (g *gitHub) check(ctx context.Context) error {
+	if len(g.repos) == 0 {
+		return errNoRepos
+	}
+	found, err := g.inventory(ctx)
+	if err != nil {
+		return err
+	}
+	set := g.bench.set
+	if g.public, err = g.bench.judge(set.public(), GitHub, g.login); err != nil {
+		return err
+	}
+	if g.closed, err = g.bench.judge(set.closed(set.JudgePrivate), GitHub, g.login); err != nil {
+		return err
+	}
+	last, err := g.items.reports(ctx, GitHub)
+	if err != nil {
+		return err
+	}
+	var due []report
+	stocks := map[string]stock{}
+	watched := []string{}
+	for _, asked := range g.repos {
+		one, ok := found[asked]
+		if !ok {
+			watched = append(watched, asked)
+			if err := g.items.fail(ctx, report{Forge: GitHub, Repo: asked, Cwd: g.folder(asked)}, errNothing.Error()); err != nil {
+				return err
+			}
+			continue
+		}
+		// each item there would count as waiting for the user, though it is not his to answer
+		if _, twice := stocks[one.Name]; twice || !g.own && (one.Permission == "READ" || one.Permission == "TRIAGE") {
+			continue
+		}
+		stocks[one.Name], watched = one, append(watched, one.Name)
+		read := report{Forge: GitHub, Repo: one.Name, Cwd: g.folder(asked), Inventory: g.version(one), ReadAt: now()}
+		if before, ok := last[one.Name]; !ok || before.due(read) {
+			due = append(due, read)
+		}
+	}
+	if err := g.items.forget(ctx, GitHub, watched); err != nil {
+		return err
+	}
+	return parallel(ctx, len(due), repoReaders, func(ctx context.Context, n int) error {
+		return g.read(ctx, due[n], stocks[due[n].Repo])
+	})
+}
+
+func (r report) due(read report) bool {
+	return r.Error != "" || r.Cwd != read.Cwd || r.Inventory != read.Inventory || read.ReadAt-r.ReadAt > readAgain.Seconds()
+}
+
+// version is what a repo is read again for: anything open there that changed, and another judge.
+func (g *gitHub) version(one stock) string {
+	by := judgeRules
+	if model := g.judge(one).model; model != nil {
+		by = model.goesBy()
+	}
+	return checksum(strings.Join([]string{one.Visibility, one.Issues.list(), one.Pulls.list(), one.Discussed.list(), by}, "\n"))
+}
+
+// judge is that of a repo. One that GitHub does not call public counts as private.
+func (g *gitHub) judge(one stock) *judge {
+	if one.Visibility == "PUBLIC" {
+		return g.public
+	}
+	return g.closed
+}
+
+// inventory is what is open in each repo GitHub answered for, by the name it was asked for. It finds the login too.
+func (g *gitHub) inventory(ctx context.Context) (map[string]stock, error) {
+	parts := slices.Collect(slices.Chunk(g.repos, inventoryRepos))
+	res := map[string]stock{}
+	var failed error
+	for _, part := range parts {
+		found, err := g.stocks(ctx, part)
+		if err != nil {
+			failed = err
+			continue
+		}
+		maps.Copy(res, found)
+	}
+	if len(res) == 0 {
+		if failed != nil {
+			return nil, failed
+		}
+		return nil, errNoChange
+	}
+	return res, nil
+}
+
+func (g *gitHub) stocks(ctx context.Context, repos []string) (map[string]stock, error) {
+	var query strings.Builder
+	query.WriteString("query { viewer { login } ")
+	for i, repo := range repos {
+		query.WriteString(repoAlias(i, repo, inventoryFields))
+	}
+	var found map[string]json.RawMessage
+	err := graphQL(ctx, g.run, inventoryLimit, query.String()+"}", nil, &found)
+	if len(found) == 0 {
+		return nil, told("the change query", cmp.Or(err, errors.New("no answer")), errNoChange)
+	}
+	if err != nil {
+		// a repo that is gone fails the query with the others in its answer
+		log.Printf("[WARN] the change query: %s", program.Tail(err))
+	}
+	var viewer ghWho
+	if json.Unmarshal(found["viewer"], &viewer) != nil || viewer.Login == "" {
+		return nil, errNoChange
+	}
+	g.login = viewer.Login
+	res := map[string]stock{}
+	for i, repo := range repos {
+		var one stock
+		if json.Unmarshal(found["r"+strconv.Itoa(i)], &one) == nil && one.Name != "" {
+			res[repo] = one
+		}
+	}
+	return res, nil
+}
+
+// repoAlias is the part of a query that asks for fields of one of several repos.
+func repoAlias(n int, repo, fields string) string {
+	owner, name, _ := strings.Cut(repo, "/")
+	return fmt.Sprintf("r%d: repository(owner: %q, name: %q) { %s } ", n, owner, name, fields)
+}
+
+// graphQL asks GitHub and puts the data of the answer into to, also when it comes with an error.
+func graphQL(ctx context.Context, run Runner, limit time.Duration, query string, values map[string]string, to any) error {
+	args := append(make([]string, 0, 5+2*len(values)), "gh", "api", "graphql", "-f", "query="+query)
+	for _, name := range sorted(values) {
+		args = append(args, "-f", name+"="+values[name])
+	}
+	out, err := run.Run(ctx, program.Command{Args: args, Limit: limit})
+	if exit, ok := errors.AsType[*program.ExitError](err); ok {
+		out = exit.Output
+	}
+	var answer struct {
+		Data   json.RawMessage `json:"data"`
+		Errors []struct {
+			Type string `json:"type"`
+		} `json:"errors"`
+	}
+	if parseErr := json.Unmarshal(out, &answer); parseErr != nil || len(answer.Data) == 0 || bytes.Equal(answer.Data, []byte("null")) {
+		if err != nil {
+			return fmt.Errorf("ask GitHub: %w", err)
+		}
+		return errors.New("GitHub gave no answer")
+	}
+	if err := unmarshal(answer.Data, to); err != nil {
+		return err
+	}
+	for _, one := range answer.Errors {
+		if one.Type != "NOT_FOUND" {
+			return fmt.Errorf("GitHub answered with an error of the type %q", one.Type)
+		}
+	}
+	return nil
+}
+
+// read has one repo judged and keeps its items. A failure is kept with the repo and stops no other.
+func (g *gitHub) read(ctx context.Context, read report, one stock) error {
+	limited, cancel := context.WithTimeout(ctx, repoLimit)
+	defer cancel()
+	found, failure, err := g.found(limited, one, read.Cwd)
+	if ctx.Err() != nil {
+		return fmt.Errorf("read a repo: %w", ctx.Err())
+	}
+	if err != nil {
+		return g.items.fail(ctx, read, shown(told(read.Repo, err, errRepo), errRepo))
+	}
+	read.Error = failure
+	return g.items.keep(ctx, read, found)
+}
+
+// found are the items of a repo as the page shows them, and why some of them were not judged.
+func (g *gitHub) found(ctx context.Context, one stock, cwd string) (res []entry, failure string, err error) {
+	h := hub{run: g.run, repo: one.Name, viewer: g.login, issues: one.HasIssues}
+	open, err := h.open(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	places := classify(open, one.Name, g.login)
+	judge := g.judge(one)
+	candidates, err := h.candidates(ctx, places, open)
+	if err != nil {
+		return nil, "", err
+	}
+	verdicts := make([]*verdict, len(candidates))
+	failures := make([]error, len(candidates))
+	reasons := map[string]string{}
+	for _, p := range places {
+		reasons[p.key()] = p.Reason
+	}
+	err = parallel(ctx, len(candidates), jevAtOnce, func(ctx context.Context, n int) (err error) {
+		c := candidates[n]
+		if judge.model == nil {
+			own := ruled(c, reasons[c.key()])
+			verdicts[n] = &own
+			return nil
+		}
+		verdicts[n], failures[n], err = weigh(ctx, judge, one.Name, c)
+		return err
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	said := map[string]*verdict{}
+	for n, c := range candidates {
+		said[c.key()] = verdicts[n]
+	}
+	all := byKey(open)
+	for _, p := range places {
+		own, dropped := p.row(said[p.key()])
+		if dropped {
+			continue
+		}
+		own.Forge, own.Host, own.Repo, own.Cwd = GitHub, githubHost, one.Name, cwd
+		if own.Thread, err = h.thread(p, all); err != nil {
+			return nil, "", err
+		}
+		res = append(res, own)
+	}
+	failures = slices.DeleteFunc(failures, func(err error) bool { return err == nil })
+	if len(failures) > 0 {
+		failure = fmt.Sprintf("%d not judged", len(failures))
+		if own, ok := errors.AsType[shownError](failures[0]); ok && own != errJudge {
+			failure += ". " + own.Error()
+		}
+	}
+	return res, failure, nil
+}
+
+func (c candidate) key() string { return c.Kind + ":" + strconv.Itoa(c.Number) }
+
+// weigh is what a judge says of a candidate, nil for nothing that can be used, and why it could not be asked.
+func weigh(ctx context.Context, j *judge, repo string, c candidate) (said *verdict, failure, err error) {
+	valid := func(answer json.RawMessage) error {
+		_, wrong := verdictOn(c, answer)
+		return wrong
+	}
+	res, err := j.assess(ctx, entry{Host: githubHost, Repo: repo, Kind: c.Kind, Number: c.Number}.key(), c, valid)
+	if err != nil {
+		return nil, nil, err
+	}
+	if res.JSON == nil {
+		return nil, res.Failed, nil
+	}
+	own, err := verdictOn(c, res.JSON)
+	if err != nil {
+		return nil, nil, err
+	}
+	// what came in since an item was dropped can ask something
+	if res.Failed != nil && !res.Same && own.Verdict == "drop" {
+		return nil, res.Failed, nil
+	}
+	return &own, res.Failed, nil
+}
+
+// row is a place as the page shows it, by its verdict if it has one.
+func (p place) row(said *verdict) (res entry, dropped bool) {
+	res = entry{Kind: p.Kind, Number: p.Number, Title: p.Title, URL: p.URL, Author: p.Author, Section: sectionNeeds, Reason: capital(p.Reason),
+		At: seconds(p.spoken()), Changed: p.UpdatedAt}
+	if p.waits() {
+		res.Section = sectionWaiting
+	}
+	if said == nil {
+		return res, false
+	}
+	if said.Verdict == "drop" {
+		return entry{}, true
+	}
+	res.Reason, res.More = capital(strings.TrimSpace(said.Reason)), said.next()
+	if said.Verdict == "keep" && said.OwedBy == byContributor {
+		res.Section = sectionWaiting
+	}
+	return res, false
+}
+
+// spoken is when somebody last wrote on an item. Commits and bots do not count.
+func (i item) spoken() string {
+	res := i.CreatedAt
+	for _, one := range i.Said {
+		if one.At != "" && !isBot(one.Author) {
+			res = max(res, one.At)
+		}
+	}
+	return res
+}
+
+// thread is the whole conversation on an item for the page, with the pushes.
+func (h hub) thread(p place, all map[string]item) (string, error) {
+	res := Thread{Opening: Post{Author: p.Author, At: p.CreatedAt, Body: p.Body, IsViewer: p.Author == h.viewer}, Events: []Event{}, Truncated: p.Truncated}
+	for _, one := range h.entries(p, all) {
+		res.Events = append(res.Events, Event{Kind: one.Kind, Author: one.Author, At: one.At, Body: one.Body, URL: one.URL, IsViewer: one.Author == h.viewer})
+	}
+	for _, one := range p.Commits {
+		res.Events = append(res.Events, Event{Kind: saidCommit, Author: one.Author, At: one.At, Body: one.SHA[:min(8, len(one.SHA))] + " " + one.Headline,
+			IsViewer: one.Author == h.viewer})
+	}
+	slices.SortStableFunc(res.Events, func(a, b Event) int { return strings.Compare(a.At, b.At) })
+	data, err := json.Marshal(res)
+	if err != nil {
+		return "", fmt.Errorf("keep a thread: %w", err)
+	}
+	return string(data), nil
+}

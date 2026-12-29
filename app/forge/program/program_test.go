@@ -1,0 +1,46 @@
+package program
+
+import (
+	"context"
+	"errors"
+	"os/exec"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestExec_Run(t *testing.T) {
+	run := func(limit time.Duration, input string, args ...string) (string, error) {
+		out, err := Exec{}.Run(t.Context(), Command{Args: args, Dir: t.TempDir(), Input: []byte(input), Limit: limit})
+		return string(out), err
+	}
+	out, err := run(time.Minute, "hello", "cat")
+	require.NoError(t, err)
+	assert.Equal(t, "hello", out)
+
+	_, err = run(time.Minute, "", "sh", "-c", "echo part; echo why >&2; exit 4")
+	exit, ok := errors.AsType[*ExitError](err)
+	require.True(t, ok)
+	assert.Equal(t, ExitError{Code: 4, Output: []byte("part\n"), Errors: "why\n"}, *exit)
+	assert.Equal(t, "ended with 4: why", Tail(err))
+
+	_, err = run(time.Minute, "", "no-such-program-here")
+	require.ErrorIs(t, err, exec.ErrNotFound)
+	_, err = run(time.Millisecond, "", "sleep", "30")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestExec_AModelStaysOnTheAccountOfTheUser(t *testing.T) {
+	t.Setenv("ANTHROPIC_BASE_URL", "x")
+	t.Setenv("CLAUDE_CONFIG_DIR", "y")
+	t.Setenv("OTHER", "z")
+	for own, want := range map[bool]string{true: "none none z", false: "x y z"} {
+		// only these three are printed, since a failed test would show the keys of whoever runs it
+		out, err := Exec{}.Run(t.Context(), Command{Args: []string{"sh", "-c", `printf '%s %s %s' "${ANTHROPIC_BASE_URL-none}" "${CLAUDE_CONFIG_DIR-none}" "$OTHER"`},
+			Limit: time.Minute, Own: own})
+		require.NoError(t, err)
+		assert.Equal(t, want, string(out))
+	}
+}

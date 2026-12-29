@@ -1,0 +1,347 @@
+package forge
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/umputun/agterm-hub/app/forge/mocks"
+	"github.com/umputun/agterm-hub/app/forge/program"
+	"github.com/umputun/agterm-hub/app/store"
+)
+
+// managerTest is a Manager with made-up forges and checkouts, whose clock stands.
+type managerTest struct {
+	*testing.T
+	*Manager
+	hub     *fakeHub
+	months  *fakeMonth
+	lab     *fakeLab
+	root    string
+	at      time.Time
+	drafted []int64
+	noDraft error
+}
+
+func newManagerTest(t *testing.T) *managerTest {
+	t.Helper()
+	months := newFakeMonth()
+	m := &managerTest{T: t, months: months, hub: months.hub, lab: newFakeLab(t), root: t.TempDir(), at: time.Now()}
+	run := &mocks.RunnerMock{RunFunc: func(ctx context.Context, cmd program.Command) ([]byte, error) {
+		switch {
+		case cmd.Args[0] == "git":
+			return program.Exec{}.Run(ctx, cmd)
+		case cmd.Args[0] == "glab", strings.Contains(string(cmd.Input), `"ref":`):
+			return m.lab.Run(ctx, cmd)
+		}
+		return m.hub.Run(ctx, cmd)
+	}}
+	made, err := New(t.Context(), Options{Database: filepath.Join(m.root, "items.db"), Pictures: filepath.Join(m.root, "pictures"), Run: run, Client: noNet(), Text: builtIn,
+		Settings: Settings{Claude: []string{"claude"}, Hosts: Hosts{GitLab: []string{labHost, "other.example.com"}}, Minutes: 10},
+		Drafted:  func() ([]int64, error) { return m.drafted, m.noDraft }})
+	require.NoError(t, err)
+	made.now = func() time.Time { return m.at }
+	m.Manager = made
+	t.Cleanup(func() { assert.NoError(t, made.Close()) })
+	return m
+}
+
+func (m *managerTest) checkout(name, address string) string {
+	return checkoutAt(m.T, filepath.Join(m.root, name), "https://"+address+".git")
+}
+
+// tick starts what is due and waits for its end.
+func (m *managerTest) tick() {
+	m.Tick()
+	m.wg.Wait()
+}
+
+func (m *managerTest) state(drafted ...int64) []List {
+	return m.State(m.Context(), "w1", drafted, func(string, float64) int64 { return 0 })
+}
+
+func forgesOf(lists []List) []string {
+	res := make([]string, 0, len(lists))
+	for _, one := range lists {
+		res = append(res, one.Forge)
+	}
+	return res
+}
+
+func TestManager_AWindowHasEachForgeOfItsSessions(t *testing.T) {
+	m := newManagerTest(t)
+	app, site, work := m.checkout("app", "github.com/owner/app"), m.checkout("site", "github.com/owner/site"), m.checkout("group/work", labHost+"/group/work")
+	m.Settle(t.Context(), "w1", View{Sessions: []string{work, app, filepath.Join(site, ".git", ".."), "", "/nowhere", m.checkout("odd", "tea.example.com/a/b")}})
+	assert.Equal(t, []string{GitHub, GitLab}, forgesOf(m.state()))
+	m.Settle(t.Context(), "w1", View{Sessions: []string{work}})
+	assert.Equal(t, []string{GitLab}, forgesOf(m.state()))
+	m.Settle(t.Context(), "w2", View{Sessions: []string{m.root}, Projects: []string{app}})
+	assert.Empty(t, m.State(t.Context(), "w2", nil, nil))
+	assert.Empty(t, m.State(t.Context(), "w3", nil, nil))
+	assert.Equal(t, "github.com/owner/app", m.Address(t.Context(), app))
+	m.Leave("w1")
+	assert.Empty(t, m.state())
+}
+
+func TestManager_ACheckoutThatGetsItsOriginLaterCountsFromThenOn(t *testing.T) {
+	m := newManagerTest(t)
+	folder := checkoutAt(t, filepath.Join(m.root, "app"), "")
+	view := View{Sessions: []string{folder}}
+	m.Settle(t.Context(), "w1", view)
+	assert.Empty(t, m.state())
+	checkoutAt(t, folder, "https://github.com/owner/app")
+	m.Settle(t.Context(), "w1", view)
+	assert.Empty(t, m.state())
+	m.at = m.at.Add(settleAgain)
+	m.Settle(t.Context(), "w1", view)
+	assert.Equal(t, []string{GitHub}, forgesOf(m.state()))
+}
+
+func TestManager_AForgeIsCheckedWhenItIsDue(t *testing.T) {
+	m := newManagerTest(t)
+	m.hub.repo("owner/app").add(kindPR, 5)
+	m.tick()
+	assert.Empty(t, m.hub.calls)
+	m.Settle(t.Context(), "w1", View{Sessions: []string{m.checkout("app", "github.com/owner/app")}})
+	before := now()
+	m.tick()
+	list := m.state()[0]
+	assert.Equal(t, 1, list.Watched)
+	assert.GreaterOrEqual(t, list.Checked, before)
+	assert.False(t, list.Checking)
+	require.Len(t, list.Rows, 1)
+	assert.Equal(t, filepath.Join(m.root, "app"), list.Rows[0].Cwd)
+	assert.Equal(t, m.set.Hosts.Ref("github.com/owner/app", kindPR, "5"), list.Rows[0].Ref)
+
+	asked := func() int {
+		n := 0
+		for _, line := range m.hub.calls {
+			if strings.Contains(line, "viewerPermission") {
+				n++
+			}
+		}
+		return n
+	}
+	m.tick()
+	assert.Equal(t, 1, asked())
+	m.Check("elsewhere")
+	m.Check(GitHub)
+	m.tick()
+	assert.Equal(t, 2, asked())
+	m.at = m.at.Add(10 * time.Minute)
+	m.tick()
+	assert.Equal(t, 3, asked())
+	m.Set(m.set)
+	m.tick()
+	assert.Equal(t, 4, asked())
+}
+
+func TestManager_ACheckAskedForDuringOneRunsAfterIt(t *testing.T) {
+	m := newManagerTest(t)
+	m.Settle(t.Context(), "w1", View{Sessions: []string{m.checkout("app", "github.com/owner/app")}})
+	m.clocks[GitHub].running, m.clocks[GitHub].next = true, m.at.Add(time.Hour)
+	assert.True(t, m.state()[0].Checking)
+	m.Check(GitHub)
+	m.checked(GitHub)
+	assert.False(t, m.state()[0].Checking)
+	assert.True(t, m.clocks[GitHub].next.IsZero())
+}
+
+func TestManager_ACheckThatBrokeShowsUntilAGoodOne(t *testing.T) {
+	m := newManagerTest(t)
+	m.hub.repo("owner/app").add(kindPR, 5)
+	m.Settle(t.Context(), "w1", View{Sessions: []string{m.checkout("app", "github.com/owner/app")}})
+	m.hub.fails["gh api graphql"] = &program.ExitError{Code: 4}
+	m.tick()
+	assert.Equal(t, "gh is not signed in. Run gh auth login", m.state()[0].Error)
+	assert.Zero(t, m.state()[0].Checked)
+	clear(m.hub.fails)
+	m.noDraft = errors.New("no record")
+	m.Check(GitHub)
+	m.tick()
+	assert.Empty(t, m.state()[0].Error)
+	assert.Len(t, m.state()[0].Rows, 1)
+}
+
+func TestManager_TheReposAreThoseOfTheSettingOrOfTheSessions(t *testing.T) {
+	m := newManagerTest(t)
+	m.Settle(t.Context(), "w1", View{Sessions: []string{m.checkout("app", "github.com/owner/app"), m.checkout("copy", "github.com/Owner/App")},
+		Projects: []string{m.checkout("lib", "github.com/owner/lib")}})
+	assert.Equal(t, []string{"owner/app"}, m.github().repos)
+	set := m.set
+	set.Repos = []string{"owner/lib", "no repo", "Owner/Lib", `a/b") { x`}
+	m.Set(set)
+	got := m.github()
+	assert.Equal(t, []string{"owner/lib"}, got.repos)
+	assert.True(t, got.own)
+	assert.Equal(t, filepath.Join(m.root, "lib"), got.folder("owner/lib"))
+	assert.Empty(t, got.folder("owner/site"))
+}
+
+func TestManager_OneGitLabThatFailsStopsNoOther(t *testing.T) {
+	m := newManagerTest(t)
+	m.lab.add(5, actWork)
+	app := m.checkout("group/services/app", labHost+"/group/app")
+	m.Settle(t.Context(), "w1", View{Sessions: []string{m.checkout("x", "github.com/owner/app"), app}})
+	m.tick()
+	list := m.state()[1]
+	assert.Empty(t, list.Error)
+	require.Len(t, list.Rows, 1)
+	assert.Equal(t, app, list.Rows[0].Cwd)
+	assert.Equal(t, filepath.Join(m.root, "group"), m.known().start(labHost, "group/new"))
+	assert.Empty(t, m.known().start(labHost, "other/new"))
+	assert.Empty(t, m.known().start("other.example.com", "group/new"))
+	assert.Len(t, m.labs(), 1)
+
+	require.NoError(t, m.items.fail(t.Context(), report{Forge: GitLab, Repo: "other.example.com"}, "x"))
+	require.NoError(t, m.checkLabs(t.Context()))
+	assert.Empty(t, m.state()[1].Unread)
+	m.lab.broken = []string{"user"}
+	m.Check(GitLab)
+	m.tick()
+	assert.Equal(t, "GitLab could not be read", m.state()[1].Error)
+	assert.Len(t, m.state()[1].Rows, 1)
+	m.Settle(t.Context(), "w1", View{})
+	require.ErrorIs(t, m.checkLabs(t.Context()), errGitLab)
+}
+
+func TestManager_TheMonthIsCountedOnceTheReposAreKnown(t *testing.T) {
+	m := newManagerTest(t)
+	m.hub.repo("owner/app")
+	m.months.repo("owner/app", 5, utc(float64(m.at.Unix()-3600)), nil)
+	m.Settle(t.Context(), "w1", View{Sessions: []string{m.checkout("app", "github.com/owner/app")}})
+	m.clocks[GitHub].month = m.at.Add(time.Hour)
+	m.checked(GitHub)
+	assert.True(t, m.clocks[GitHub].month.IsZero())
+	assert.Nil(t, m.state()[0].Month)
+	require.NoError(t, m.month(t.Context(), GitHub))
+	month := m.state()[0].Month
+	require.NotNil(t, month)
+	require.Len(t, month.Releases, 1)
+	assert.Positive(t, m.state()[0].Tried)
+
+	m.months.ahead["owner/app"] = 0
+	require.NoError(t, m.month(t.Context(), GitHub))
+	assert.Len(t, m.state()[0].Month.Releases, 1)
+	m.Manager.months.Lock()
+	m.checked(GitHub)
+	m.Manager.months.Unlock()
+	assert.Len(t, m.state()[0].Month.Releases, 1)
+	m.checked(GitHub)
+	assert.Empty(t, m.state()[0].Month.Releases)
+	assert.Equal(t, month.Year, m.state()[0].Month.Year)
+
+	m.months.trouble = "RESOURCE_LIMITS_EXCEEDED"
+	clear(m.months.repos)
+	kept := m.state()[0].Month
+	_, err := m.items.exec(t.Context(), "age it", "UPDATE months SET tried = tried - 7200")
+	require.NoError(t, err)
+	require.Error(t, m.month(t.Context(), GitHub))
+	assert.Equal(t, kept, m.state()[0].Month)
+}
+
+func TestManager_TheMonthOfGitLab(t *testing.T) {
+	m := newManagerTest(t)
+	m.lab.add(5, actWork)
+	m.Settle(t.Context(), "w1", View{Sessions: []string{m.checkout("app", labHost+"/group/app")}})
+	m.checked(GitLab)
+	require.NoError(t, m.month(t.Context(), GitLab))
+	month := m.state()[0].Month
+	require.NotNil(t, month)
+	assert.Equal(t, 1, month.Open)
+	assert.Nil(t, month.GitHubMonth)
+}
+
+func TestManager_TheOpenItem(t *testing.T) {
+	m := newManagerTest(t)
+	m.lab.add(5, actWork)["description"] = "see /uploads/" + secret + "/a.png"
+	m.Settle(t.Context(), "w1", View{Sessions: []string{m.checkout("app", labHost+"/group/app")}})
+	m.checked(GitLab)
+	row := m.state()[0].Rows[0]
+	one, err := m.Item(t.Context(), row.ID)
+	require.NoError(t, err)
+	assert.Equal(t, GitLab, one.Forge)
+	assert.Equal(t, row.Ref, one.Ref)
+	details, err := m.Details(t.Context(), row.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "It is about the feed.", details.More)
+	assert.Equal(t, "kim", details.Thread.Opening.Author)
+	address := "/uploads/" + secret + "/a.png"
+	assert.Equal(t, []string{address}, details.Pictures)
+	data, kind, err := m.Picture(t.Context(), row.ID, address)
+	require.NoError(t, err)
+	assert.Equal(t, "PNG", string(data))
+	assert.Equal(t, "image/png", kind)
+
+	refused := func(err error, want string) {
+		t.Helper()
+		own, ok := errors.AsType[store.RefusedError](err)
+		require.True(t, ok)
+		assert.Equal(t, want, own.Error())
+	}
+	_, _, err = m.Picture(t.Context(), row.ID, "/uploads/"+secret+"/b.png")
+	refused(err, "There is no such picture")
+	_, err = m.Details(t.Context(), 99)
+	refused(err, "It is not in the list any more")
+	_, err = m.Item(t.Context(), 99)
+	refused(err, "It is not in the list any more")
+
+	require.NoError(t, m.Look(t.Context(), "w1", row.ID, row.Changed))
+	assert.False(t, m.state()[0].Rows[0].New)
+	refused(m.Hide(t.Context(), row.ID, "older", true), "Not hidden. It changed since you saw it")
+	require.NoError(t, m.Hide(t.Context(), row.ID, row.Changed, true))
+	assert.Equal(t, sectionHidden, m.state()[0].Rows[0].Section)
+	require.NoError(t, m.Hide(t.Context(), row.ID, row.Changed, false))
+	assert.Equal(t, sectionNeeds, m.state()[0].Rows[0].Section)
+	m.lab.issues = nil
+	m.checked(GitLab)
+	assert.Empty(t, m.state()[0].Rows)
+	assert.Equal(t, sectionGone, m.state(row.ID)[0].Rows[0].Section)
+	refused(m.Hide(t.Context(), row.ID, row.Changed, true), "It is not in the list any more")
+}
+
+func TestManager_TheTaskOfAnItemIsSaidByTheCaller(t *testing.T) {
+	m := newManagerTest(t)
+	m.hub.repo("owner/app").add(kindPR, 5)
+	m.Settle(t.Context(), "w1", View{Sessions: []string{m.checkout("app", "github.com/owner/app")}})
+	m.checked(GitHub)
+	first := m.State(t.Context(), "w1", nil, func(ref string, checked float64) int64 {
+		assert.NotEmpty(t, ref)
+		assert.Positive(t, checked)
+		return 7
+	})
+	second := m.state()
+	assert.Equal(t, int64(7), first[0].Rows[0].Task)
+	assert.Zero(t, second[0].Rows[0].Task)
+	require.NoError(t, m.items.read.Close())
+	require.NoError(t, m.Look(t.Context(), "w1", 1, day1))
+	assert.Equal(t, List{Forge: GitHub, Error: "The list could not be read", Unread: []Unread{}, Rows: []Item{}}, m.state()[0])
+}
+
+func TestManager_TitlesAndCodeAreReadInTheBackground(t *testing.T) {
+	m := newManagerTest(t)
+	m.hub.repo("owner/app").other["issues/7"] = object{"title": "a title"}
+	app := m.checkout("app", "github.com/owner/app")
+	m.Settle(t.Context(), "w1", View{Sessions: []string{app}})
+	m.checked(GitHub)
+	item := Named{app, "", "pr", "7"}
+	assert.Empty(t, m.Title(item, false))
+	m.tick()
+	assert.Equal(t, "a title", m.Title(item, false))
+	day := Day{Start: 1, End: 2, Projects: []string{app}, Newest: 1}
+	_, due := m.Code("w1", day)
+	assert.True(t, due)
+	m.tick()
+	rows, due := m.Code("w1", day)
+	assert.False(t, due)
+	assert.Empty(t, rows)
+	rows, due = m.Code("w9", day)
+	assert.Equal(t, []Code{}, rows)
+	assert.False(t, due)
+}

@@ -88,6 +88,16 @@ Keep `{{.Link}}` in the first two, since the session gets the address from nowhe
 
 These two are used as they are, with no placeholders.
 
+## What needs you on GitHub and GitLab
+
+| Text | What it is for |
+|---|---|
+| `judge-github.md` | how an agent decides whether an item at GitHub needs you |
+| `judge-gitlab.md` | the same for an issue at GitLab |
+| `judge-jev.yaml` | the questions the service jev answers in place of an agent |
+
+These three are used as they are, with no placeholders.
+
 ## Parts
 
 Pieces that several of the texts above share, in `texts/parts`. Change one there and it changes in all of them.
