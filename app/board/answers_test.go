@@ -238,12 +238,6 @@ func TestWindow_CardThatAutopilotAnsweredCannotBeClosed(t *testing.T) {
 	})
 }
 
-func TestNotDone(t *testing.T) {
-	assert.False(t, NotDone(nil))
-	assert.False(t, NotDone(errAnswering))
-	assert.False(t, NotDone(&screen.RefusedError{}))
-}
-
 func TestWindow_RowIsAnewOnceAnAnswerReturns(t *testing.T) {
 	goesOn := func(b *bench, task store.Task) { b.prompts[task.Pane] = screen.Prompt{}; b.works(task) }
 	inWindow(t, func(b *bench) {

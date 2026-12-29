@@ -77,13 +77,15 @@ func (a agent) codex(folder string) ([]string, error) {
 		return nil, fmt.Errorf("write the schema: %w", err)
 	}
 	args := []string{"exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "--json", "--sandbox", "read-only",
-		"--disable", "shell_tool", "--disable", "unified_exec", "--disable", "multi_agent", "-c", `model_reasoning_effort="low"`,
+		"--disable", "shell_tool", "--disable", "unified_exec", "--disable", "multi_agent", "--disable", "apps",
+		"--disable", "plugins", "-c", `web_search="disabled"`, "-c", `model_reasoning_effort="low"`,
 		"--output-schema", file, "-C", folder}
 	return append(a.withModel(args, "-m"), a.prompt), nil
 }
 
-// noTools denies all that Antigravity could do.
-const noTools = `{"permissions":{"deny":["command(*)","read_file(*)","write_file(*)","read_url(*)","execute_url(*)","mcp(*)"]}}`
+// noTools denies all that Antigravity has a rule for. It has none for its web search, whose words go to Google, which
+// gets the item from the judge itself.
+const noTools = `{"permissions":{"deny":["command(*)","read_file(*)","write_file(*)","read_url(*)","execute_url(*)","download_url(*)","mcp(*)"]}}`
 
 func (a agent) agy() []string {
 	args := []string{"--print=", "--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands", "--sandbox",

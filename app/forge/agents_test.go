@@ -23,7 +23,7 @@ func TestAgent_StartsWithNoToolsInAnEmptyFolder(t *testing.T) {
 	}{
 		{judgeClaude, `{"type":"result","result":"","structured_output":{"a":1}}`, []string{"-p", "--safe-mode", "--tools", "", "--json-schema", "{}", "--model", "small"}, `{"b":2}`},
 		{judgeCodex, "{\"type\":\"thread.started\"}\n{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"{\\\"a\\\":1}\"}}\n",
-			[]string{"exec", "--ephemeral", "read-only", "shell_tool", "-m", "small", "the prompt"}, `{"b":2}`},
+			[]string{"exec", "--ephemeral", "read-only", "shell_tool", "apps", `web_search="disabled"`, "-m", "small", "the prompt"}, `{"b":2}`},
 		{judgeAgy, "{\"event\":\"init\"}\n{\"event\":\"result\",\"result\":{\"structured_output\":{\"a\":1}}}\n",
 			[]string{"--sandbox", "--settings", noTools, "--json-schema", "{}", "--model", "small"},
 			"{\"event\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"the prompt\\n\\nThe input as JSON:\\n{\\\"b\\\":2}\"}}\n"},

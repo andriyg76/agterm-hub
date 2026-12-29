@@ -2,7 +2,6 @@ package board
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -241,10 +240,4 @@ func closedPrompt(turn transcript.Turn, line string) string {
 		return closedText(turn.Unanswered)
 	}
 	return "**Closed without an answer:**\n\n    " + strings.ReplaceAll(line, "\n", "\n    ")
-}
-
-// NotDone tells whether an answer was refused after something may have been typed.
-func NotDone(err error) bool {
-	var refused *screen.RefusedError
-	return errors.As(err, &refused) && refused.Final()
 }
