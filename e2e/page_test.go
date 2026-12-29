@@ -121,7 +121,7 @@ func (p *page) back() {
 		pages.drop(p.tab)
 		return
 	}
-	_ = p.tab.wrong() // webkit tells of a request that the leave cut off as an error
+	_ = p.wrong() // webkit tells of a request that the leave cut off as an error
 	pages.give(p.tab)
 }
 
