@@ -200,7 +200,11 @@ func (b *Broker) only(p *pane) {
 
 // end forgets a pane whose Claude is gone. After /clear and a resume another conversation starts there at once.
 func (b *Broker) end(p *pane, e Event, in payload) {
-	if in.Conversation != p.Conversation || in.Reason == "clear" || in.Reason == "resume" || p.late(e.At, b.now()) {
+	if in.Conversation != p.Conversation || p.late(e.At, b.now()) {
+		return
+	}
+	if in.Reason == "clear" || in.Reason == "resume" {
+		p.answered(e.At, b.now())
 		return
 	}
 	b.drop(p)
