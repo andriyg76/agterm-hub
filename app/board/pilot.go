@@ -513,11 +513,9 @@ func (p *pilot) reply(ctx context.Context, task int64, key string, q question) e
 	if !q.itself {
 		text = fmt.Sprintf(tookText, q.choice)
 	}
-	if _, err = p.w.Store.TakeAnswer(ctx, t, store.AutoAnswer{Asked: q.title, Choice: q.choice, Text: text}); err != nil {
-		return p.w.replied(err)
-	}
-	p.w.deliverNow(ctx, t.ID, l)
-	return nil
+	// the round that answer wakes delivers it
+	_, err = p.w.Store.TakeAnswer(ctx, t, store.AutoAnswer{Asked: q.title, Choice: q.choice, Text: text})
+	return p.w.replied(err)
 }
 
 // choose sets one task on autopilot or has it ask the user, and tells whether that came too late for the question it has.

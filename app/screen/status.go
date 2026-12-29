@@ -118,7 +118,7 @@ func (v view) otherPrompt() bool {
 			return !strings.HasPrefix(rows[top+1], "  Ask ")
 		}
 	}
-	return !strings.Contains(v.foot(), "to select")
+	return !strings.Contains(words(v.foot()), "to select")
 }
 
 // Begun is whether the user has begun to answer the question of a turn in the session, so that an answer from here

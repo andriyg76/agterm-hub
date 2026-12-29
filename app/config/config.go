@@ -89,7 +89,7 @@ func (c *Config) Set(name string, value *string) error {
 		if err != nil {
 			return err
 		}
-		line = name + " = " + quoted(cleaned)
+		line = name + " = " + cleaned
 	}
 	path := filepath.Join(c.dir, File)
 	data, err := os.ReadFile(path) //nolint:gosec // the user's own folder
@@ -283,12 +283,4 @@ func withLine(text, name, line string) string {
 		return strings.Join(slices.Insert(lines, at, line), "\n")
 	}
 	return strings.TrimRight(text, "\n") + "\n" + line + "\n"
-}
-
-// quoted keeps the parser from taking a quote or a backslash in a value for its own.
-func quoted(value string) string {
-	if strings.ContainsAny(value, `"'\`) {
-		return "`" + value + "`"
-	}
-	return value
 }

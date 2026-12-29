@@ -6,8 +6,6 @@ import (
 	"strings"
 	"time"
 
-	log "github.com/go-pkgz/lgr"
-
 	"github.com/umputun/agterm-hub/app/screen"
 	"github.com/umputun/agterm-hub/app/store"
 	"github.com/umputun/agterm-hub/app/transcript"
@@ -36,23 +34,6 @@ func (w *Window) endAnswer(task int64) {
 	w.small.Lock()
 	defer w.small.Unlock()
 	delete(w.answered, task)
-}
-
-// deliverNow has the user's newest message to a task looked for at once. What fails is tried again by the next rounds.
-func (w *Window) deliverNow(ctx context.Context, task int64, l *look) {
-	mail, err := w.Store.Undelivered(ctx, w.id)
-	if err != nil {
-		log.Printf("[DEBUG] a message waits for the next round: %v", err)
-		return
-	}
-	for _, m := range mail {
-		if m.Task == nil || *m.Task != task || m.Kind == store.MailNotice || m.Kind == store.MailTell {
-			continue
-		}
-		if err := w.deliverOne(ctx, m, l); err != nil {
-			log.Printf("[DEBUG] a message waits for the next round: %v", err)
-		}
-	}
 }
 
 // promptOf is what a row asks, as the page answers it. A long command and the commands that wait come along.

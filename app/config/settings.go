@@ -97,9 +97,9 @@ func (o Option) clean(value string) (string, error) {
 	if strings.ContainsFunc(value, func(r rune) bool { return r < ' ' || r == 0x7f }) {
 		return "", fmt.Errorf("%s has to be one line", o.Title)
 	}
-	// the file quotes with it, and no setting needs one
-	if strings.Contains(value, "`") {
-		return "", fmt.Errorf("%s cannot have a backtick in it", o.Title)
+	// both would begin a value of several lines in the file, and no setting needs one
+	if strings.Contains(value, "`") || strings.HasPrefix(value, `"""`) {
+		return "", fmt.Errorf(`%s cannot have a backtick in it or begin with """`, o.Title)
 	}
 	switch o.Kind {
 	case "number":
@@ -131,8 +131,8 @@ func (o Option) clean(value string) (string, error) {
 }
 
 var (
-	repoEntry = regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
-	hostEntry = regexp.MustCompile(`^[\w.-]+(:\d+)?$`)
+	repoEntry = regexp.MustCompile(`^\.*[\w-][\w.-]*/\.*[\w-][\w.-]*$`)
+	hostEntry = regexp.MustCompile(`^[\w.-]+$`)
 )
 
 // takes says what is wrong with one entry of a list that nothing could use.

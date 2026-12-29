@@ -84,7 +84,6 @@
         // Enter and leaving the field both come here, and only one of them saves
         row.pending = () => {
           if (field.value !== o.value && field.value !== row.sent) { row.sent = field.value; row.saving = save(field.value); }
-          return row.saving;
         };
         field.onblur = row.pending;
         field.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) row.pending(); };
@@ -94,7 +93,7 @@
       name.htmlFor = field.id;
       value.append(field, ...(o.unit ? [el('span', '', o.unit)] : []));
       if (o.own) {
-        const back = plain('back', () => { row.sent = field.value; save(null); }, 'Back to the default');
+        const back = plain('back', () => { row.sent = field.value; row.saving = save(null); }, 'Back to the default');
         back.title = o.default ? `The default is ${o.default}` : 'The default is empty';
         value.append(back);
       }
@@ -102,12 +101,12 @@
       return row;
     }
     // a dialog that closes does not make its fields say that they were left
-    const savePending = () => Promise.all([...prefs.querySelectorAll('.setting')].map((row) => row.pending?.()));
+    const savePending = () => Promise.all([...prefs.querySelectorAll('.setting')].map((row) => (row.pending?.(), row.saving)));
     // whether all that was typed is saved, or stood there with its error already: the first time he has to see it
     async function saved() {
-      const told = prefs.querySelector('.setting .err');
+      const told = new Set(prefs.querySelectorAll('.setting .err'));
       await savePending();
-      return !!told || !prefs.querySelector('.setting .err');
+      return [...prefs.querySelectorAll('.setting .err')].every((e) => told.has(e));
     }
     async function leave() { if (await saved()) prefs.close(); }
 

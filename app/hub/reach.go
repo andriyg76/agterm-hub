@@ -24,6 +24,7 @@ func Reach(ctx context.Context, folder, own string, start func() error) error {
 	for patience := time.Now().Add(startTime); ctx.Err() == nil && time.Now().Before(patience); pause(ctx) {
 		there, err := say(ctx, folder, version)
 		switch {
+		case ctx.Err() != nil:
 		case err == nil && there == own:
 			return nil
 		case err == nil:

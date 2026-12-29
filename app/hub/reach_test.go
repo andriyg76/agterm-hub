@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"testing"
 	"time"
@@ -67,9 +68,15 @@ func TestRun_TakesALockThatIsOnlyLookedAt(t *testing.T) {
 }
 
 func TestReach_GivesUpWithItsCaller(t *testing.T) {
+	folder, err := os.MkdirTemp("", "hub")
+	require.NoError(t, err)
+	defer func() { _ = os.RemoveAll(folder) }()
+	silent, err := net.Listen("unix", Socket(folder))
+	require.NoError(t, err)
+	defer silent.Close()
 	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	require.ErrorIs(t, Reach(ctx, t.TempDir(), "one", func() error { t.Error("started for nobody"); return nil }), context.Canceled)
+	time.AfterFunc(5*reachStep, cancel)
+	require.ErrorIs(t, Reach(ctx, folder, "one", func() error { t.Error("started for nobody"); return nil }), context.Canceled)
 }
 
 func TestStop_WaitsForAServerThatNobodyReachesAnyMore(t *testing.T) {

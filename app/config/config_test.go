@@ -41,6 +41,9 @@ func TestLoad_RefusesWhatItCannotUse(t *testing.T) {
 		{"a repo by its address", "github-repos = owner/app, https://github.com/owner/site", `GitHub repos: "https://github.com/owner/site" is no owner/name`},
 		{"a repo with its host", "github-repos = github.com/owner/app", "is no owner/name"},
 		{"a host by its address", "gitlab-hosts = https://git.example.com", `GitLab hosts: "https://git.example.com" is no host such as git.example.com`},
+		{"a repo above its owner", "github-repos = ../app", "is no owner/name"},
+		{"a repo without a name", "github-repos = owner/..", "is no owner/name"},
+		{"a host with a port", "gitea-hosts = git.example.com:3000", "is no host"},
 		{"a host with a path", "gitea-hosts = git.example.com/owner", "Gitea hosts"},
 	}
 	for _, tt := range tests {
@@ -68,7 +71,7 @@ agy = '/opt/it is/agy'
 limits-command = printf a\
 jev-key-file = ~/key
 github-repos = owner/app.go, Owner/my-site
-gitlab-hosts = gitlab.com, git.example.com:8443
+gitlab-hosts = gitlab.com, git.example.com
 delivered-command = ` + "`say \"done\"`\n"
 	require.NoError(t, os.WriteFile(filepath.Join(dir, File), []byte(file), 0o600))
 	c, err := Load(dir)
@@ -79,7 +82,7 @@ delivered-command = ` + "`say \"done\"`\n"
 	assert.Equal(t, `printf a\`, s.LimitsCommand)
 	assert.Equal(t, "~/key", s.JevKeyFile)
 	assert.Equal(t, []string{"owner/app.go", "Owner/my-site"}, s.GithubRepos)
-	assert.Equal(t, []string{"gitlab.com", "git.example.com:8443"}, s.GitlabHosts)
+	assert.Equal(t, []string{"gitlab.com", "git.example.com"}, s.GitlabHosts)
 	assert.Equal(t, `say "done"`, s.DeliveredCommand)
 }
 
