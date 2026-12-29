@@ -366,6 +366,8 @@ func (p *page) focus(selector string) {
 func (p *page) size(width, height int) {
 	p.t.Helper()
 	require.NoError(p.t, p.SetViewportSize(width, height))
+	// the page has its new size a moment later while the browser is busy
+	p.until(fmt.Sprintf("innerWidth === %d && innerHeight === %d", width, height))
 }
 
 // box is the text in the box.
