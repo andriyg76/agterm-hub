@@ -127,6 +127,26 @@ func TestPrompt_ThatWentIsNotAnsweredAndSaysSo(t *testing.T) {
 	assert.Empty(t, h.typed("S3"))
 }
 
+func TestPrompt_OutOfSightIsShownBeforeItIsAnswered(t *testing.T) {
+	h := newHub(t)
+	h.trio()
+	h.talksLong("S3")
+	p := h.open()
+	p.openTask("three")
+	p.quiet()
+	p.scrollsToTheStart()
+	h.claude("S3").permits("touch /tmp/app/a.txt", "Make a file")
+	p.until(formOn)
+	p.eval("document.querySelector('#ask input').checked = true")
+	p.press("Enter")
+	p.until("document.querySelector('#ask .send').getBoundingClientRect().bottom <= document.getElementById('talk').getBoundingClientRect().bottom + 1")
+	p.quiet()
+	assert.Empty(t, h.typed("S3"))
+	p.press("Enter")
+	p.until(formOff)
+	assert.Equal(t, []string{"1"}, h.typed("S3"))
+}
+
 func TestPrompt_IsAnsweredWithItsKeysAndTheNextOneStartsUnpicked(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.three()

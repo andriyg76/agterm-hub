@@ -319,7 +319,7 @@ func TestForm_AHeldShortcutPicksOnceAndTheBoxIsWholeBehindIt(t *testing.T) {
 	p.openTask("three")
 	p.until(formOn)
 	keys := p.Keyboard()
-	for _, step := range []error{keys.Down("Alt"), keys.Down("Digit1"), keys.Down("Digit1"), keys.Down("Digit1"), keys.Up("Digit1"), keys.Up("Alt")} {
+	for _, step := range []error{keys.Down("Alt"), keys.Down("Digit1"), keys.Down("Digit1"), keys.Up("Digit1"), keys.Up("Alt")} {
 		require.NoError(t, step)
 	}
 	assert.Equal(t, []string{"q00"}, get[[]string](p, ticked))

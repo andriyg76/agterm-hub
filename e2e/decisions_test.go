@@ -757,22 +757,26 @@ func TestDecisions_ThatChangedWhileSelectedTextHeldTheCardAreSeenBeforeASubmit(t
 }
 
 func TestDecisions_AnAnswerThatChangedOutOfSightIsSeenBeforeASubmit(t *testing.T) {
-	h := newHub(t)
-	h.trio()
-	h.talksLong("S3")
-	p := h.open()
-	id := p.decidesOn(planCards(), map[string]agtermtest.Reply{"A1": pickOf("Hold"), "A2": pickOf("docs")})
-	p.until("document.getElementById('talk').scrollHeight > 1.5 * document.getElementById('talk').clientHeight")
-	p.quiet()
-	p.scrollsToTheStart()
-	h.answersThere(id, map[string]agtermtest.Reply{"A1": pickOf("Merge"), "A2": pickOf("docs")})
-	p.isTicked("Merge", "docs")
-	p.press("Meta+Enter")
-	p.quiet()
-	h.kept(id)
-	assert.Empty(t, h.front.posts("/api/decide"))
-	p.press("Meta+Enter")
-	assert.Equal(t, "Merge", answersOf(h.submitted(id))["A1"])
+	for name, cards := range map[string][]agtermtest.Card{"one question": planCards()[:1], "two questions": planCards()} {
+		t.Run(name, func(t *testing.T) {
+			h := newHub(t)
+			h.trio()
+			h.talksLong("S3")
+			p := h.open()
+			id := p.decidesOn(cards, map[string]agtermtest.Reply{"A1": pickOf("Hold"), "A2": pickOf("docs")})
+			p.until("document.getElementById('talk').scrollHeight > 1.5 * document.getElementById('talk').clientHeight")
+			p.quiet()
+			p.scrollsToTheStart()
+			h.answersThere(id, map[string]agtermtest.Reply{"A1": pickOf("Merge"), "A2": pickOf("docs")})
+			p.until(tickedAsk + "[0] === 'Merge'")
+			p.press("Meta+Enter")
+			p.quiet()
+			h.kept(id)
+			assert.Empty(t, h.front.posts("/api/decide"))
+			p.press("Meta+Enter")
+			assert.Equal(t, "Merge", answersOf(h.submitted(id))["A1"])
+		})
+	}
 }
 
 // tallCard is a question with boxes to tick that is higher than its panel.
