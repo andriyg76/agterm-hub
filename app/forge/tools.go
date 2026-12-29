@@ -26,7 +26,7 @@ const (
 // for these.
 var signedOut = regexp.MustCompile(`not logged into any|has not been authenticated with glab|No token found`)
 
-// tool says whether the program for a host can be used, which it counts as until the first look.
+// tool says whether the program for a host can be used.
 type tool struct {
 	away    bool
 	next    time.Time // zero until the first look
@@ -104,7 +104,7 @@ func (m *Manager) readable(own *window) []string {
 	for _, host := range own.hosts {
 		// the settings can have lost it since
 		at := m.set.Hosts.forge(host)
-		if at != "" && !m.tools[host].away && !slices.Contains(res, at) {
+		if one, known := m.tools[host]; at != "" && known && !one.away && !one.next.IsZero() && !slices.Contains(res, at) {
 			res = append(res, at)
 		}
 	}

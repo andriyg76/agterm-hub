@@ -179,7 +179,11 @@ func withHidden(data []byte, key, at string) ([]byte, error) {
 	}
 	delete(hidden, key)
 	if at != "" {
-		hidden[key] = json.RawMessage(`{"hiddenAt":` + strconv.Quote(at) + `}`)
+		own, err := json.Marshal(hiddenAt{At: at})
+		if err != nil {
+			return nil, fmt.Errorf("write a hidden item: %w", err)
+		}
+		hidden[key] = own
 	}
 	delete(all, hiddenKey)
 	if len(hidden) > 0 {

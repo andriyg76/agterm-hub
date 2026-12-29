@@ -110,7 +110,7 @@
         if (err.isConnected || !await pickFolder()) return;
         had = await call('/api/settings');
         renewRow();
-      }, (e) => { err.textContent = e.message; row.append(err); }));
+      }, (e) => { err.textContent = e.message; ($(`set-${o.name}`)?.closest('.setting') ?? row).append(err); }));
       row.append(name, el('p', '', o.about), value);
       return row;
     }

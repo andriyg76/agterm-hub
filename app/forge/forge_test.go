@@ -124,6 +124,7 @@ func TestManager_ACheckoutThatGetsItsOriginLaterCountsFromThenOn(t *testing.T) {
 	assert.Empty(t, m.state())
 	m.at = m.at.Add(settleAgain)
 	m.Settle(t.Context(), "w1", view)
+	m.tick()
 	assert.Equal(t, []string{GitHub}, forgesOf(m.state()))
 }
 

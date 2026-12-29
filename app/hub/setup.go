@@ -85,6 +85,9 @@ func (w *window) RunSetup(_ context.Context, key, hash string) error {
 	defer s.setting.Unlock()
 	// a page that is closed meanwhile must not cut it off
 	ctx := s.life
+	if s.ready(ctx) {
+		return store.RefusedError("The hub is set up already")
+	}
 	with := s.Setup(key, w.hub.Socket)
 	plan, err := planned(ctx, with, s.Home)
 	switch {

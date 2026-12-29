@@ -714,6 +714,9 @@ func (m *Manager) shelf() shelf {
 
 // Hide hides an item for as long as it is as the user saw it, or shows it again.
 func (m *Manager) Hide(ctx context.Context, id int64, changed string, hide bool) error {
+	own := m.shelf()
+	own.mu.Lock()
+	defer own.mu.Unlock()
 	one, err := m.entry(ctx, id)
 	if err != nil {
 		return err
@@ -724,9 +727,7 @@ func (m *Manager) Hide(ctx context.Context, id int64, changed string, hide bool)
 	if hide && one.Changed != changed {
 		return errChanged
 	}
-	if own := m.shelf(); own.folder != "" && one.Forge == GitHub {
-		own.mu.Lock()
-		defer own.mu.Unlock()
+	if own.folder != "" && one.Forge == GitHub {
 		at := ""
 		if hide {
 			at = changed

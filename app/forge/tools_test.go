@@ -84,7 +84,7 @@ func TestManager_AToolIsLookedAtRarely(t *testing.T) {
 	m.away[labHost] = errNoLoginLab
 	m.Settle(t.Context(), "w1", View{Sessions: []string{app, lab}})
 	assert.Empty(t, m.looked())
-	assert.Equal(t, []string{GitHub, GitLab}, forgesOf(m.state()))
+	assert.Equal(t, []string{GitHub}, forgesOf(m.state()))
 	m.tick()
 	assert.Equal(t, []string{labHost}, m.looked())
 	assert.Equal(t, []string{GitHub}, forgesOf(m.state()))
