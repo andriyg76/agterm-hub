@@ -21,11 +21,12 @@ type release struct {
 	mu    sync.Mutex
 	news  map[string]any
 	begun bool
+	pages map[string]bool
 }
 
 // release has the page find a new version, with changes to what the server says of it.
 func (h *hub) release(changes map[string]any) *release {
-	r := &release{news: map[string]any{"version": "1.3.0", "now": "1.2.0", "notes": "- one\n<b>two</b>", "command": "", "step": "", "failed": "", "next": "",
+	r := &release{pages: map[string]bool{}, news: map[string]any{"version": "1.3.0", "now": "1.2.0", "notes": "- one\n<b>two</b>", "command": "", "step": "", "failed": "", "next": "",
 		"edited": []string{}, "texts": []string{}}}
 	r.set(changes)
 	h.front.stand("/api/update", func(w http.ResponseWriter, q *http.Request) {
@@ -37,6 +38,7 @@ func (h *hub) release(changes map[string]any) *release {
 			return
 		}
 		r.begun = q.URL.Query().Get("begun") == "1"
+		r.pages[q.URL.Query().Get("page")] = true
 		_ = json.NewEncoder(w).Encode(r.news)
 	})
 	return r
@@ -76,6 +78,41 @@ func TestUpdates_OnePressInstallsTheNewVersion(t *testing.T) {
 	assert.False(t, p.is("document.querySelector('#update').matches(':popover-open')"))
 	p.click("#to-settings")
 	p.waitFor(".prefs")
+}
+
+// the box behind the panel took what he typed, and Enter sent it
+func TestUpdates_KeysForThePanelDoNothingBehindIt(t *testing.T) {
+	h := newHub(t)
+	r := h.release(map[string]any{"step": "installed"})
+	h.work("S1", "one", "app")
+	p := h.open()
+	p.openTask("one")
+	p.types("half a text")
+	p.press("Control+i")
+	p.click("#update .notes")
+	assert.Equal(t, "update", p.str("document.activeElement.id"))
+	r.set(map[string]any{"notes": "- two"})
+	p.until("document.querySelector('#update .notes').innerText === '- two'")
+	for _, key := range []string{"x", "Enter", "Control+u", "Control+c", "Control+x", "Control+f"} {
+		p.press(key)
+	}
+	p.rounds()
+	assert.True(t, p.is("document.querySelector('#update').matches(':popover-open') && !document.querySelector('#stopping').open"))
+	assert.Equal(t, "half a text", p.box())
+	assert.Empty(t, h.front.posts("/api/send"))
+	p.press("Control+Comma")
+	p.waitFor(".prefs")
+	assert.False(t, p.is("document.querySelector('#update').matches(':popover-open')"))
+}
+
+func TestUpdates_EachPageSaysForItselfWhatIsBegun(t *testing.T) {
+	h := newHub(t)
+	r := h.release(nil)
+	h.open().rounds()
+	h.open().rounds()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	assert.Len(t, r.pages, 2)
 }
 
 func TestUpdates_AnAnswerThatIsBegunHoldsTheNewVersionBack(t *testing.T) {

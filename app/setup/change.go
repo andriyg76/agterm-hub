@@ -79,7 +79,7 @@ func (s *Setup) apply(ctx context.Context, c Change) error {
 	switch c.Kind {
 	case Write:
 		// the user can have changed the file since the plan was made
-		if r := s.receipt(); c.Path != s.receiptPath() && filepath.Base(c.Path) != pluginFile && r.edited(c.Path, c.Text) {
+		if r := s.receipt(); c.Path != s.receiptPath() && !versioned(filepath.Base(c.Path)) && r.edited(c.Path, c.Text) {
 			return errors.New("it was changed meanwhile")
 		}
 		if s.inFolder(c.Path) {

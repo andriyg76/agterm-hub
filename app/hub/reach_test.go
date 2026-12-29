@@ -20,7 +20,7 @@ func TestReach_StartsAServerAndTakesTheOldOneAway(t *testing.T) {
 	starts := 0
 	start := func() error {
 		starts++
-		go func() { ended <- Run(context.WithoutCancel(t.Context()), r.Params) }()
+		go func() { ended <- r.run(context.WithoutCancel(t.Context())) }()
 		return nil
 	}
 	reach := func() error { return Reach(t.Context(), r.Folder, r.Version, start) }
@@ -51,14 +51,13 @@ func TestReach_StartsAServerAndTakesTheOldOneAway(t *testing.T) {
 
 func TestReach_WaitsForAServerThatEndsAndStartsTheNext(t *testing.T) {
 	r := newRig(t)
-	require.NoError(t, os.MkdirAll(r.Folder, 0o700))
-	unlock, err := lock(r.path(lockFile))
+	l, err := Take(t.Context(), r.Folder)
 	require.NoError(t, err)
-	time.AfterFunc(5*reachStep, unlock)
+	time.AfterFunc(5*reachStep, l.Release)
 	ended := make(chan error, 1)
 	require.NoError(t, Reach(t.Context(), r.Folder, r.Version, func() error {
 		assert.False(t, Held(r.Folder), "it would find the lock taken and give up")
-		go func() { ended <- Run(context.WithoutCancel(t.Context()), r.Params) }()
+		go func() { ended <- r.run(context.WithoutCancel(t.Context())) }()
 		return nil
 	}))
 	require.NoError(t, Stop(t.Context(), r.Folder))
@@ -67,10 +66,9 @@ func TestReach_WaitsForAServerThatEndsAndStartsTheNext(t *testing.T) {
 
 func TestRun_TakesALockThatIsOnlyLookedAt(t *testing.T) {
 	r := newRig(t)
-	require.NoError(t, os.MkdirAll(r.Folder, 0o700))
-	unlock, err := lock(r.path(lockFile))
+	l, err := Take(t.Context(), r.Folder)
 	require.NoError(t, err)
-	time.AfterFunc(2*reachStep, unlock)
+	time.AfterFunc(2*reachStep, l.Release)
 	require.NoError(t, r.serve()())
 }
 
@@ -89,10 +87,9 @@ func TestReach_GivesUpWithItsCaller(t *testing.T) {
 func TestStop_WaitsForAServerThatNobodyReachesAnyMore(t *testing.T) {
 	// it said that there was none while the last one still wrote
 	r := newRig(t)
-	require.NoError(t, os.MkdirAll(r.Folder, 0o700))
-	unlock, err := lock(r.path(lockFile))
+	l, err := Take(t.Context(), r.Folder)
 	require.NoError(t, err)
-	time.AfterFunc(5*reachStep, unlock)
+	time.AfterFunc(5*reachStep, l.Release)
 	require.NoError(t, Stop(t.Context(), r.Folder))
 	assert.False(t, Held(r.Folder))
 }

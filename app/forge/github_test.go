@@ -348,6 +348,11 @@ func TestGitHub_AnOwnPRHasTheTimeOfWhatWasSaidOnTheItemItAnswers(t *testing.T) {
 	own.author, own.body, own.created = "me", "fixes #5", day2
 	require.NoError(t, g.check("owner/app"))
 	assert.InDelta(t, seconds(day3), g.row(6).At, 0)
+	assert.Equal(t, day3, g.row(6).Changed, "it is new again, and hidden no more")
+	app.items = slices.DeleteFunc(app.items, func(one *fakeItem) bool { return one == issue })
+	own.updated = day2
+	require.NoError(t, g.check("owner/app"))
+	assert.Equal(t, day3, g.row(6).Changed, "it is not new once more")
 }
 
 func TestGitHub_OnlyWhatChangedIsReadAgain(t *testing.T) {

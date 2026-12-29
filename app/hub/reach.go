@@ -28,8 +28,7 @@ func Reach(ctx context.Context, folder, own string, start func() error) error {
 		case err == nil && there == own:
 			return nil
 		case err == nil:
-			// one from before that question does not know it
-			if at, e := say(ctx, folder, busy); e == nil && at == "true" {
+			if ends, e := say(ctx, folder, retire); e == nil && ends == "false" {
 				return nil
 			}
 			if err = Stop(ctx, folder); err != nil {
@@ -70,16 +69,6 @@ func say(ctx context.Context, folder, command string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, sayTime)
 	defer cancel()
 	return ctl.Run(ctx, Socket(folder), ctl.Request{Name: command}) //nolint:wrapcheck // only looked at
-}
-
-// Held tells whether a server has a state folder, also one that does not answer yet or any more.
-func Held(folder string) bool {
-	unlock, err := lock(Params{Folder: folder}.path(lockFile))
-	if err != nil {
-		return errors.Is(err, ErrRunning)
-	}
-	unlock()
-	return false
 }
 
 func pause(ctx context.Context) {

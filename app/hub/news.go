@@ -58,6 +58,8 @@ func (s *Server) renew(ctx context.Context) {
 }
 
 func (s *Server) lookAtMine() {
+	s.looking.Lock()
+	defer s.looking.Unlock()
 	res := mine{Edited: []string{}, Texts: []string{}}
 	if s.Installed != nil {
 		res.Edited = append(res.Edited, s.Installed.Edited()...)

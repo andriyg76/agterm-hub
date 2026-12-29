@@ -3,7 +3,6 @@ package hub
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -73,21 +72,6 @@ func reported(program string) *regexp.Regexp {
 	return regexp.MustCompile(regexp.QuoteMeta(filepath.Base(program)) + `['"]? (` + strings.Join(names, "|") + `)\b`)
 }
 
-// lock keeps every other server out of the state folder until its result is called or the process ends.
-func lock(path string) (unlock func(), err error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec // the program's own folder
-	if err != nil {
-		return nil, fmt.Errorf("open the lock of the server: %w", err)
-	}
-	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			err = ErrRunning
-		}
-		return nil, errors.Join(err, f.Close())
-	}
-	return func() { _ = f.Close() }, nil
-}
-
 // agterms are the clients by socket. Each joins the reads of the tree that come at once, so there is one for a socket.
 type agterms struct {
 	mu      sync.Mutex
@@ -131,7 +115,9 @@ func (s *Server) delivered(m store.Message) {
 	if command == "" || m.Kind != store.MailUser && m.Kind != store.MailForward {
 		return
 	}
+	s.telling.Add(1)
 	go func() {
+		defer s.telling.Add(-1)
 		ctx, cancel := context.WithTimeout(s.life, deliveredTime)
 		defer cancel()
 		run := exec.CommandContext(ctx, "/bin/sh", "-c", command) //nolint:gosec // it is a setting of the user

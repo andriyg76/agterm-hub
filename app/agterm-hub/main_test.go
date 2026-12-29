@@ -249,7 +249,10 @@ func TestServer_GoesOnAsANewerReleaseInTheSameProcess(t *testing.T) {
 	require.Eventually(t, serves("1.2.0"), 10*time.Second, 10*time.Millisecond)
 
 	release(t, link, "1.3.0")
-	require.Eventually(t, serves("1.3.0"), 30*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool {
+		assert.True(t, hub.Held(state), "a report waits only for a server that has the folder")
+		return serves("1.3.0")()
+	}, 30*time.Second, time.Millisecond)
 	require.NoError(t, hub.Stop(t.Context(), state))
 	require.NoError(t, server.Wait(), "it is the process that was started")
 	assert.Contains(t, said.String(), "goes on as the new version")

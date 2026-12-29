@@ -225,7 +225,7 @@ func (p place) ask(ctx context.Context, name string, args ...string) (string, er
 	request := ctl.Request{Name: name, Args: args, Caller: p.caller, Entrypoint: p.entrypoint, Socket: p.socket}
 	said, err := ctl.Run(ctx, hub.Socket(p.state), request)
 	absent := errors.Is(err, ctl.ErrNoServer)
-	if _, bad := os.Stat(filepath.Join(p.state, hub.Record)); bad == nil && name != hub.Asks && (name != hub.Add || hub.Held(p.state)) {
+	if _, bad := os.Stat(filepath.Join(p.state, hub.Record)); bad == nil && (name != hub.Asks && name != hub.Add || hub.Held(p.state)) {
 		// a report must not get lost while another version takes over, while a script shall not wait for a hub nobody uses
 		since := time.Now()
 		for seen := since; absent && time.Since(seen) < restTime && time.Since(since) < awayTime && ctx.Err() == nil; absent = errors.Is(err, ctl.ErrNoServer) {

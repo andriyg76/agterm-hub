@@ -19,7 +19,7 @@ type Updates interface {
 	// taking over when it is not ok.
 	Enter() (leave func(), ok bool)
 	// News is what the page shows of a new version. Begun says that the user is in the middle of something that only this
-	// page knows, which the new version waits for too.
+	// page knows, which the new version waits for too. A window can have more than one page, on another device.
 	News(page string, begun bool) any
 	// Install has the new version installed, and does not wait for it.
 	Install() error
@@ -47,7 +47,7 @@ func (s *Server) entered(next http.Handler) http.Handler {
 func (s *Server) updateRoutes(r *routegroup.Bundle) {
 	r.HandleFunc("GET /update", get(s, func(_ context.Context, _ Window, r *http.Request) (any, error) {
 		q := r.URL.Query()
-		return s.updates.News(q.Get("t"), q.Get("begun") == "1"), nil
+		return s.updates.News(q.Get("page"), q.Get("begun") == "1"), nil
 	}))
 	act := func(do func() error) http.HandlerFunc {
 		return post(s, func(context.Context, Window, struct{}) (any, error) {

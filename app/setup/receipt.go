@@ -6,11 +6,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 )
-
-var pluginVersion = regexp.MustCompile(`"version": "1\.0\.\d+"`)
 
 // receipt is what setup may have written where, so that a removal finds all of it when the settings are others by then
 // or agterm does not run.
@@ -57,9 +54,10 @@ func (r *receipt) file(path string) {
 	}
 }
 
-// wrote notes the text a file is about to get. The one it has stays noted, since the write can fail.
+// wrote notes the text a file is about to get. The one it has stays noted, since the write can fail. One with the version
+// is another text in each plan and always written, so nothing is noted of it.
 func (r *receipt) wrote(path, text string) {
-	if slices.Contains(r.Sums[path], sum(text)) {
+	if versioned(filepath.Base(path)) || slices.Contains(r.Sums[path], sum(text)) {
 		return
 	}
 	sums := []string{sum(text)}
@@ -78,9 +76,8 @@ func (r *receipt) edited(path, text string) bool {
 	return err == nil && string(old) != text && !slices.Contains(r.Sums[path], sum(string(old)))
 }
 
-// sum leaves out the version of the plugin, which is another one in each plan.
 func sum(text string) string {
-	data := sha256.Sum256(pluginVersion.ReplaceAll([]byte(text), nil))
+	data := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(data[:])
 }
 

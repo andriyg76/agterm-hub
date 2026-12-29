@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"reflect"
 	"sync"
@@ -44,19 +43,13 @@ const (
 	emptyFor   = 5 * time.Minute // without a window until the server ends
 	leaveTime  = 10 * time.Second
 	againEvery = 5 * time.Second // between two looks for an agterm that did not answer
-	lockTries  = 10
 
 	// Record is the file of the record in the state folder
 	Record = "hub.db"
 
 	// Origins is the folder of what the user's own texts were made from
 	Origins = "built-in"
-
-	lockFile = "server.lock"
 )
-
-// ErrRunning says that another server has this state folder.
-var ErrRunning = errors.New("agterm-hub runs already")
 
 // Params are what a Server works with.
 type Params struct {
@@ -92,6 +85,7 @@ type Server struct {
 	origins   *config.Origins
 	mine      atomic.Pointer[mine]
 	renewing  atomic.Bool
+	telling   atomic.Int64 // commands of the user that run for a delivered text
 	summaries *summary.Writer
 	base      string          // address of the page, without a token
 	life      context.Context // ends with the server
@@ -101,6 +95,7 @@ type Server struct {
 	stop      func()        // has the server end
 
 	setting sync.Mutex // held while setup is at work
+	looking sync.Mutex // held while the files of the user are looked at, or an older look could take back what he just did
 	picking sync.Mutex // held while the dialog for a folder is open
 	opening sync.Mutex // held while a hub is looked for or made, so that two presses make one
 
@@ -121,22 +116,6 @@ func Socket(folder string) string { return filepath.Join(folder, "hub.sock") }
 func Run(ctx context.Context, p Params) (err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if err = os.MkdirAll(p.Folder, 0o700); err != nil {
-		return fmt.Errorf("make the state folder: %w", err)
-	}
-	unlock, err := lock(p.path(lockFile))
-	for range lockTries {
-		if !errors.Is(err, ErrRunning) {
-			break
-		}
-		// who looks whether a server runs has the lock for a moment
-		pause(ctx)
-		unlock, err = lock(p.path(lockFile))
-	}
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	s := &Server{Params: p, life: ctx, stop: cancel, windows: map[string]*window{}, waiting: map[string]store.Hub{}, taken: make(chan struct{}), since: time.Now(), began: store.Now(),
 		next: &successor{Params: p}, gate: gate{begun: map[string]time.Time{}}}
 	if err = s.open(ctx); err != nil {

@@ -22,7 +22,7 @@ const (
 	Asks    = "asks"    // the question that is open in the calling session
 	version = "version" // that of the server
 	stop    = "stop"    // ends the server
-	busy    = "busy"    // tells whether it has to stay
+	retire  = "retire"  // ends the server unless something is on its way there, and tells whether it does
 )
 
 const errNoHub = store.RefusedError("This window has no agterm-hub")
@@ -50,8 +50,12 @@ func (s *Server) Command(ctx context.Context, r ctl.Request) (string, error) {
 	case stop:
 		s.stop()
 		return "", nil
-	case busy:
-		return strconv.FormatBool(s.stays()), nil
+	case retire:
+		ends := s.shuts()
+		if ends {
+			s.stop()
+		}
+		return strconv.FormatBool(ends), nil
 	}
 	if !s.gate.enter() {
 		return "", ctl.ErrNoServer
@@ -61,7 +65,7 @@ func (s *Server) Command(ctx context.Context, r ctl.Request) (string, error) {
 	select {
 	case <-s.taken:
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return "", ctl.ErrNoServer
 	}
 	switch r.Name {
 	case Open:

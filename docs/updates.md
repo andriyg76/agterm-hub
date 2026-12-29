@@ -33,6 +33,6 @@ the key and the start hook in the files of agterm.
 
 A file you have changed stays as you made it, and the page and `agterm-hub doctor` say so when the hub has a newer one.
 Keep mine ends that note until the next change. To get the new one, delete yours and run `agterm-hub setup`. Only
-`plugin.json` is written each time, since it has the version by which Claude Code takes the others.
+`plugin.json` and `marketplace.json` are written each time, since they have the version by which Claude Code takes the others.
 
 A [text](texts.md) of your own stays in use too, and the page shows what is new in the built-in one.

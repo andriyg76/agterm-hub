@@ -14,7 +14,7 @@
     async function open(at = '') {
       if (prefs.open || busy) return;
       closeMenu();
-      if (limitsOpen()) $('limits').hidePopover();
+      panel()?.hidePopover();
       prefs.replaceChildren(el('p', '', ''));
       prefs.showModal();
       try {

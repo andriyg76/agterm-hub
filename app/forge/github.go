@@ -321,7 +321,15 @@ func (g *gitHub) found(ctx context.Context, one stock, cwd string) (res []entry,
 		if dropped {
 			continue
 		}
-		own.Forge, own.Host, own.Repo, own.Cwd, own.At = GitHub, githubHost, one.Name, cwd, seconds(h.spoken(p, all))
+		spoken := h.spoken(p, all)
+		own.Forge, own.Host, own.Repo, own.Cwd, own.At = GitHub, githubHost, one.Name, cwd, seconds(spoken)
+		had, err := g.items.changed(ctx, own)
+		if err != nil {
+			return nil, "", err
+		}
+		// GitHub leaves the time of a PR as it is when somebody writes on the item it answers. The version it had counts
+		// too, or it would be new again once that item is closed
+		own.Changed = slices.MaxFunc([]string{own.Changed, spoken, had}, byStamp)
 		if own.Thread, err = h.thread(p, all); err != nil {
 			return nil, "", err
 		}

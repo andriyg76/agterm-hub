@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -32,10 +33,16 @@ type noNetwork struct{}
 func (noNetwork) Do(*http.Request) (*http.Response, error) { return nil, errors.New("no network") }
 
 // saysVersion runs a program whose file is what it says of itself.
-type saysVersion struct{ asked int }
+type saysVersion struct {
+	asked int
+	while func() // it is asked
+}
 
 func (s *saysVersion) Run(_ context.Context, cmd program.Command) ([]byte, error) {
 	s.asked++
+	if s.while != nil {
+		s.while()
+	}
 	text, err := os.ReadFile(cmd.Args[0])
 	if err != nil || string(text) == "blocked" {
 		return nil, &program.ExitError{Code: 1}
@@ -74,11 +81,17 @@ func looksOf(t *testing.T, s *Server, most int) (looks int) {
 	return 0
 }
 
-func (s *Server) isBusy(t *testing.T) string {
+func (s *Server) isBusy(t *testing.T) bool {
 	t.Helper()
-	res, err := s.Command(t.Context(), ctl.Request{Name: busy})
+	ended := false
+	s.stop = func() { ended = true }
+	res, err := s.Command(t.Context(), ctl.Request{Name: retire})
 	require.NoError(t, err)
-	return res
+	assert.Equal(t, strconv.FormatBool(ended), res)
+	if ended {
+		s.gate.Unlock()
+	}
+	return !ended
 }
 
 func (s *Server) settingsAre(t *testing.T, text string) {
@@ -152,6 +165,7 @@ func TestServer_WaitsUntilNothingIsOnItsWay(t *testing.T) {
 	}{
 		"a request":                 {func(s *Server) { s.gate.enter() }, func(s *Server) { s.gate.leave() }},
 		"an answer begun in a card": {func(s *Server) { s.gate.says("p", true) }, func(s *Server) { s.gate.says("p", false) }},
+		"a command of the user":     {func(s *Server) { s.telling.Add(1) }, func(s *Server) { s.telling.Add(-1) }},
 		"a renewal":                 {func(s *Server) { s.renewing.Store(true) }, func(s *Server) { s.renewing.Store(false) }},
 		"settings with an error": {
 			func(s *Server) { s.settingsAre(t, "nonsense = 1") }, func(s *Server) { s.settingsAre(t, "") },
@@ -165,9 +179,9 @@ func TestServer_WaitsUntilNothingIsOnItsWay(t *testing.T) {
 			r.installs(newer)
 			tt.begin(s)
 			assert.Zero(t, looksOf(t, s, 3*calmLooks))
-			assert.Equal(t, "true", s.isBusy(t), "the key of the hub waits for the same")
+			assert.True(t, s.isBusy(t), "the key of the hub waits for the same")
 			tt.end(s)
-			assert.Equal(t, "false", s.isBusy(t))
+			assert.False(t, s.isBusy(t))
 			assert.NotZero(t, looksOf(t, s, 2*calmLooks))
 		})
 	}
@@ -182,6 +196,29 @@ func TestServer_WaitsUntilNothingIsOnItsWay(t *testing.T) {
 		}
 		assert.Equal(t, calmLooks, looksOf(t, s, 2*calmLooks))
 	})
+}
+
+func TestServer_LeavesNoNewerReleaseBehindWhenItIsToldToEnd(t *testing.T) {
+	r, _ := releaseRig(t)
+	s := r.server()
+	r.installs(newer)
+	require.Equal(t, calmLooks+1, looksOf(t, s, 2*calmLooks))
+	s.gate.Unlock()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	assert.False(t, s.handsOver(ctx))
+	assert.True(t, s.handsOver(t.Context()))
+}
+
+func TestServer_ARequestWhileTheProgramIsAskedForItsVersionHoldsItBack(t *testing.T) {
+	r, says := releaseRig(t)
+	s := r.server()
+	r.installs(newer)
+	says.while = func() {
+		require.True(t, s.gate.enter())
+		s.gate.leave()
+	}
+	assert.Equal(t, 2*calmLooks+2, looksOf(t, s, 3*calmLooks))
 }
 
 func TestRun_ANewerReleaseTakesUpTheHubs(t *testing.T) {
@@ -203,7 +240,6 @@ func TestRun_ANewerReleaseTakesUpTheHubs(t *testing.T) {
 	}, patience, 5*time.Millisecond)
 	get(t, strings.Replace(page, "/?", "/api/update?", 1))
 	require.ErrorIs(t, r.end(), ErrNewer)
-	assert.False(t, Held(r.Folder), "the next one needs the lock at once")
 	assert.Len(t, installed.RenewCalls(), 1)
 
 	r.Version = newer

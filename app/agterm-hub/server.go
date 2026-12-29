@@ -20,6 +20,8 @@ import (
 const (
 	logMax    = 10 << 20 // bytes, from which the log is begun anew
 	shellTime = 5 * time.Second
+	execTries = 20
+	execPause = 500 * time.Millisecond
 	pathMark  = "AGTERM-HUB-PATH"
 	// settled says that the PATH is that of the user already: a shell can take longer than a report waits for a server
 	settled = "AGTERM_HUB_PATH_SETTLED"
@@ -32,6 +34,12 @@ func (p place) serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// before the PATH, which can take seconds: a report waits only for a server that has it
+	lock, err := hub.Take(ctx, p.state)
+	if err != nil {
+		return err //nolint:wrapcheck // for the user
+	}
+	defer lock.Release()
 	if os.Getenv(settled) == "" {
 		_ = os.Setenv("PATH", joined(loginPath(ctx, os.Getenv("SHELL")), os.Getenv("PATH"), usual, filepath.Join(p.home, ".local", "bin")))
 	}
@@ -40,9 +48,15 @@ func (p place) serve(ctx context.Context) error {
 		return err //nolint:wrapcheck // for the user
 	}
 	log.Printf("[INFO] the server goes on as the new version: %v", err)
-	// in this very process, so that there are never two servers
-	err = syscall.Exec(p.program, []string{p.program, "server"}, append(os.Environ(), settled+"=1")) //nolint:gosec // the path of this program
-	return fmt.Errorf("start the new version: %w", err)
+	// in this very process, so that there are never two servers. The program is gone for a moment when it is replaced again
+	for range execTries {
+		if ctx.Err() != nil {
+			return nil
+		}
+		err = lock.HandOver(p.program, []string{"server"}, append(os.Environ(), settled+"=1"))
+		time.Sleep(execPause)
+	}
+	return err //nolint:wrapcheck // it says what it did
 }
 
 // open puts the page into the window that this runs in.

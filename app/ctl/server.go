@@ -63,7 +63,7 @@ func Serve(ctx context.Context, listener net.Listener, h Handler) error {
 		switch {
 		case ctx.Err() != nil:
 			if err == nil {
-				_ = conn.Close()
+				open.Go(func() { serve(ctx, conn, h) })
 			}
 			return nil
 		case err != nil:
@@ -103,7 +103,13 @@ func serve(ctx context.Context, conn net.Conn, h Handler) {
 	}
 	_ = conn.SetDeadline(time.Time{})
 	// a client that goes away leaves nothing half done
-	text, err := safely(m.Command.Name, func() (string, error) { return h.Command(ctx, *m.Command) })
+	text, err := safely(m.Command.Name, func() (string, error) {
+		if ctx.Err() != nil {
+			// the client can ask the next server
+			return "", ErrNoServer
+		}
+		return h.Command(ctx, *m.Command)
+	})
 	res := reply{Text: text}
 	if err != nil {
 		_, refused := errors.AsType[store.RefusedError](err)

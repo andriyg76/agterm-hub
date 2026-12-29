@@ -64,12 +64,22 @@ func (r *rig) play(c agtermtest.Command) {
 	})
 }
 
+// run is a server as the program runs it.
+func (r *rig) run(ctx context.Context) error {
+	l, err := Take(ctx, r.Folder)
+	if err != nil {
+		return err
+	}
+	defer l.Release()
+	return Run(ctx, r.Params)
+}
+
 // serve runs a server until its result is called, which gives what the server ended with.
 func (r *rig) serve() (stop func() error) {
 	r.t.Helper()
 	ctx, cancel := context.WithCancel(r.t.Context())
 	ended := make(chan error, 1)
-	go func() { ended <- Run(ctx, r.Params) }()
+	go func() { ended <- r.run(ctx) }()
 	var once bool
 	r.end = func() error {
 		if once {
@@ -172,7 +182,7 @@ func TestRun_TheKeyOpensOneHubWithItsPage(t *testing.T) {
 	assert.Equal(t, url, r.open(project))
 	assert.Len(t, r.app.Requests("session.new"), 1)
 	assert.True(t, r.hub().Selected)
-	require.ErrorIs(t, Run(t.Context(), r.Params), ErrRunning)
+	require.ErrorIs(t, r.run(t.Context()), ErrRunning)
 }
 
 func TestRun_TheNextServerTakesUpTheHubs(t *testing.T) {

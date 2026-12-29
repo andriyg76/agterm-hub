@@ -154,6 +154,34 @@ func TestServe_ACommandIsDoneToItsEndAlthoughItsClientLeft(t *testing.T) {
 	require.NoError(t, <-done)
 }
 
+// late takes a connection just before the server ends.
+type late struct {
+	net.Listener
+	end func()
+}
+
+func (l late) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	l.end()
+	return conn, err //nolint:wrapcheck // the server looks at the error itself
+}
+
+// a report got no answer then, and was lost although the next server would have taken it
+func TestServe_ACommandThatComesAtTheEndIsForTheNextServer(t *testing.T) {
+	dir, err := os.MkdirTemp("", "ctl")
+	require.NoError(t, err)
+	defer func() { _ = os.RemoveAll(dir) }()
+	socket := filepath.Join(dir, "s")
+	listener, err := ctl.Listen(t.Context(), socket)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- ctl.Serve(ctx, late{listener, cancel}, &mocks.HandlerMock{}) }()
+	_, err = ctl.Run(t.Context(), socket, ctl.Request{Name: "finish"})
+	require.ErrorIs(t, err, ctl.ErrNoServer)
+	require.NoError(t, <-done)
+}
+
 type tired struct {
 	net.Listener
 	fails []error

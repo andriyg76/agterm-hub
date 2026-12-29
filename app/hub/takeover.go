@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -12,16 +11,14 @@ import (
 	log "github.com/go-pkgz/lgr"
 
 	"github.com/umputun/agterm-hub/app/config"
-	"github.com/umputun/agterm-hub/app/forge/program"
 	"github.com/umputun/agterm-hub/app/updates"
 )
 
 const (
-	calmLooks   = 5 // looks in a row that have to find the program, or the pages, as they were
-	versionTime = 10 * time.Second
-	againLooks  = 60              // until a program that did not say its version is asked again
-	handTime    = time.Minute     // for what began in the very moment of a takeover, such as a session that is being opened
-	begunTime   = 2 * time.Minute // a page that was closed says no more that nothing is begun there
+	calmLooks  = 5               // looks in a row that have to find the program, or the pages, as they were
+	againLooks = 60              // until a program that did not say its version is asked again
+	handTime   = time.Minute     // for what began in the very moment of a takeover, such as a session that is being opened
+	begunTime  = 2 * time.Minute // a page that was closed says no more that nothing is begun there
 )
 
 // ErrNewer says that a newer release is where this program was, and that nothing is on its way. The caller starts it.
@@ -120,11 +117,10 @@ func (s *successor) look(ctx context.Context) bool {
 	if s.calm < calmLooks || s.again > 0 {
 		return false
 	}
-	out, err := s.Run.Run(ctx, program.Command{Args: []string{s.Program, "--version"}, Limit: versionTime})
-	version := strings.TrimPrefix(strings.TrimSpace(string(out)), "agterm-hub ")
+	version, err := updates.Says(ctx, s.Run, s.Program)
 	switch {
 	case err != nil:
-		log.Printf("[WARN] the program at %s does not say its version: %s", s.Program, program.Tail(err))
+		log.Printf("[WARN] %v", err)
 		s.again = againLooks
 		return false
 	case !updates.Newer(version, s.Version):
@@ -153,7 +149,20 @@ func (s *Server) handsOver(ctx context.Context) bool {
 	if s.updates.Installing() {
 		return false
 	}
-	if !s.next.look(ctx) || !rested || s.stays() || !s.gate.TryLock() {
+	if !s.next.look(ctx) || !rested || !s.shuts() {
+		return false
+	}
+	// the look can take a while. One that is told to end leaves no other behind
+	if s.gate.passed.Load() != s.next.passed || ctx.Err() != nil {
+		s.gate.Unlock()
+		return false
+	}
+	return true
+}
+
+// shuts lets no more requests in, unless the end of the server would cut something off.
+func (s *Server) shuts() bool {
+	if s.stays() || !s.gate.TryLock() {
 		return false
 	}
 	// a request that came in since can have begun something
@@ -167,7 +176,7 @@ func (s *Server) handsOver(ctx context.Context) bool {
 // stays tells whether the end of the server would cut something off, or leave none: settings with an error, with which
 // this one goes on as they were, would keep the next one from starting.
 func (s *Server) stays() bool {
-	if s.gate.inside.Load() > 0 || s.updates.Installing() || s.renewing.Load() || s.gate.atPage() {
+	if s.gate.inside.Load() > 0 || s.updates.Installing() || s.renewing.Load() || s.telling.Load() > 0 || s.gate.atPage() {
 		return true
 	}
 	for _, w := range s.all() {

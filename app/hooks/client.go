@@ -17,7 +17,7 @@ const (
 	dialTime  = time.Second
 	replyTime = 3 * time.Second  // for a hook that its session waits for
 	pauseMax  = 5 * time.Second  // between two tries of a waiter
-	nextTime  = 30 * time.Second // for the next server to start, for a question
+	nextTime  = 90 * time.Second // for a question: one that hands over can take a minute to end
 	payloads  = 64 << 20         // of what Claude Code gives a hook, in bytes
 )
 
@@ -117,7 +117,8 @@ func (c *client) question(ctx context.Context, request []byte) int {
 		return 0
 	}
 	for lost := time.Now(); err != nil && time.Since(lost) < c.next && c.rest(ctx, c.pause); {
-		if code, err = c.ask(ctx, request, true); !absent(err) {
+		began := time.Now()
+		if code, err = c.ask(ctx, request, true); time.Since(began) > c.next/10 {
 			lost = time.Now()
 		}
 	}

@@ -1416,7 +1416,7 @@ code { font-family:var(--mono); font-size:.92em }
   }
   // the box can be out of the way for a form or a page to open, and then no control keeps the keys to itself
   function focusBox() {
-    if (touch || $('stopping').open || $('prefs').open) return;
+    if (touch || $('stopping').open || $('prefs').open || $('update')?.matches(':popover-open')) return;
     // the box can stand in a question out of view while he reads further down
     if (box.offsetParent) box.focus({ preventScroll: true }); else document.activeElement?.blur();
   }
@@ -1895,10 +1895,10 @@ code { font-family:var(--mono); font-size:.92em }
     return [text ? linked(el('p', 'words', text)) : '', pictures(images)];
   }
   const overlaid = () => $('large').open || $('stopping').open || $('prefs').open;
-  const limitsOpen = () => $('limits').matches(':popover-open');
+  const limitsOpen = () => $('limits').matches(':popover-open'), panel = () => document.querySelector('.limits:popover-open');
   // what is behind an enlarged picture, a dialog or the limits is not in his sight
   const dragging = () => $('splitter').matches('.held');
-  const looking = () => document.hasFocus() && !overlaid() && !document.querySelector('.limits:popover-open') && !dragging();
+  const looking = () => document.hasFocus() && !overlaid() && !panel() && !dragging();
   const WEEK = 7 * 86400;
   const on = (at) => `${day(at) === 'Today' ? 'today' : new Date(at * 1000).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} ${clock(at)}`;
   // the tone of an account, what the used part of its week means at this moment and when that week ends, a line each
@@ -2683,7 +2683,7 @@ code { font-family:var(--mono); font-size:.92em }
   // what he does not see from where he reads: the question at the end, or what came in under it
   function drawJump() {
     const b = $('jump-to'), ask = $('ask'), asks = ask.childElementCount > 0;
-    if (!overlaid() && !limitsOpen() && !dragging()) {
+    if (!overlaid() && !panel() && !dragging()) {
       const shown = askShown(), at = talk.getBoundingClientRect(), f = openForm();
       if (shown) {
         askSeen = asked;
@@ -4676,7 +4676,7 @@ code { font-family:var(--mono); font-size:.92em }
     // without a selection a box that kept the focus has no caret and loses what is typed, so it gets the focus anew
     document.activeElement?.blur();
     getSelection().removeAllRanges();
-    $('limits').hidePopover();
+    panel()?.hidePopover();
     if (menuOpen()) closeMenu(() => followTask(wish.task)); else followTask(wish.task);
   }
   // the box can be hidden or move until the details are here. not by post, which waits for what is on its way before it
@@ -5397,7 +5397,7 @@ code { font-family:var(--mono); font-size:.92em }
   }
   function showMenu(groups, x, y) {
     const at = $('menu').firstChild;
-    $('limits').hidePopover();
+    panel()?.hidePopover();
     hideBeside();
     fillMenu(at, groups);
     at.onpointerleave = () => { if ($('beside').hidden) markEntry(null); };

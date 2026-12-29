@@ -240,8 +240,8 @@ func (c *Center) restore(ctx context.Context) error {
 		}
 	}
 	opened, err := c.reopen(ctx)
-	if closed && !opened && err == nil {
-		// something lies over the place of the page, such as a review, and the page comes once that is gone
+	if closed && !opened {
+		// something lies over the place of the page, such as a review, or agterm did not open it. It comes with a later round
 		c.lend(true)
 	}
 	return err
@@ -271,7 +271,8 @@ func (c *Center) reopen(ctx context.Context) (opened bool, err error) {
 	if !c.vacant(node) {
 		return false, nil
 	}
-	return true, c.openPage(ctx)
+	err = c.openPage(ctx)
+	return err == nil, err
 }
 
 // vacant tells whether nothing is open over the session or its left pane, and no device that had the page leads that

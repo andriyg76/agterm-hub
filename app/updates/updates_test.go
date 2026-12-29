@@ -47,7 +47,7 @@ func newRig(t *testing.T) *rig {
 		}
 		return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(strings.NewReader(r.answer))}, nil
 	}}
-	r.runner = &mocks.RunnerMock{RunFunc: func(context.Context, program.Command) ([]byte, error) { return nil, nil }}
+	r.runner = &mocks.RunnerMock{RunFunc: r.says}
 	require.NoError(t, os.Mkdir(filepath.Join(prefix, "bin"), 0o700))
 	r.release(t, "1.2.0")
 	r.Updates = r.again()
@@ -57,6 +57,18 @@ func newRig(t *testing.T) *rig {
 func (r *rig) again() *Updates {
 	return New(Params{Version: running, Program: filepath.Join(r.prefix, "bin", "agterm-hub"), Path: filepath.Join(r.prefix, "updates.json"),
 		Client: r.client, Run: r.runner, On: func() bool { return r.on }, Now: time.Now})
+}
+
+// says runs a program whose file is its version, and a brew that does nothing.
+func (r *rig) says(_ context.Context, cmd program.Command) ([]byte, error) {
+	if len(cmd.Args) != 2 {
+		return nil, nil
+	}
+	text, err := os.ReadFile(cmd.Args[0])
+	if err != nil || string(text) == "broken" {
+		return nil, &program.ExitError{Code: 137}
+	}
+	return []byte("agterm-hub v" + string(text) + "-abc1234-20260102T150405\n"), nil
 }
 
 func (r *rig) release(t *testing.T, version string) {
@@ -193,12 +205,12 @@ func TestUpdates_BrewInstalls(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
 		goes := make(chan struct{})
-		r.runner.RunFunc = func(_ context.Context, cmd program.Command) ([]byte, error) {
-			if cmd.Args[5] == "upgrade" {
+		r.runner.RunFunc = func(ctx context.Context, cmd program.Command) ([]byte, error) {
+			if len(cmd.Args) > 5 && cmd.Args[5] == "upgrade" {
 				<-goes
 				r.release(t, "1.3.0")
 			}
-			return nil, nil
+			return r.says(ctx, cmd)
 		}
 		r.serve(t, r.Updates)
 		require.NoError(t, r.Install())
@@ -211,7 +223,7 @@ func TestUpdates_BrewInstalls(t *testing.T) {
 		assert.False(t, r.Installing())
 		assert.Equal(t, installed, r.State().Step)
 		brew := filepath.Join(r.prefix, "bin", "brew")
-		require.Len(t, r.runner.RunCalls(), 2)
+		require.Len(t, r.runner.RunCalls(), 3)
 		assert.Equal(t, []string{brew, "update"}, r.runner.RunCalls()[0].Cmd.Args[4:])
 		assert.Equal(t, []string{brew, "upgrade", "--cask", cask}, r.runner.RunCalls()[1].Cmd.Args[4:])
 	})
@@ -232,6 +244,44 @@ func TestUpdates_SayWhyNothingWasInstalled(t *testing.T) {
 		require.NoError(t, r.Install())
 		synctest.Wait()
 		assert.Equal(t, "brew update ended with 1: Error: no space", r.State().Failed)
+	})
+}
+
+// the page said for good that the new version is there and starts by itself
+func TestUpdates_AProgramThatCannotTakeOverIsNotInstalled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		began, first := time.Now(), r.client.DoFunc
+		r.client.DoFunc = func(q *http.Request) (*http.Response, error) {
+			if time.Since(began) < lookEvery {
+				return first(q)
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"tag_name": "v1.4.0"}`))}, nil
+		}
+		r.serve(t, r.Updates)
+		link := filepath.Join(r.prefix, "bin", "agterm-hub")
+		for name, after := range map[string]func(){
+			"gone":    func() { require.NoError(t, os.Remove(link)) },
+			"broken":  func() { r.release(t, "broken") },
+			"the old": func() { r.release(t, "1.2.0") },
+		} {
+			r.release(t, "1.2.0")
+			r.runner.RunFunc = func(ctx context.Context, cmd program.Command) ([]byte, error) {
+				if len(cmd.Args) > 5 && cmd.Args[5] == "upgrade" {
+					after()
+				}
+				return r.says(ctx, cmd)
+			}
+			require.NoError(t, r.Install(), name)
+			synctest.Wait()
+			assert.Empty(t, r.State().Step, name)
+			assert.NotEmpty(t, r.State().Failed, name)
+		}
+
+		time.Sleep(lookEvery + stepEvery)
+		synctest.Wait()
+		assert.Equal(t, "1.4.0", r.State().Version)
+		assert.Empty(t, r.State().Failed, "it was another version that failed")
 	})
 }
 

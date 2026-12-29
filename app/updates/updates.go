@@ -34,6 +34,7 @@ const (
 	stepEvery  = time.Minute
 	lookLimit  = 30 * time.Second
 	brewLimit  = 15 * time.Minute
+	saysLimit  = 10 * time.Second
 	answerMax  = 1 << 20
 	notesMax   = 20_000
 
@@ -209,6 +210,9 @@ func (u *Updates) look(ctx context.Context) {
 	}
 	got.Looked = float64(u.Now().UnixMilli()) / 1000
 	u.mu.Lock()
+	if got.Version != u.last.Version {
+		u.failed = ""
+	}
 	u.last = got
 	u.mu.Unlock()
 	data, err := json.Marshal(got)
@@ -243,7 +247,7 @@ func (u *Updates) ask(ctx context.Context) (found, error) {
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, answerMax))
 	if err != nil {
-		return found{}, fmt.Errorf("read the answer: %w", err)
+		return found{}, fmt.Errorf("%w: %w", errNoAnswer, err)
 	}
 	var release struct {
 		Tag  string `json:"tag_name"`
@@ -277,8 +281,17 @@ func (u *Updates) target() string {
 	return path
 }
 
+// Says asks a program at a path for its version, as its build gave it.
+func Says(ctx context.Context, run Runner, path string) (string, error) {
+	out, err := run.Run(ctx, program.Command{Args: []string{path, "--version"}, Limit: saysLimit})
+	if err != nil {
+		return "", fmt.Errorf("the program at %s does not say its version: %s", path, program.Tail(err))
+	}
+	return strings.TrimPrefix(strings.TrimSpace(string(out)), "agterm-hub "), nil
+}
+
 func (u *Updates) install(ctx context.Context) error {
-	brew, before := u.brew(), u.target()
+	brew := u.brew()
 	if brew == "" {
 		return store.RefusedError("Homebrew did not install this program")
 	}
@@ -289,7 +302,12 @@ func (u *Updates) install(ctx context.Context) error {
 			return fmt.Errorf("brew %s %s", args[0], program.Tail(err))
 		}
 	}
-	if u.target() == before {
+	// one that macOS does not run, or that is gone, would never take over
+	version, err := Says(ctx, u.Run, u.Program)
+	if err != nil {
+		return err
+	}
+	if !Newer(version, u.Version) {
 		return store.RefusedError("Homebrew does not have this version yet, so try it again later")
 	}
 	return nil

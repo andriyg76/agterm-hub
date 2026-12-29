@@ -82,6 +82,17 @@ func TestSetup_RenewLeavesWhatTheUserChanged(t *testing.T) {
 	assert.Equal(t, []string{hooks}, d.Edited())
 }
 
+// claude code reads the version in both, and saw the old one in the list for good
+func TestSetup_BothFilesWithTheVersionAreRenewed(t *testing.T) {
+	d := upToDate(t)
+	market := d.pluginPaths()[0][0]
+	d.put(market, d.text(market)+"\n")
+	d.updated()
+	require.NoError(t, d.Renew(t.Context()))
+	assert.Contains(t, d.text(market), d.written())
+	assert.Empty(t, d.Edited())
+}
+
 // the page compares the plan the user saw with the one of the moment he says yes, and the first setup never passed
 func TestSetup_TheReceiptInAPlanDoesNotDependOnTheTime(t *testing.T) {
 	d := newDesk(t)

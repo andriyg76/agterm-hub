@@ -243,6 +243,16 @@ func TestCenter_PageOfTheNextServerComesOnceTheReviewOverItIsGone(t *testing.T) 
 	assert.Equal(t, []string{pageURL}, r.pages(c))
 }
 
+func TestCenter_PageThatAgtermDidNotOpenComesWithALaterRound(t *testing.T) {
+	r := newRig(t)
+	c := r.center(func(s *agtermtest.Session) { s.Overlays = []agtermtest.Overlay{overlay(staleURL, "left")} })
+	r.app.Fail(agtermtest.Fault{Cmd: "session.overlay.open", Refuse: "busy"})
+	c.Restore(t.Context())
+	assert.Empty(t, r.pages(c))
+	c.BringBack(t.Context(), r.node(t, c.hub.Session))
+	assert.Equal(t, []string{pageURL}, r.pages(c))
+}
+
 func TestCenter_PageThatEndedOnAnotherDeviceComesBack(t *testing.T) {
 	remote := func(remote bool) []agtermtest.Overlay {
 		o := overlay(pageURL, "left")

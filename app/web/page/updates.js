@@ -6,7 +6,9 @@
     over.popover = 'auto';
     over.tabIndex = -1;
     $('limits').after(over);
-    let news = null, drawn = '', told = false, asked = 0, tells = false;
+    let news = null, drawn = '', told = false, asked = 0, tells = false, busy = false, again = false;
+    // a window can have more pages than one
+    const page = Math.random().toString(36).slice(2);
     const isOpen = () => over.matches(':popover-open');
     // a press takes the cursor out of no field
     const press = (cls, run, ...inside) => { const b = el('button', cls, ...inside); b.type = 'button'; b.onmousedown = (e) => e.preventDefault(); b.onclick = run; return b; };
@@ -27,16 +29,21 @@
     }
     for (const type of ['input', 'change']) {
       document.addEventListener(type, (e) => {
-        if (type === 'input' && e.isTrusted && e.target.matches('textarea, input[type=text]')) typed = Date.now();
+        if (type === 'input' && e.isTrusted && ['textarea', 'text'].includes(e.target.type)) typed = Date.now();
         if (!told && isBegun()) look();
       }, true);
     }
 
     async function look() {
+      // one after another, or an older one could take back what this one says
+      if (busy) { again = true; return; }
+      busy = true;
       asked = Date.now();
       told = isBegun();
       // without an answer the server is just starting anew, or the page says so elsewhere
-      const got = await call('/api/update', null, told ? '&begun=1' : '').catch(() => null);
+      const got = await call('/api/update', null, `&page=${page}${told ? '&begun=1' : ''}`).catch(() => null);
+      busy = false;
+      if (again) { again = false; look(); }
       if (!got) return;
       news = got;
       draw();
@@ -57,6 +64,8 @@
       over.ariaLabel = what;
       over.replaceChildren(...(news.version || news.next ? versionPart() : []), ...(mine ? minePart() : []),
         el('div', 'row more', press('tool', () => { over.hidePopover(); openPrefs(); }, 'Settings', el('kbd', '', '⌃,'))));
+      // a button that had the cursor is gone now
+      if (isOpen() && document.activeElement === document.body) over.focus();
     }
     function versionPart() {
       const parts = [el('h2', '', `agterm-hub ${news.next || news.version}`, el('time', '', `you have ${news.now}`))];
@@ -101,7 +110,7 @@
     gear.onclick = () => { if (!tells) openPrefs(); else if (!was) toggle(); };
     over.addEventListener('toggle', () => { if (isOpen()) over.focus(); else { focusBox(); drawJump(); markSeen(); markChats(); markItem(); } });
     // what is pressed in it is not for the list or the box behind it
-    over.addEventListener('keydown', (e) => { if (e.key !== 'Escape' && !e.ctrlKey) e.stopPropagation(); });
+    over.addEventListener('keydown', (e) => { if (!(e.ctrlKey && ['Comma', 'KeyG'].includes(e.code))) e.stopPropagation(); });
     document.addEventListener('keydown', (e) => {
       const key = e.code === 'KeyI' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
       if (e.isComposing || touch || overlaid() || menuOpen() || !key && !(e.key === 'Escape' && isOpen()) || key && !tells) return;

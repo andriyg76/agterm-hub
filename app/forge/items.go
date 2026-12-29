@@ -61,7 +61,7 @@ type entry struct {
 	Action  string  `db:"action"` // where the judge sees an issue at GitLab
 	Owes    string  `db:"owes"`
 	At      float64 `db:"at"`      // when a person last wrote on it, at GitLab also about it on another issue
-	Changed string  `db:"changed"` // the forge's own time of its last change, at GitLab that of a later mention elsewhere
+	Changed string  `db:"changed"` // the forge's own time of its last change, or that of what was said later on an item that belongs to it
 	Thread  string  `db:"thread"`
 	Uploads string  `db:"uploads"` // the copies of its pictures by their address, as JSON
 	LeftAt  float64 `db:"left_at"`

@@ -22,10 +22,10 @@ func TestUpdates_ThePageAsksAndInstalls(t *testing.T) {
 		KeepFunc:    func() error { return nil },
 	}
 	s.updates = m
-	w := ask(s, http.MethodGet, "/api/update?begun=1", "")
+	w := ask(s, http.MethodGet, "/api/update?page=p1&begun=1", "")
 	assert.JSONEq(t, `{"version":"1.3.0"}`, w.Body.String())
 	assert.True(t, m.NewsCalls()[0].Begun)
-	assert.Equal(t, testToken, m.NewsCalls()[0].Page)
+	assert.Equal(t, "p1", m.NewsCalls()[0].Page, "a window can have more than one")
 	assert.Empty(t, m.EnterCalls(), "a look holds nothing back")
 
 	w = ask(s, http.MethodPost, "/api/update", "{}")

@@ -22,6 +22,7 @@ const name = "agterm-hub"
 const (
 	pluginID   = name + "@" + name
 	pluginFile = "plugin.json"
+	marketFile = "marketplace.json"
 	editedWhy  = "It is not as setup wrote it, so it stays as it is. Delete it and run setup again for the one of this program."
 )
 
@@ -73,7 +74,7 @@ func (s *Setup) pluginFolder() string { return filepath.Join(s.Folder, "plugin")
 func (s *Setup) pluginPaths() [][2]string {
 	in := filepath.Join(s.pluginFolder(), name)
 	return [][2]string{
-		{filepath.Join(s.pluginFolder(), ".claude-plugin", "marketplace.json"), "marketplace.json"},
+		{filepath.Join(s.pluginFolder(), ".claude-plugin", marketFile), marketFile},
 		{filepath.Join(in, ".claude-plugin", pluginFile), pluginFile},
 		{filepath.Join(in, "hooks", "hooks.json"), "hooks.json"},
 		{filepath.Join(in, "skills", name, skillFile), skillFile},
@@ -95,11 +96,14 @@ func (s *Setup) written() string {
 	return plugin.Version
 }
 
+// versioned tells whether a file of the plugin has its version, by the name of the file.
+func versioned(name string) bool { return name == pluginFile || name == marketFile }
+
 // pluginFiles are the files that have to be written and the version they have then. Claude Code copies a plugin by its
 // version, so any changed file needs a new one. The time makes it higher than all before, also after the state folder
 // was deleted.
 //
-// One that the user has changed is left alone, but for the one that has the version, or Claude Code
+// One that the user has changed is left alone, but for those that have the version, or Claude Code
 // would not take the others.
 func (s *Setup) pluginFiles(r *receipt) ([]Change, string, error) {
 	version := s.written()
@@ -111,7 +115,7 @@ func (s *Setup) pluginFiles(r *receipt) ([]Change, string, error) {
 		if err != nil {
 			return nil, "", err
 		}
-		if p[1] != pluginFile && r.edited(p[0], text) {
+		if !versioned(p[1]) && r.edited(p[0], text) {
 			res = append(res, Change{Kind: Leave, Path: p[0], Text: text, About: editedWhy})
 			continue
 		}
