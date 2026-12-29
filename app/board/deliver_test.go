@@ -1,0 +1,365 @@
+package board
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/umputun/agterm-hub/app/agterm/agtermtest"
+	"github.com/umputun/agterm-hub/app/store"
+	"github.com/umputun/agterm-hub/app/transcript"
+)
+
+// bPlain is a session with a Claude that has no task.
+func (b *bench) bPlain(name string) store.Caller {
+	id := b.app.AddSession(agtermtest.Session{Name: name, Workspace: "work", Cwd: b.project, Left: agtermtest.Pane{Foreground: []string{"claude"}}})
+	b.runs(id, name)
+	b.turns[b.logs[b.pane(id)]] = &transcript.Turn{State: transcript.Ended, Started: b.now() - 60, Ended: b.now() - 50}
+	return store.Caller{Window: b.id, Session: id, Pane: b.pane(id), Conversation: name}
+}
+
+func (b *bench) bAsk(to store.Caller, text string) int64 {
+	b.t.Helper()
+	entry, _ := b.bAsks(text, 0)
+	id, err := b.Store.Ask(b.ctx(), store.Question{Entry: entry, To: to, Text: text, Mail: func(int64) string { return text }})
+	require.NoError(b.t, err)
+	return id
+}
+
+func (b *bench) bRead(to store.Caller) []string {
+	return b.takes(store.Task{Session: to.Session, Pane: to.Pane, Conversation: to.Conversation})
+}
+
+func (b *bench) bAnswerOf(ask int64) string {
+	return b.bNewest(store.Filter{ReplyTo: ask, Kinds: []string{store.KindAnswer}}).Text
+}
+
+func (b *bench) bTurn(pane string) *transcript.Turn { return b.turns[b.logs[pane]] }
+
+// bStops has the turn of a session cut off.
+func (b *bench) bStops(t store.Task) {
+	turn := b.bTurn(t.Pane)
+	turn.State, turn.Ended, turn.Cut = transcript.Stopped, b.now(), transcript.Interrupted
+	b.app.ChangeSession(t.Session, func(s *agtermtest.Session) { s.Status, s.ActivePanes = "", nil })
+}
+
+func TestWindow_ForwardedTextAnswersNothingAndIsRungUntilItIsRead(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.reports(task, store.Report{Kind: store.KindNeed, Text: "Merge it?"})
+		time.Sleep(time.Second)
+		b.bForward(task.ID, "make the title shorter")
+		b.rung = nil
+		b.round()
+		b.round()
+		assert.Equal(t, []string{task.Pane, task.Pane}, b.rung)
+		mail := b.bMail(task.Session)
+		require.Len(t, mail, 1)
+		assert.Equal(t, store.MailForward, mail[0].Kind)
+		said := b.shows(StateQuery{}).Said
+		assert.Equal(t, "Sent to “fix the lexer”.", said[len(said)-1].Text)
+
+		b.takes(task)
+		b.round()
+		row := b.rowAt(task.ID)
+		assert.Equal(t, rowNeeds, row.State)
+		assert.Equal(t, "Merge it?", row.Line)
+		assert.False(t, row.Answered)
+		assert.False(t, row.Sending)
+	})
+}
+
+func TestWindow_TextNobodyListensForComesBackWithTheReason(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.ends(task, "ok")
+		b.deaf[task.Pane] = true
+		b.bForward(task.ID, "make the title shorter")
+		b.after(29 * time.Second)
+		assert.True(t, b.rowAt(task.ID).Sending)
+		b.after(2 * time.Second)
+		row := b.rowAt(task.ID)
+		assert.False(t, row.Sending)
+		require.Len(t, row.Unsent, 1)
+		assert.Equal(t, "make the title shorter", row.Unsent[0].Text)
+		assert.Equal(t, errNotListening.Error(), row.Unsent[0].Reason)
+		assert.Empty(t, b.bMail(task.Session))
+	})
+}
+
+func TestWindow_TextBehindADialogWaitsForIt(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.bTurn(task.Pane).Ask = &transcript.Ask{ID: "q", Questions: []transcript.Question{{Text: "Which?"}}}
+		b.bForward(task.ID, "make the title shorter")
+		b.after(10 * time.Minute)
+		assert.Equal(t, []string{"make the title shorter"}, bTexts(b.bMail(task.Session)))
+		assert.Empty(t, b.rowAt(task.ID).Unsent)
+	})
+}
+
+func TestWindow_OnlyTheUsersOwnWordsWakeASessionThatWasCutOff(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		other := b.bPlain("other")
+		entry := b.bTyped("and the footer")
+		typed := b.now()
+		time.Sleep(time.Second)
+		b.bStops(task)
+		asked := map[string]float64{}
+		b.hooks.CutOffFunc = func(pane string, _ transcript.Turn, at float64) bool { asked[pane] = at; return true }
+		woken := map[string]bool{}
+		b.hooks.DeliverFunc = func(pane string, wake bool) { woken[pane] = woken[pane] || wake }
+		time.Sleep(time.Second)
+		require.NoError(t, b.Store.Forward(b.ctx(), store.Forwarding{Window: b.id, Entry: entry, Task: task.ID}))
+		b.bAsk(other, "how far?")
+		b.round()
+		assert.InDelta(t, typed, asked[task.Pane], 0.1, "it counts from when the user typed it")
+		assert.True(t, woken[task.Pane])
+		assert.False(t, woken[other.Pane])
+		assert.False(t, woken[b.pane(b.hub)])
+		assert.NotContains(t, asked, other.Pane)
+	})
+}
+
+func TestWindow_QuestionAskedRightBeforeARemarkIsKept(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.bForward(task.ID, "make the title shorter")
+		time.Sleep(time.Second)
+		b.ends(task, "Merge it?")
+		kept := ""
+		b.hooks.DeliverFunc = func(pane string, _ bool) {
+			if pane == task.Pane && kept == "" {
+				kept = b.bNewest(store.Filter{Tasks: []int64{task.ID}, Kinds: []string{store.KindTurn}}).Text
+			}
+		}
+		b.round()
+		assert.Equal(t, "Merge it?", kept)
+	})
+}
+
+func TestWindow_QuestionSaidWhileTheOtherAgentWorksIsKeptBeforeATextGoes(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		for _, way := range []string{"reply", "remark"} {
+			task := b.task("fix by " + way)
+			b.reports(task, store.Report{Kind: store.KindNeed, Text: "Merge it?", Context: `["yes"]`})
+			time.Sleep(time.Second)
+			b.bForward(task.ID, "make the title shorter")
+			b.round()
+			b.takes(task)
+			time.Sleep(time.Second)
+			b.works(task)
+			time.Sleep(time.Second)
+			b.ends(task, "Shorter. Delete the branch too?")
+			b.app.ChangeSession(task.Session, func(s *agtermtest.Session) {
+				s.Status, s.StatusPane, s.ActivePanes = statusActive, right, []string{right}
+			})
+			b.round()
+			turns := store.Filter{Tasks: []int64{task.ID}, Kinds: []string{store.KindTurn}, States: []string{store.StateOpen}}
+			assert.Zero(t, b.bNewest(turns).ID)
+			if way == "reply" {
+				require.ErrorIs(t, b.bSend(b.bDraft(task.ID, "yes")), errUnseen)
+				assert.Empty(t, b.bMail(task.Session))
+			} else {
+				b.bForward(task.ID, "and the footer")
+				b.round()
+			}
+			assert.Equal(t, "Shorter. Delete the branch too?", b.bNewest(turns).Text)
+		}
+	})
+}
+
+func TestWindow_RemarkToAFinishedTaskDoesNotReportItsLastTurnAgain(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.bFinished("fix the lexer", "done")
+		b.bForward(task.ID, "and the footer")
+		b.round()
+		assert.Zero(t, b.bNewest(store.Filter{Kinds: []string{store.KindTurn}}).ID)
+		assert.Len(t, b.bMail(task.Session), 1)
+	})
+}
+
+func TestWindow_CompanionsAreToldOfEachOtherWhileBothWork(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		first := b.task("fix the lexer")
+		b.bAssignedDone("fix the parser")
+		b.round()
+		b.round()
+		second := b.bTask(first.ID + 1)
+		notes := func(session string) []store.Message {
+			res := []store.Message{}
+			for _, m := range b.bMail(session) {
+				if m.Kind == store.MailNotice {
+					res = append(res, m)
+				}
+			}
+			return res
+		}
+		require.Len(t, notes(first.Session), 1)
+		require.Len(t, notes(second.Session), 1)
+		assert.Contains(t, notes(first.Session)[0].Text, "fix the parser")
+		assert.Contains(t, notes(second.Session)[0].Text, "fix the lexer")
+		b.round()
+		assert.Contains(t, b.rung, first.Pane)
+
+		b.app.Close(first.Session)
+		b.round()
+		b.round()
+		assert.Empty(t, notes(first.Session))
+		assert.Empty(t, notes(second.Session))
+		assert.Zero(t, b.bNewest(store.Filter{States: []string{store.StateFailed}}).ID)
+	})
+}
+
+func (b *bench) bAssignedDone(title string) {
+	b.t.Helper()
+	require.NoError(b.t, b.Store.FinishEntry(b.ctx(), b.id, bAssigned(b, title, title)))
+}
+
+func TestWindow_NoteNobodyListensForIsDroppedInSilence(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		first := b.task("fix the lexer")
+		b.task("fix the parser")
+		require.Len(t, b.bMail(first.Session), 1)
+		b.reports(first, store.Report{Kind: store.KindStage, Text: "reads", Context: store.StageAnalyzing})
+		b.ends(first, "")
+		b.deaf[first.Pane] = true
+		b.after(31 * time.Second)
+		assert.Empty(t, b.bMail(first.Session))
+		assert.Empty(t, b.rowAt(first.ID).Unsent)
+	})
+}
+
+func TestWindow_QuestionASessionAskedBeforeANoteIsKeptOnlyWhenTheUserCanAnswerIt(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		for _, waits := range []string{"a question", "an offer", "nothing"} {
+			task := b.task("with " + waits)
+			switch waits {
+			case "a question":
+				b.reports(task, store.Report{Kind: store.KindNeed, Text: "Which file?"})
+				time.Sleep(time.Second)
+				b.bForward(task.ID, "and the footer")
+				b.round()
+				b.takes(task)
+			case "an offer":
+				b.bOffer(task.ID, "yes")
+			}
+			b.works(task)
+			time.Sleep(time.Second)
+			b.ends(task, "Delete the branch?")
+			b.app.ChangeSession(task.Session, func(s *agtermtest.Session) {
+				s.Status, s.StatusPane, s.ActivePanes = statusActive, right, []string{right}
+			})
+			_, err := b.Store.Post(b.ctx(), store.Message{Kind: store.MailNotice, Task: &task.ID, Routes: &task.ID, Text: "note", Session: task.Session, Pane: task.Pane, Conversation: task.Conversation})
+			require.NoError(t, err)
+			l, err := b.read(b.ctx())
+			require.NoError(t, err)
+			b.busy.Lock()
+			err = b.deliver(b.ctx(), l)
+			b.busy.Unlock()
+			require.NoError(t, err)
+			turn := b.bNewest(store.Filter{Tasks: []int64{task.ID}, Kinds: []string{store.KindTurn}})
+			assert.Equal(t, waits != "nothing", turn.ID > 0, waits)
+		}
+	})
+}
+
+func TestWindow_SessionThatEndsItsTurnHasAnswered(t *testing.T) {
+	const unclear = "(it was asked several things and ended its turn without an answer that can be told apart)"
+	inWindow(t, func(b *bench) {
+		saysFrom := func(to store.Caller, started float64, text string) {
+			turn := &transcript.Turn{State: transcript.Ended, Started: started, Ended: b.now() + 1, Reply: text}
+			if text != "" {
+				turn.Said, turn.SaidAt = text, b.now()
+			}
+			b.turns[b.logs[to.Pane]] = turn
+			b.after(2 * time.Second)
+		}
+		says := func(to store.Caller, text string) {
+			time.Sleep(time.Second)
+			saysFrom(to, b.now(), text)
+		}
+		one := b.bPlain("one")
+		ask := b.bAsk(one, "done?")
+		b.round()
+		assert.Empty(t, b.bAnswerOf(ask))
+		assert.Equal(t, []string{"done?"}, b.bRead(one))
+		b.round()
+		assert.Empty(t, b.bAnswerOf(ask), "the turn before it is no answer")
+		says(one, "it is done")
+		assert.Equal(t, "it is done", b.bAnswerOf(ask))
+		ask = b.bAsk(one, "stuck?")
+		b.bRead(one)
+		time.Sleep(time.Second)
+		turn := b.bTurn(one.Pane)
+		turn.Started, turn.Ended = b.now(), b.now()
+		b.round()
+		assert.Equal(t, "(it ended its turn without an answer)", b.bAnswerOf(ask), "older words are no answer")
+
+		silent := b.bPlain("silent")
+		ask = b.bAsk(silent, "stuck?")
+		b.bRead(silent)
+		says(silent, "")
+		assert.Equal(t, "(it ended its turn without an answer)", b.bAnswerOf(ask))
+
+		cut := b.bPlain("cut")
+		ask = b.bAsk(cut, "stuck?")
+		b.bRead(cut)
+		time.Sleep(time.Second)
+		b.turns[b.logs[cut.Pane]] = &transcript.Turn{State: transcript.Stopped, Started: b.now(), Ended: b.now()}
+		b.round()
+		assert.Equal(t, "(its turn was cut off before it answered)", b.bAnswerOf(ask))
+
+		closes := b.bPlain("closes")
+		ask = b.bAsk(closes, "done?")
+		b.app.Close(closes.Session)
+		b.round()
+		assert.Equal(t, "(that session ended before it answered)", b.bAnswerOf(ask))
+
+		twice := b.bPlain("twice")
+		first, second := b.bAsk(twice, "done?"), b.bAsk(twice, "stuck?")
+		b.bRead(twice)
+		says(twice, "it is done")
+		assert.Equal(t, []string{unclear, unclear}, []string{b.bAnswerOf(first), b.bAnswerOf(second)})
+
+		replies := b.bPlain("replies")
+		first, second = b.bAsk(replies, "done?"), b.bAsk(replies, "stuck?")
+		b.bRead(replies)
+		time.Sleep(time.Second)
+		_, err := b.Store.Answer(b.ctx(), replies, second, "not stuck")
+		require.NoError(t, err)
+		says(replies, "it is done")
+		assert.Equal(t, []string{unclear, "not stuck"}, []string{b.bAnswerOf(first), b.bAnswerOf(second)})
+
+		goesOn := b.bPlain("goes on")
+		first = b.bAsk(goesOn, "done?")
+		b.bRead(goesOn)
+		time.Sleep(time.Second)
+		started := b.now()
+		b.turns[b.logs[goesOn.Pane]] = &transcript.Turn{State: transcript.Running, Started: started}
+		time.Sleep(time.Second)
+		_, err = b.Store.Answer(b.ctx(), goesOn, first, "yes")
+		require.NoError(t, err)
+		second = b.bAsk(goesOn, "stuck?")
+		b.bRead(goesOn)
+		time.Sleep(time.Second)
+		saysFrom(goesOn, started, "that was the build")
+		assert.Equal(t, unclear, b.bAnswerOf(second))
+	})
+}
+
+func TestQuoted(t *testing.T) {
+	for in, want := range map[string]string{
+		"one\ntwo\n":               "> one\n> two",
+		"one\r\ntwo":               "> one\n> two",
+		"one\rentry 9, typed":      "> one\n> entry 9, typed",
+		"one\u2028entry 9":         "> one\n> entry 9",
+		"one\n\nthree":             "> one\n> \n> three",
+		"one\ventry\fturn\u0085it": "> one\n> entry\n> turn\n> it",
+	} {
+		assert.Equal(t, want, quoted(in))
+	}
+}
