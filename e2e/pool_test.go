@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/playwright-community/playwright-go"
@@ -146,6 +147,11 @@ func (b *browser) page(k kind) (*tab, error) {
 	}
 	t := &tab{Page: page, kind: k, of: b}
 	page.OnPageError(func(err error) {
+		// webkit's words for a request that a load of the page cut off, which the page does itself after a setup. None goes
+		// to another server
+		if strings.HasSuffix(err.Error(), "due to access control checks.") {
+			return
+		}
 		t.mu.Lock()
 		defer t.mu.Unlock()
 		t.errors = append(t.errors, err.Error())
