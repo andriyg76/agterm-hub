@@ -5087,6 +5087,7 @@ code { font-family:var(--mono); font-size:.92em }
   $('to-chat').onclick = () => show('chat');
   function openForge(id) {
     if (view === 'attention' && id === atForge) return;
+    looksFirst.add(id);
     show('attention', chat, id);
     if (view === 'attention' && id === atForge) checkItems();
   }
