@@ -234,3 +234,15 @@ func TestPage_HasTheColorsOfATheme(t *testing.T) {
 	p := h.open(look{theme: []string{"#102030", "#ffffff"}})
 	assert.Equal(t, "#102030", strings.TrimSpace(p.str("getComputedStyle(document.documentElement).getPropertyValue('--agterm-background')")))
 }
+
+func TestPage_OpensNoMenuOfTheMacAndLeavesTheClipboardAlone(t *testing.T) {
+	// the menu came up on the user's screen, over whatever they did
+	h := newHub(t)
+	p := h.open()
+	p.eval("() => { window.last = null; EventTarget.prototype.addEventListener.call(document, 'contextmenu', (e) => { window.last = e; }); }")
+	p.fill("#box", "a word")
+	assert.Empty(t, p.menu("#box"))
+	assert.True(t, p.is("window.native && last.defaultPrevented"))
+	p.eval("navigator.clipboard.writeText('mine')")
+	assert.Equal(t, "mine", p.str("window.copied"))
+}

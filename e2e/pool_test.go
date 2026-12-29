@@ -19,6 +19,15 @@ var (
 // keptPages is how many empty pages of one kind wait for the next test.
 const keptPages = 20
 
+// apart keeps a page from the user's screen and clipboard: a headless WebKit opens the real menu of the Mac for a right
+// click the page leaves alone, and copies to the real clipboard. Tests read them as window.native and window.copied.
+const apart = `
+  addEventListener('contextmenu', (e) => { window.native = !e.defaultPrevented; e.preventDefault(); });
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText = async (text) => { window.copied = text; };
+    navigator.clipboard.write = async (items) => { window.copied = items; };
+  }`
+
 // kind is what a page cannot change once it is open.
 type kind struct {
 	zone  string // "" for that of this machine
@@ -127,6 +136,9 @@ func (b *browser) page(k kind) (*tab, error) {
 		return nil, fmt.Errorf("open a context: %w", err)
 	}
 	life.SetDefaultTimeout(float64(patience.Milliseconds()))
+	if err = life.AddInitScript(playwright.Script{Content: new(apart)}); err != nil {
+		return nil, fmt.Errorf("keep a page apart: %w", err)
+	}
 	page, err := life.NewPage()
 	if err != nil {
 		return nil, fmt.Errorf("open a page: %w", err)

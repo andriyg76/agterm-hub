@@ -455,7 +455,6 @@ func (p *page) menu(selector string) []string {
 	// a row that a change before this still moves would leave the click beside it
 	p.rounds()
 	p.eval(`() => {
-  navigator.clipboard.writeText = async (text) => { window.copied = text; };
   window.asked = false;
   addEventListener('contextmenu', () => { window.asked = true; }, { once: true });
 }`)
