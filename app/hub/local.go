@@ -176,7 +176,7 @@ func (s *Server) pageSettings() web.Settings {
 
 func (p Params) forgeSettings() forge.Settings {
 	set := p.Config.Settings()
-	return forge.Settings{Repos: set.GithubRepos, Hosts: forge.Hosts{GitLab: set.GitlabHosts, Gitea: set.GiteaHosts}, Minutes: set.ForgeMinutes,
+	return forge.Settings{Repos: set.GithubRepos, Hosts: forge.Hosts{GitLab: set.GitlabHosts, Gitea: set.GiteaHosts}, Minutes: set.ForgeMinutes, CheckoutFolders: set.CheckoutFolders,
 		Judge: set.Judge, JudgePrivate: set.JudgePrivate, JudgeGitLab: set.JudgeGitlab, Models: set.JudgeModels, JevKeyFile: set.JevKeyFile, HiddenFolder: set.HiddenFolder,
 		Claude: p.first(), Codex: set.Codex, Agy: set.Agy}
 }

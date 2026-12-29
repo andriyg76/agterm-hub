@@ -88,6 +88,7 @@ type Manager struct {
 	set       Settings
 	windows   map[string]*window
 	addresses map[string]string    // of the checkouts that have one
+	searched  []string             // the checkouts in the folders of the settings
 	homeless  map[string]time.Time // when a checkout without an origin was last looked at
 	clocks    map[string]*clock
 	tools     map[string]tool // by host
@@ -379,6 +380,7 @@ func (m *Manager) checked(forge string) {
 }
 
 func (m *Manager) check(ctx context.Context, forge string) error {
+	m.search(ctx)
 	drafted, err := m.opts.Drafted()
 	if err != nil {
 		// an item could be deleted under a text
@@ -535,6 +537,7 @@ type checkouts struct {
 	order []string          // all checkouts, those with a session first
 	at    map[string]string // the first checkout of an address in lowercase
 	from  map[string]string // the address of a checkout
+	tops  []string          // the folders of the settings with checkouts
 }
 
 func (m *Manager) known() checkouts {
@@ -568,11 +571,17 @@ func (m *Manager) known() checkouts {
 			add(folder, false)
 		}
 	}
+	for _, checkout := range m.searched {
+		add(checkout, false)
+	}
+	for _, folder := range m.set.CheckoutFolders {
+		res.tops = append(res.tops, homed(folder))
+	}
 	return res
 }
 
 // start is where work on an issue of a project begins: its checkout, else the folder with the name of its namespace
-// that holds another checkout of it, else "".
+// that holds another checkout of it, else the folder of the settings with checkouts from that host, else "".
 func (c checkouts) start(host, project string) string {
 	if own := c.at[strings.ToLower(host+"/"+project)]; own != "" {
 		return own
@@ -586,6 +595,13 @@ func (c checkouts) start(host, project string) string {
 			if strings.EqualFold(filepath.Base(folder), space) {
 				return folder
 			}
+		}
+	}
+	for _, folder := range c.tops {
+		if slices.ContainsFunc(c.order, func(at string) bool {
+			return strings.HasPrefix(c.from[at], host+"/") && at != folder && inside(folder, at)
+		}) {
+			return folder
 		}
 	}
 	return ""

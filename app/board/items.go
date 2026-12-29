@@ -95,7 +95,7 @@ func (w *Window) beginOne(ctx context.Context, id, box int64, text string, pilot
 		return err //nolint:wrapcheck // words for the user
 	}
 	if item.Cwd == "" {
-		return store.RefusedError("There is no checkout of " + item.Repo + " that the hub knows. Open a session in one, or name its folder under Projects in the settings")
+		return store.RefusedError("There is no checkout of " + item.Repo + " that the hub knows. Open a session in one, or name a folder that holds it in the settings")
 	}
 	title, prompt, brief := w.workOn(item, text)
 	b := store.Beginning{Task: store.Task{Window: w.id, Project: item.Cwd, Title: title, Pilot: pilot}, Item: box, Words: prompt, Brief: brief}

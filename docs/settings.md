@@ -78,6 +78,7 @@ What the hub tells the agents can be changed too, see [texts](texts.md).
 | `github-repos` | list |  | Repos to look at, as owner/name. Empty for those of the open sessions. |
 | `gitlab-hosts` | list | `gitlab.com` | Hosts that run GitLab. |
 | `gitea-hosts` | list |  | Hosts that run Gitea or Forgejo. |
+| `checkout-folders` | list |  | Folders with git checkouts, also some levels down. An item whose checkout is there can be started with no session open near it. They are not offered for other tasks. |
 | `forge-minutes` | 2 to 1440 min | `10` | How often they are read. A press on the time of the last look reads them at once. |
 | `judge` | `claude`, `codex`, `agy`, `jev`, `rules` | `claude` | Who decides whether an item of a public repo at GitHub needs you. The agents read its thread on your subscription, jev is a service that needs a key, and rules go by who wrote last and send nothing anywhere. |
 | `judge-private` | `same`, `claude`, `codex`, `agy`, `jev`, `rules` | `same` | The same for private repos at GitHub. With jev as the judge, same is claude, so private threads go to jev only when you choose it here. |

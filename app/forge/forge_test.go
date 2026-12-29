@@ -3,6 +3,7 @@ package forge
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -258,6 +259,79 @@ func TestManager_TheReposAreThoseOfTheSettingOrOfTheSessions(t *testing.T) {
 	assert.True(t, got.own)
 	assert.Equal(t, filepath.Join(m.root, "lib"), got.folder("owner/lib"))
 	assert.Empty(t, got.folder("owner/site"))
+}
+
+func TestManager_CheckoutsAreFoundInTheFoldersOfTheSettings(t *testing.T) {
+	m := newManagerTest(t)
+	m.lab.add(5, actWork)
+	m.checkout("old/copies/app", "github.com/owner/app")
+	site, app := m.checkout("code/site", "github.com/owner/site"), m.checkout("code/app", "github.com/owner/app")
+	m.checkout("code/app/vendor/inner", "github.com/owner/inner")
+	m.checkout("code/1/2/3/4/5/6", "github.com/owner/deep")
+	work := m.checkout("work/group/services/app", labHost+"/group/app")
+	m.Settle(t.Context(), "w1", View{Sessions: []string{site, m.checkout("x", labHost+"/other/x")}})
+	set := m.set
+	set.CheckoutFolders = []string{filepath.Join(m.root, "code"), filepath.Join(m.root, "old"), filepath.Join(m.root, "gone"), filepath.Join(m.root, "work")}
+	set.Repos = []string{"owner/app"}
+	m.Set(set)
+	m.tick()
+	require.Len(t, m.state()[1].Rows, 1)
+	assert.Equal(t, work, m.state()[1].Rows[0].Cwd)
+	got := m.github()
+	assert.Equal(t, app, got.folder("owner/app"))
+	assert.Empty(t, got.folder("owner/inner"))
+	assert.Empty(t, got.folder("owner/deep"))
+	assert.Equal(t, filepath.Join(m.root, "work"), m.known().start(labHost, "none/new"), "work on an issue can begin without a checkout")
+	assert.Empty(t, m.known().start("other.example.com", "none/new"))
+
+	set.CheckoutFolders = nil
+	m.Set(set)
+	m.tick()
+	assert.Empty(t, m.github().folder("owner/app"))
+	assert.Empty(t, m.known().start(labHost, "none/new"))
+}
+
+func TestManager_OfSeveralCopiesTheOneInItsPlaceIsFound(t *testing.T) {
+	m := newManagerTest(t)
+	for _, name := range []string{"code/try", "code/more/app", "code/more/owner/copy", "code/more/deep/owner/app"} {
+		m.checkout(name, "github.com/owner/app")
+	}
+	m.checkout("code/lib", "github.com/owner/lib")
+	m.checkout("site", "github.com/owner/site")
+	first := m.checkout("site/parts/lib", "github.com/owner/lib")
+	set := m.set
+	set.CheckoutFolders = []string{filepath.Join(m.root, "site"), filepath.Join(m.root, "code")}
+	m.Set(set)
+	m.search(t.Context())
+	got := m.github()
+	assert.Equal(t, first, got.folder("owner/lib"), "the folders of the settings count in their order, and one can be a checkout with others in it")
+	assert.Equal(t, filepath.Join(m.root, "site"), got.folder("owner/site"))
+	for _, want := range []string{"code/more/deep/owner/app", "code/more/owner/copy", "code/more/app", "code/try"} {
+		at := filepath.Join(m.root, want)
+		assert.Equal(t, at, m.github().folder("owner/app"))
+		require.NoError(t, os.RemoveAll(at))
+		m.search(t.Context())
+	}
+}
+
+func TestManager_NoCheckoutsAreLookedForInAllOfTheHomeFolder(t *testing.T) {
+	m := newManagerTest(t)
+	t.Setenv("HOME", filepath.Join(m.root, "home"))
+	m.checkout("home/dev/app", "github.com/owner/app")
+	set := m.set
+	for folder, found := range map[string]bool{"~/": false, m.root: false, "~/dev": true} {
+		set.CheckoutFolders = []string{folder}
+		m.Set(set)
+		m.search(t.Context())
+		assert.Equal(t, found, m.github().folder("owner/app") != "", folder)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	set.CheckoutFolders = []string{"~/dev"}
+	m.Set(set)
+	m.search(t.Context())
+	m.search(ctx)
+	assert.NotEmpty(t, m.github().folder("owner/app"), "a search that was cut short finds nothing less")
 }
 
 func TestManager_OneGitLabThatFailsStopsNoOther(t *testing.T) {

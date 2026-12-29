@@ -15,6 +15,8 @@ type Settings struct {
 	Repos   []string // at GitHub as owner/name, empty for those of the open sessions
 	Hosts   Hosts
 	Minutes int // between two checks
+	// CheckoutFolders are looked through for the checkouts of items
+	CheckoutFolders []string
 
 	Judge        string // of public repos at GitHub: claude, codex, agy, jev or rules
 	JudgePrivate string // of private ones there, or same

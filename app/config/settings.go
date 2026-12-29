@@ -40,16 +40,17 @@ type Settings struct {
 	CompletedHours   int `set:"completed-hours" group:"Tasks" title:"Completed goes back" default:"24" min:"1" max:"720" unit:"h" about:"How far back Completed lists tasks. A button shows all of them."`
 	ChatAgents       int `set:"chat-agents" group:"Tasks" title:"Chats kept in mind" default:"8" min:"1" max:"30" about:"How many chats keep the agent that answered them, by when you last wrote there."`
 
-	GithubRepos  []string `set:"github-repos" group:"GitHub and GitLab" title:"GitHub repos" about:"Repos to look at, as owner/name. Empty for those of the open sessions."`
-	GitlabHosts  []string `set:"gitlab-hosts" group:"GitHub and GitLab" title:"GitLab hosts" default:"gitlab.com" about:"Hosts that run GitLab."`
-	GiteaHosts   []string `set:"gitea-hosts" group:"GitHub and GitLab" title:"Gitea hosts" about:"Hosts that run Gitea or Forgejo."`
-	ForgeMinutes int      `set:"forge-minutes" group:"GitHub and GitLab" title:"Look every" default:"10" min:"2" max:"1440" unit:"min" about:"How often they are read. A press on the time of the last look reads them at once."`
-	Judge        string   `set:"judge" group:"GitHub and GitLab" title:"Judge" kind:"choice" of:"claude,codex,agy,jev,rules" default:"claude" about:"Who decides whether an item of a public repo at GitHub needs you. The agents read its thread on your subscription, jev is a service that needs a key, and rules go by who wrote last and send nothing anywhere."`
-	JudgePrivate string   `set:"judge-private" group:"GitHub and GitLab" title:"Judge of private repos" kind:"choice" of:"same,claude,codex,agy,jev,rules" default:"same" about:"The same for private repos at GitHub. With jev as the judge, same is claude, so private threads go to jev only when you choose it here."`
-	JudgeGitlab  string   `set:"judge-gitlab" group:"GitHub and GitLab" title:"Judge of GitLab issues" kind:"choice" of:"same,claude,codex,agy,jev,rules" default:"same" about:"The same for GitLab. With jev as the judge, same is claude."`
-	JudgeModels  []string `set:"judge-models" group:"GitHub and GitLab" title:"Models of the judges" default:"claude=haiku" about:"AGENT=MODEL for each agent that shall not judge with its default model."`
-	JevKeyFile   string   `set:"jev-key-file" group:"GitHub and GitLab" title:"Key for jev" about:"Path of a file that holds the key and nothing else. jev can be chosen as a judge once the file is there."`
-	HiddenFolder string   `set:"hidden-folder" group:"GitHub and GitLab" title:"Hidden items in" about:"Path of a folder where what you hide at GitHub is kept, one file for each repo, shared with other tools. Empty to keep it in the hub."`
+	GithubRepos     []string `set:"github-repos" group:"GitHub and GitLab" title:"GitHub repos" about:"Repos to look at, as owner/name. Empty for those of the open sessions."`
+	GitlabHosts     []string `set:"gitlab-hosts" group:"GitHub and GitLab" title:"GitLab hosts" default:"gitlab.com" about:"Hosts that run GitLab."`
+	GiteaHosts      []string `set:"gitea-hosts" group:"GitHub and GitLab" title:"Gitea hosts" about:"Hosts that run Gitea or Forgejo."`
+	CheckoutFolders []string `set:"checkout-folders" group:"GitHub and GitLab" title:"Look for checkouts in" about:"Folders with git checkouts, also some levels down. An item whose checkout is there can be started with no session open near it. They are not offered for other tasks."`
+	ForgeMinutes    int      `set:"forge-minutes" group:"GitHub and GitLab" title:"Look every" default:"10" min:"2" max:"1440" unit:"min" about:"How often they are read. A press on the time of the last look reads them at once."`
+	Judge           string   `set:"judge" group:"GitHub and GitLab" title:"Judge" kind:"choice" of:"claude,codex,agy,jev,rules" default:"claude" about:"Who decides whether an item of a public repo at GitHub needs you. The agents read its thread on your subscription, jev is a service that needs a key, and rules go by who wrote last and send nothing anywhere."`
+	JudgePrivate    string   `set:"judge-private" group:"GitHub and GitLab" title:"Judge of private repos" kind:"choice" of:"same,claude,codex,agy,jev,rules" default:"same" about:"The same for private repos at GitHub. With jev as the judge, same is claude, so private threads go to jev only when you choose it here."`
+	JudgeGitlab     string   `set:"judge-gitlab" group:"GitHub and GitLab" title:"Judge of GitLab issues" kind:"choice" of:"same,claude,codex,agy,jev,rules" default:"same" about:"The same for GitLab. With jev as the judge, same is claude."`
+	JudgeModels     []string `set:"judge-models" group:"GitHub and GitLab" title:"Models of the judges" default:"claude=haiku" about:"AGENT=MODEL for each agent that shall not judge with its default model."`
+	JevKeyFile      string   `set:"jev-key-file" group:"GitHub and GitLab" title:"Key for jev" about:"Path of a file that holds the key and nothing else. jev can be chosen as a judge once the file is there."`
+	HiddenFolder    string   `set:"hidden-folder" group:"GitHub and GitLab" title:"Hidden items in" about:"Path of a folder where what you hide at GitHub is kept, one file for each repo, shared with other tools. Empty to keep it in the hub."`
 
 	LookForUpdates bool `set:"look-for-updates" group:"Updates" title:"Look for a new version" default:"true" about:"Asks GitHub once a day for the latest release of agterm-hub. The request says nothing of you or this Mac."`
 
@@ -148,7 +149,7 @@ func (o Option) takes(entry string) error {
 		if line, _ := takeFolder(entry); len(Command(line)) == 0 {
 			return fmt.Errorf("%s: no shell can start %q", o.Title, entry)
 		}
-	case "project-folders", "jev-key-file", "hidden-folder":
+	case "project-folders", "checkout-folders", "jev-key-file", "hidden-folder":
 		if !isFolder(entry) {
 			return fmt.Errorf("%s: %q does not begin with / or ~/", o.Title, entry)
 		}
