@@ -443,8 +443,7 @@ func (p *page) noNews(steps func()) {
 func (p *page) reload() {
 	p.t.Helper()
 	p.quiet()
-	// webkit reports a request that begins while a reload waits for the new document as a page error
-	p.eval("() => { window.fetch = () => new Promise(() => {}); }")
+	p.eval("halt()")
 	p.load()
 }
 

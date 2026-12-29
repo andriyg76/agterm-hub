@@ -204,6 +204,10 @@ func (m *Manager) Settle(ctx context.Context, name string, view View) {
 	defer m.mu.Unlock()
 	own.view = View{Sessions: slices.Clone(view.Sessions), Projects: slices.Clone(view.Projects)}
 	own.hosts, own.settled = hosts, m.now()
+	// Close waits for all that runs, so nothing may start after it
+	if m.ctx.Err() == nil {
+		m.lookAgain()
+	}
 }
 
 // Leave forgets a window that closed.

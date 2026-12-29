@@ -30,13 +30,20 @@ var faster = [][2]string{
   window.rounds = 0;
   {
     const ask = window.fetch;
-    let asking = 0, asked = 0;
+    let asking = 0, asked = 0, sent = 0;
     window.fetch = async (...args) => {
       // the rounds go on all the time, and an open prompt is read again in each of them
       const counts = !args[0].includes('/api/state');
       asking += counts;
+      sent++;
       asked += counts && !args[0].includes('/api/task?');
-      try { return await ask.apply(window, args); } finally { asking -= counts; }
+      try { return await ask.apply(window, args); } finally { asking -= counts; sent--; }
+    };
+    // webkit reports a request that a reload cuts off as a page error, so nothing is sent any more and what a test does not
+    // hold gets its answer
+    window.halt = async () => {
+      window.fetch = () => new Promise(() => {});
+      for (let tries = 20; tries-- && sent;) await new Promise((done) => window.later(done, 10));
     };
     window.quiet = async (tries) => {
       // the page takes no press until the round after a request has ended, unless a test holds the rounds

@@ -83,9 +83,7 @@ func TestManager_AToolIsLookedAtRarely(t *testing.T) {
 	// a round must not wait for the program of a project that opens later
 	m.away[labHost] = errNoLoginLab
 	m.Settle(t.Context(), "w1", View{Sessions: []string{app, lab}})
-	assert.Empty(t, m.looked())
-	assert.Equal(t, []string{GitHub}, forgesOf(m.state()))
-	m.tick()
+	m.wg.Wait()
 	assert.Equal(t, []string{labHost}, m.looked())
 	assert.Equal(t, []string{GitHub}, forgesOf(m.state()))
 	m.away[labHost] = nil
