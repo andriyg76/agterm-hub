@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/playwright-community/playwright-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -85,10 +86,23 @@ func (p *page) takesOver() {
 
 func (p *page) movesTo(selector string) {
 	p.t.Helper()
-	p.waitFor(selector)
-	box, err := p.Locator(selector).First().BoundingBox()
-	require.NoError(p.t, err)
-	require.NoError(p.t, p.Mouse().Move(box.X+5, box.Y+5))
+	at := p.spotOf(selector)
+	require.NoError(p.t, p.Mouse().Move(at.X, at.Y))
+}
+
+// spotOf is a place in an element. One that is drawn anew has none for a moment.
+func (p *page) spotOf(selector string) (at playwright.Position) {
+	p.t.Helper()
+	p.frames()
+	p.untilHere(selector+" has a place", func() bool {
+		box, err := p.Locator(selector).First().BoundingBox()
+		if err != nil || box == nil {
+			return false
+		}
+		at = playwright.Position{X: box.X + 5, Y: box.Y + 5}
+		return true
+	})
+	return at
 }
 
 func TestPilot_TheSwitchIsForAllTasksAndAButtonForOne(t *testing.T) {
@@ -123,6 +137,7 @@ func TestPilot_ANewTaskGetsTheChoiceBesideItsText(t *testing.T) {
 	p.until(boxSent)
 	assert.Equal(t, 1, h.newest(store.AuthorUser).Pilot)
 	assert.False(t, p.is(byItselfOn))
+	h.boss.deaf()
 	p.click("#pilot")
 	p.until(byItselfOn)
 	p.types("try a denser list")
@@ -559,10 +574,8 @@ func TestPilot_APhoneHasTheButtonInTheBoxAndTheClockOnTheCard(t *testing.T) {
 	p.until(clockRuns)
 	assert.Regexp(t, `^Goes on in \d+ s$`, p.text("#clockline b"))
 	p.fitsAFinger()
-	p.waitFor("text=Take over")
-	where, err := p.Locator("text=Take over").BoundingBox()
-	require.NoError(t, err)
-	require.NoError(t, p.Touchscreen().Tap(int(where.X)+5, int(where.Y)+5))
+	at := p.spotOf("text=Take over")
+	require.NoError(t, p.Touchscreen().Tap(int(at.X), int(at.Y)))
 	p.takenOver(two)
 	p.tap("#about .pilot")
 	p.until("document.querySelector('#about .pilot[aria-pressed=true]') !== null && " + clockRuns)

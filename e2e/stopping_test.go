@@ -162,7 +162,9 @@ func TestStopping_APausedTaskGoesOnInItsConversation(t *testing.T) {
 			}
 			p.untilHere("it has a session again", func() bool { s := h.task(id).Session; return s != "" && s != idOf("S1") })
 			again := h.claude(h.task(id).Session)
-			p.untilHere("its Claude has all the mail", func() bool { return len(again.got()) > 0 && strings.Contains(strings.Join(again.got(), "\n"), text) })
+			p.untilHere("its Claude has mail", func() bool { return len(again.got()) > 0 })
+			// a text can come with the first mail or right after it
+			p.untilHere("its Claude has the text", func() bool { return strings.Contains(strings.Join(again.got(), "\n")+again.takes(), text) })
 			assert.Equal(t, talk, again.conversation)
 			p.until(openPhase + " !== 'Paused'")
 		})
