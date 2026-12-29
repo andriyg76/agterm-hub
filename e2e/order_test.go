@@ -139,6 +139,29 @@ func TestOrder_ANarrowWindowKeepsThePlaceOfBothListsBesideAnOpenTask(t *testing.
 	assert.InDelta(t, 90, p.num(boardTop), 0.5)
 }
 
+// webkit reports no new size of a list that is hidden and shown again within one frame
+func TestOrder_ATaskClosedInTheFrameItOpenedKeepsThePlaceOfBothLists(t *testing.T) {
+	h := newHub(t)
+	p, _ := h.crowd(look{width: 700})
+	const inOneFrame = `([title, tab]) => new Promise((done) => {
+  new MutationObserver((_, own) => {
+    if (document.getElementById('board').checkVisibility()) return;
+    own.disconnect();
+    document.getElementById(tab).click();
+    done();
+  }).observe(document.getElementById('app'), { attributeFilter: ['class'] });
+  [...document.querySelectorAll('.task')].find((n) => n.querySelector('h3').textContent === title).click();
+})`
+	p.quiet()
+	p.eval(inOneFrame, []any{"task 13", "to-done"})
+	p.until(rowCount + " === 10 && " + listEnd)
+	p.quiet()
+	p.eval(inOneFrame, []any{"task 9", "to-tasks"})
+	p.until("document.querySelector('.task h3').textContent === 'task 11' && " + listSeen)
+	p.quiet()
+	assert.InDelta(t, 90, p.num(boardTop), 0.5)
+}
+
 func TestOrder_CompletedStaysAtItsEndWhileTheBoxUnderItGrows(t *testing.T) {
 	h := newHub(t)
 	p, _ := h.crowd(look{width: 700})
