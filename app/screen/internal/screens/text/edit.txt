@@ -1,0 +1,16 @@
+
+❯ Use the Edit tool to change x to y in a.txt
+
+⏺ Update(a.txt)
+
+────────────────────────────────────────────────────────────
+ Edit file
+ a.txt
+ 1 -x
+ 1 +y
+ Do you want to make this edit to a.txt?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits for this session (shift+tab)
+   3. No
+
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel

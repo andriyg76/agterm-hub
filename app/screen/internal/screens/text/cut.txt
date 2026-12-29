@@ -1,0 +1,15 @@
+
+ │ E
+ │ python3 look.py
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ │ Dangerous rm operation on 'shots/*': Claude Code can't follow the directory changes
+ │ in this command, so it can't tell what that would remove
+ ⚠ Claude Code will automatically block this request in 1:46, to avoid holding up an
+ unattended session
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+ ↑ 42 more lines
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel

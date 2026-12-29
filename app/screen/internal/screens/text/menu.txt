@@ -1,0 +1,10 @@
+
+⏺ Hello
+
+────────────────────────────────────────────────────────────
+ Do you want to turn on auto mode?
+
+ ❯ Yes
+   No
+
+ enter to confirm · esc to cancel

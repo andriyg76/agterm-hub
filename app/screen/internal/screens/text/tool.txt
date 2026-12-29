@@ -1,0 +1,17 @@
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Tool use
+ notes — Add Note Tool: (MCP)
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ text: "buy milk"
+ tag: "home"
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ About the notes — Add Note Tool:
+ │ Adds a note to the list
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for notes — Add Note commands in /home/user/new
+   3. No
+
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel

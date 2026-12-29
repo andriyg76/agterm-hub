@@ -1,0 +1,24 @@
+
+⏺ Calling computer-use, running 4 shell commands · 2m 57s…
+  ⎿  $ f=a.jsonl; jq -r 'select(.type=="row") | .text' $f
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+  Claude wants to use Notes
+
+
+   │ Try the new sidebar of the notes in a separate debug copy of the app, all of that in
+   │ the background. The live app is not touched.
+
+     ◉ Notes (full access)
+
+   Claude works in these apps in the background while you use your Mac.
+
+   With full access, Claude can change or delete files on your computer without asking
+   first.
+   This approval lasts up to 24 hours.
+
+   ❯ Deny, and tell Claude what to do differently
+     Allow for this session (1 app)
+
+
+  enter to confirm · esc to cancel

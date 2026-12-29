@@ -1,0 +1,14 @@
+
+? Tea or coffee?
+
+Question
+────────────────────────────────────────────────────────────
+
+Question 1/1: Tea or coffee?
+
+> 1. Tea
+  2. Coffee
+  3. Write-in...
+
+  ↑/↓ Navigate · enter Select · esc Skip
+host: agy [Gemini] 26k/2%

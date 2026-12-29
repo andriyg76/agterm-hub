@@ -1,0 +1,18 @@
+
+⏺ Skill(computer-use)
+  ⎿  Initializing…
+
+──────────────────────────────────────────────────────────────────────────────────────────────
+  Turn on computer use?
+
+  Claude takes screenshots as it works, even if your device is locked, and saves them with
+  your conversation. Close anything sensitive.
+
+  It can make mistakes or be tricked by websites and docs.
+  Learn more: https://example.com/docs/computer-use
+
+  ❯ Not now
+    Turn off
+    Turn on
+
+  enter to confirm · esc to cancel

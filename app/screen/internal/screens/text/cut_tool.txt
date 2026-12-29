@@ -1,0 +1,13 @@
+
+   │ word157 word158 word159
+ tag:
+   │ one
+   │ two
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ About the notes — Add Note Tool:
+ │ Adds a note to the list
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+ ↑ 19 more lines
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel

@@ -1,0 +1,10 @@
+
+────────────────────────────────────────────────────────────
+ Trust this folder?
+
+ ❯ No, exit
+     Nothing is read
+   Yes, I trust this folder
+     Files here can run code
+
+ enter to confirm · esc to cancel

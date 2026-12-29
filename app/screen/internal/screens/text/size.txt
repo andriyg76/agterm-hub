@@ -1,0 +1,17 @@
+⏺ Earlier answer.
+
+❯ Test 5: ask me to Pick a size and Pick toppings
+  then do nothing else.
+────────────────────────────────────────────────────────────
+  Ask  Size   Toppings   Submit
+
+  Pick a size
+  ❯ 1. Small
+       Small
+    2. Medium
+       Medium
+    3. Large
+       Large
+    4. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel

@@ -1,0 +1,7 @@
+
+  rules.
+
+ How's the CLI experience so far? Help us improve:
+ [1] Good  [2] Fine  [3] Bad  [0] Skip
+
+host: app [master] [Gemini] 153k/14% 4d0h·10%

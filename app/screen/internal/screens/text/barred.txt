@@ -1,0 +1,18 @@
+⏺ Earlier answer.
+
+❯ Test 5: ask me to Pick a size and Pick toppings
+  then do nothing else.
+────────────────────────────────────────────────────────────
+  Ask · Day
+
+  │ Pick a day for this screen test, which only checks that the widget
+  │ displays and returns a single choice and nothing else: Monday or Tuesday
+  │ changes no file.
+  ❯ 1. Monday
+       Recorded as your answer only; the next step touches the same probe
+       file.
+    2. Tuesday
+       Recorded as your answer only.
+    3. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel
