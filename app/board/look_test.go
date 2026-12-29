@@ -187,6 +187,17 @@ func TestWindow_AnAgentIsKnownByItsProgram(t *testing.T) {
 	})
 }
 
+func TestWindow_AClaudeUnderAnUnknownNameIsKnownByItsHooks(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		pane := func(id string) []agterm.Surface { return []agterm.Surface{{PaneID: id, Kind: left}} }
+		s := agterm.Session{Foreground: []string{"/bin/sh", "/usr/local/bin/mine"}, Surfaces: pane("P9")}
+		assert.Empty(t, b.agent(&s, left))
+		b.logs["P9"] = "/logs/C9.jsonl"
+		assert.Equal(t, screen.Claude, b.agent(&s, left))
+		assert.Empty(t, b.agent(&agterm.Session{LeftShell: "zsh", Surfaces: pane("P9")}, left))
+	})
+}
+
 func TestWindow_ARoundReadsTheTreeOnceUntilSomethingHasToGoOut(t *testing.T) {
 	inWindow(t, func(b *bench) {
 		task := b.task("fix the lexer")
