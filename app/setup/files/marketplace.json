@@ -1,0 +1,12 @@
+{
+  "name": "agterm-hub",
+  "owner": {"name": "agterm-hub"},
+  "plugins": [
+    {
+      "name": "agterm-hub",
+      "source": "./agterm-hub",
+      "description": "Connects Claude Code to the agterm-hub page",
+      "version": {{json .Version}}
+    }
+  ]
+}

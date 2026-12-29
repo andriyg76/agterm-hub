@@ -1,0 +1,6 @@
+{
+  "name": "agterm-hub",
+  "version": {{json .Version}},
+  "description": "Connects Claude Code to the agterm-hub page",
+  "author": {"name": "agterm-hub"}
+}
