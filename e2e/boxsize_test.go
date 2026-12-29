@@ -126,7 +126,7 @@ func TestBox_AnOpenChatStaysAtItsEndAsTheBoxGrowsOrTheWindowGetsShorter(t *testi
 	require.True(t, p.is(chatAtEnd))
 	for less := 10; less < 60; less += 10 {
 		p.size(1100, 760-less)
-		p.eval("new Promise((done) => frame(() => frame(done)))")
+		p.frames()
 	}
 	p.until(chatAtEnd)
 }
@@ -138,7 +138,7 @@ func TestPage_FitsANarrowWindow(t *testing.T) {
 		p.size(width, 700)
 		for step, keys := range [][]string{{}, {"ArrowUp"}, {"Escape", "Control+j"}, {"Escape"}} {
 			p.press(keys...)
-			p.eval("new Promise((done) => frame(() => frame(done)))")
+			p.frames()
 			if step == 0 {
 				assert.Equal(t, width > 930, p.sees("#overview"), width)
 			}

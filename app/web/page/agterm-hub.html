@@ -346,7 +346,6 @@ div.code { --names:108px; display:grid; grid-template-columns:var(--names) auto 
 .inspect { grid-area:1 / 2 }
 .tasks { border-right:1px solid var(--hair) }
 .about { flex:none; padding:12px 18px 10px; border-bottom:1px solid var(--hair) }
-#about { container-type:inline-size }
 .about .top { display:flex; align-items:flex-start; gap:8px }
 .about h2 { flex:1; min-width:0; font-weight:600; font-size:15.5px; line-height:1.4; overflow-wrap:anywhere }
 #chat h2 { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
@@ -850,6 +849,7 @@ code { font-family:var(--mono); font-size:.92em }
 }
 /* narrower than half of such a page: the title has its line to itself but for the ×, and the buttons are under it */
 @container app (min-width: 1057px) {
+  #about { container-type:inline-size }
   @container (max-width: 492px) {
     #about .top { flex-wrap:wrap }
     #about h2 { flex-basis:calc(100% - 36px) }
