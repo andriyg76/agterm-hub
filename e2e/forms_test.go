@@ -277,8 +277,8 @@ func TestQuestion_WithLinesOfItsOwnKeepsThem(t *testing.T) {
 	p.openTask("one")
 	for text, want := range map[string][]string{
 		`Merge it?\n  - tests pass\n  - no deploy`: {"P Merge it?", "LI tests pass", "LI no deploy"},
-		`Merge it?\nThe tests pass.`:                {"P Merge it?", "P The tests pass."},
-		`- Merge it now?\n- Wait a day?`:            {"LI Merge it now?", "LI Wait a day?"},
+		`Merge it?\nThe tests pass.`:               {"P Merge it?", "P The tests pass."},
+		`- Merge it now?\n- Wait a day?`:           {"LI Merge it now?", "LI Wait a day?"},
 	} {
 		h.claude("S1").run("need", text)
 		p.until(fmt.Sprintf("document.querySelector('#ask .md')?.textContent.includes(%s)", quoted(strings.SplitN(want[len(want)-1], " ", 2)[1])))
