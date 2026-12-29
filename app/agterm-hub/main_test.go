@@ -18,6 +18,7 @@ import (
 	"github.com/umputun/agterm-hub/app/ctl"
 	"github.com/umputun/agterm-hub/app/hooks"
 	"github.com/umputun/agterm-hub/app/hub"
+	"github.com/umputun/agterm-hub/app/setup"
 	"github.com/umputun/agterm-hub/app/store"
 )
 
@@ -118,6 +119,22 @@ func TestRun_NoCommandOfTheHubWaitsForAPermission(t *testing.T) {
 		assert.Zero(t, code, failed)
 		assert.Equal(t, line != "stop" && line != "setup --yes", strings.Contains(out, `"permissionDecision":"allow"`), line)
 	}
+}
+
+func TestPlace_NamesTheListsThereAreNot(t *testing.T) {
+	clean(t)
+	t.Setenv("PATH", t.TempDir())
+	at, err := placeFrom(os.Getenv)
+	require.NoError(t, err)
+	res, err := at.lists(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, res)
+	require.NoError(t, os.MkdirAll(at.config, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(at.config, "config"), []byte("github-repos = owner/app\n"), 0o600))
+	res, err = at.lists(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []setup.Check{{Name: "List of github.com", State: setup.Warn, Found: "The gh command is not installed",
+		Do: "The page has no tab for it without that."}}, res)
 }
 
 func TestRun_ExportsWhatIsBuiltIn(t *testing.T) {

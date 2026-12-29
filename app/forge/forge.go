@@ -89,6 +89,7 @@ type Manager struct {
 	addresses map[string]string    // of the checkouts that have one
 	homeless  map[string]time.Time // when a checkout without an origin was last looked at
 	clocks    map[string]*clock
+	tools     map[string]tool // by host
 	naming    bool
 }
 
@@ -103,7 +104,7 @@ type clock struct {
 type window struct {
 	view    View
 	settled time.Time
-	forges  []string // that of most sessions first
+	hosts   []string // of its sessions and of the settings, those of the forge with most sessions first
 	code    *changes
 	boards  map[string]board
 }
@@ -125,7 +126,7 @@ func New(ctx context.Context, opts Options) (*Manager, error) {
 		return nil, err
 	}
 	m := &Manager{opts: opts, items: db, now: opts.Now, agents: make(chan struct{}, agentsAtOnce), jevs: make(chan struct{}, jevAtOnce), set: opts.Settings,
-		windows: map[string]*window{}, addresses: map[string]string{}, homeless: map[string]time.Time{}, clocks: map[string]*clock{GitHub: {}, GitLab: {}}}
+		windows: map[string]*window{}, addresses: map[string]string{}, homeless: map[string]time.Time{}, clocks: map[string]*clock{GitHub: {}, GitLab: {}}, tools: map[string]tool{}}
 	m.ctx, m.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	m.titles = &titles{run: opts.Run, client: opts.Client, hosts: m.hosts, address: m.Address, now: func() time.Time { return m.now() },
 		known: map[Named]string{}, wait: map[Named]time.Duration{}, again: map[Named]time.Time{}}
@@ -160,11 +161,13 @@ func (m *Manager) hosts() Hosts {
 	return m.set.Hosts
 }
 
-// Settle takes what a window has open and finds the forges its sessions are at.
+// Settle takes what a window has open and finds the forges it has a list of. The first time it also looks if their
+// programs can be used.
 func (m *Manager) Settle(ctx context.Context, name string, view View) {
 	m.mu.Lock()
 	own := m.windows[name]
-	if own == nil {
+	first := own == nil
+	if first {
 		own = &window{boards: map[string]board{}, code: &changes{run: m.opts.Run, now: func() time.Time { return m.now() }}}
 		m.windows[name] = own
 	}
@@ -173,28 +176,23 @@ func (m *Manager) Settle(ctx context.Context, name string, view View) {
 	if settled {
 		return
 	}
-	count := map[string]int{}
-	var forges []string
-	hosts := m.hosts()
+	addresses := make([]string, 0, len(view.Sessions))
 	for _, folder := range view.Sessions {
-		host, _, _ := strings.Cut(m.Address(ctx, folder), "/")
-		at := hosts.forge(host)
-		if at == "" {
-			continue
-		}
-		if count[at] == 0 {
-			forges = append(forges, at)
-		}
-		count[at]++
+		addresses = append(addresses, m.Address(ctx, folder))
 	}
-	slices.SortStableFunc(forges, func(a, b string) int { return count[b] - count[a] })
 	for _, folder := range view.Projects {
 		m.Address(ctx, folder)
 	}
 	m.mu.Lock()
+	hosts := m.set.hostsOf(addresses)
+	m.mu.Unlock()
+	if first {
+		m.lookFirst(ctx, hosts)
+	}
+	m.mu.Lock()
 	defer m.mu.Unlock()
 	own.view = View{Sessions: slices.Clone(view.Sessions), Projects: slices.Clone(view.Projects)}
-	own.forges, own.settled = forges, m.now()
+	own.hosts, own.settled = hosts, m.now()
 }
 
 // Leave forgets a window that closed.
@@ -259,6 +257,7 @@ func (m *Manager) Tick() {
 		return
 	}
 	at := m.now()
+	m.lookAgain()
 	for _, forge := range m.forges() {
 		own := m.clocks[forge]
 		if !own.running && !at.Before(own.next) {
@@ -300,11 +299,11 @@ func (m *Manager) background(what string, fn func() error) {
 	}
 }
 
-// forges are those any window is at. The lock is held.
+// forges are those any window has a list of. The lock is held.
 func (m *Manager) forges() []string {
 	found := map[string]bool{}
 	for _, own := range m.windows {
-		for _, forge := range own.forges {
+		for _, forge := range m.readable(own) {
 			found[forge] = true
 		}
 	}
@@ -566,7 +565,7 @@ func (c checkouts) start(host, project string) string {
 	return ""
 }
 
-// State is the list of each forge a window is at, that of most sessions first. drafted are the items with an unsent
+// State is the list of each forge a window has one of, that of most sessions first. drafted are the items with an unsent
 // text in this window, which stay in it also once they left their forge. worksOn says which task works on an item, by
 // its Ref and by when the last check that worked began; 0 is none.
 func (m *Manager) State(ctx context.Context, name string, drafted []int64, worksOn func(ref string, checked float64) int64) []List {
@@ -589,7 +588,7 @@ func (m *Manager) lists(ctx context.Context, name string, drafted []int64) []Lis
 	if own == nil {
 		return res
 	}
-	for _, forge := range own.forges {
+	for _, forge := range m.readable(own) {
 		rev := m.items.rev.Load()
 		last, ok := own.boards[forge]
 		if !ok || last.rev != rev || !slices.Equal(last.drafted, drafted) {

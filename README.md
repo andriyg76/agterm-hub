@@ -23,7 +23,7 @@ already use.
 
 - macOS with [agterm](https://github.com/umputun/agterm) 0.50.0 or later
 - [Claude Code](https://claude.com/claude-code), logged in. Codex and the Antigravity CLI can work beside it
-- `gh` or `glab`, logged in, only for the lists of GitHub and GitLab
+- `gh` or `glab`, logged in, only for the lists of GitHub and GitLab, whose tabs are not there without them
 
 ## Install
 

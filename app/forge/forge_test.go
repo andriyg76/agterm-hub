@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,16 +29,37 @@ type managerTest struct {
 	at      time.Time
 	drafted []int64
 	noDraft error
+	asked   sync.Mutex
+	logins  []string // the hosts somebody looked for a login at
+	away    map[string]error
+}
+
+func (m *managerTest) login(host string) ([]byte, error) {
+	m.asked.Lock()
+	defer m.asked.Unlock()
+	m.logins = append(m.logins, host)
+	return nil, m.away[host]
+}
+
+// looked are the hosts since the last call.
+func (m *managerTest) looked() []string {
+	m.asked.Lock()
+	defer m.asked.Unlock()
+	res := m.logins
+	m.logins = nil
+	return res
 }
 
 func newManagerTest(t *testing.T) *managerTest {
 	t.Helper()
 	months := newFakeMonth()
-	m := &managerTest{T: t, months: months, hub: months.hub, lab: newFakeLab(t), root: t.TempDir(), at: time.Now()}
+	m := &managerTest{T: t, months: months, hub: months.hub, lab: newFakeLab(t), root: t.TempDir(), at: time.Now(), away: map[string]error{}}
 	run := &mocks.RunnerMock{RunFunc: func(ctx context.Context, cmd program.Command) ([]byte, error) {
 		switch {
 		case cmd.Args[0] == "git":
 			return program.Exec{}.Run(ctx, cmd)
+		case len(cmd.Args) > 1 && cmd.Args[1] == "auth":
+			return m.login(cmd.Args[len(cmd.Args)-1])
 		case cmd.Args[0] == "glab", strings.Contains(string(cmd.Input), `"ref":`):
 			return m.lab.Run(ctx, cmd)
 		}

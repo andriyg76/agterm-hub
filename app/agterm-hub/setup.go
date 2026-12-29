@@ -81,7 +81,11 @@ func (p place) doctor(ctx context.Context) (string, error) {
 	}
 	var res strings.Builder
 	failed := 0
-	for _, c := range s.Doctor(ctx) {
+	lists, err := p.lists(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range append(s.Doctor(ctx), lists...) {
 		_, _ = fmt.Fprintf(&res, "%-5s %s: %s\n", c.State, c.Name, c.Found)
 		if c.Do != "" {
 			_, _ = fmt.Fprintf(&res, "      %s\n", c.Do)
@@ -95,4 +99,17 @@ func (p place) doctor(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("%d of the checks failed\n\n%s", failed, text)
 	}
 	return text, nil
+}
+
+// lists says which tabs of forges the page does not have.
+func (p place) lists(ctx context.Context) ([]setup.Check, error) {
+	params, err := p.params()
+	if err != nil {
+		return nil, err
+	}
+	var res []setup.Check
+	for _, gap := range hub.NoLists(ctx, params, agterm.New(p.socket), p.caller.Window) {
+		res = append(res, setup.Check{Name: "List of " + gap.Host, State: setup.Warn, Found: gap.Why, Do: "The page has no tab for it without that."})
+	}
+	return res, nil
 }
