@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -118,9 +119,39 @@ func (o Option) clean(value string) (string, error) {
 			return "", fmt.Errorf("%s is one of %s", o.Title, strings.Join(o.Choices, ", "))
 		}
 	case "list":
-		return strings.Join(split(value), ", "), nil
+		entries := split(value)
+		for _, entry := range entries {
+			if err := o.takes(entry); err != nil {
+				return "", err
+			}
+		}
+		return strings.Join(entries, ", "), nil
 	}
 	return value, nil
+}
+
+var (
+	repoEntry = regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
+	hostEntry = regexp.MustCompile(`^[\w.-]+(:\d+)?$`)
+)
+
+// takes says what is wrong with one entry of a list that nothing could use.
+func (o Option) takes(entry string) error {
+	switch o.Name {
+	case "claude":
+		if line, _ := takeFolder(entry); len(Command(line)) == 0 {
+			return fmt.Errorf("%s: no shell can start %q", o.Title, entry)
+		}
+	case "github-repos":
+		if !repoEntry.MatchString(entry) {
+			return fmt.Errorf("%s: %q is no owner/name", o.Title, entry)
+		}
+	case "gitlab-hosts", "gitea-hosts":
+		if !hostEntry.MatchString(entry) {
+			return fmt.Errorf("%s: %q is no host such as git.example.com", o.Title, entry)
+		}
+	}
+	return nil
 }
 
 // settingsOf puts checked values into a Settings.

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,10 +10,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
+	log "github.com/go-pkgz/lgr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -85,6 +89,82 @@ func TestServer_OnlyThePageOfAWindowGetsIn(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestServer_AnotherSiteCannotPost(t *testing.T) {
+	tests := []struct {
+		name   string
+		header []string
+		code   int
+	}{
+		{"a program", nil, 200},
+		{"the page", []string{"Origin", "http://127.0.0.1:4000", "Sec-Fetch-Site", "same-origin"}, 200},
+		{"no site at all", []string{"Sec-Fetch-Site", "none"}, 200},
+		{"another site", []string{"Origin", "https://evil.example.com"}, 403},
+		{"another port", []string{"Origin", "http://127.0.0.1:4001"}, 403},
+		{"another protocol", []string{"Origin", "https://127.0.0.1:4000"}, 403},
+		{"a hidden origin", []string{"Origin", "null"}, 403},
+		{"an empty origin", []string{"Origin", ""}, 403},
+		{"fetched by another site", []string{"Sec-Fetch-Site", "cross-site"}, 403},
+		{"fetched by another port", []string{"Origin", "http://127.0.0.1:4000", "Sec-Fetch-Site", "same-site"}, 403},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			win := &mocks.WindowMock{
+				DropFunc:    func(context.Context, int64) error { return nil },
+				DetailsFunc: func(context.Context, int64) (any, error) { return "in", nil },
+			}
+			s := newServer(t, win)
+			assert.Equal(t, tt.code, ask(s, "POST", "/api/drop", `{"task":7}`, tt.header...).Code)
+			assert.Equal(t, tt.code == 200, len(win.DropCalls()) == 1)
+			assert.Equal(t, 200, ask(s, "GET", "/api/task", "", tt.header...).Code)
+		})
+	}
+}
+
+func TestServer_APanicLeavesTheTokenOutOfTheLog(t *testing.T) {
+	var logged bytes.Buffer
+	log.Setup(log.Out(&logged), log.Err(&logged))
+	defer log.Setup(log.Out(os.Stdout), log.Err(os.Stderr))
+	s := newServer(t, &mocks.WindowMock{DetailsFunc: func(_ context.Context, task int64) (any, error) {
+		panic(fmt.Sprintf("task %d of /api/task?t=%s broke", task, testToken))
+	}})
+	assert.Equal(t, 500, ask(s, "GET", "/api/task?id=7", "").Code)
+	assert.Contains(t, logged.String(), `GET "/api/task" panicked: task 7 of /api/task?t=TOKEN broke`)
+	assert.Contains(t, logged.String(), "server_test.go:")
+	assert.NotContains(t, logged.String(), testToken)
+}
+
+func TestServer_AnAbortedReplyStaysOne(t *testing.T) {
+	s := newServer(t, &mocks.WindowMock{DetailsFunc: func(context.Context, int64) (any, error) { panic(http.ErrAbortHandler) }})
+	assert.PanicsWithValue(t, http.ErrAbortHandler, func() { ask(s, "GET", "/api/task?id=7", "") })
+}
+
+func TestServer_ThePageRunsItsOwnScriptsAlone(t *testing.T) {
+	s := newServer(t, &mocks.WindowMock{PlaceFunc: func(context.Context) (store.Place, error) { return store.NewPlace("W"), nil }})
+	seen := map[string]bool{}
+	for range 2 {
+		w := ask(s, "GET", "/", "")
+		require.Equal(t, 200, w.Code)
+		assert.Equal(t, "no-referrer", w.Header().Get("Referrer-Policy"))
+		policy := regexp.MustCompile(`^script-src 'nonce-(\w{20,})'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'$`).
+			FindStringSubmatch(w.Header().Get("Content-Security-Policy"))
+		require.Len(t, policy, 2, w.Header())
+		assert.Equal(t, 3, strings.Count(w.Body.String(), `<script nonce="`+policy[1]+`">`))
+		assert.NotContains(t, w.Body.String(), "<script>")
+		seen[policy[1]] = true
+	}
+	assert.Len(t, seen, 2)
+}
+
+func TestServer_AWebAddressOpensAsItIs(t *testing.T) {
+	win := &mocks.WindowMock{OpenWebFunc: func(context.Context, string) error { return nil }}
+	s := newServer(t, win)
+	for i, address := range []string{"https://example.com/100%", "HTTP://example.com/a%zz?q=%", "https://example.com", "http://[::1]:80/", "https://example.com/café#x"} {
+		w := ask(s, "POST", "/api/web", `{"url":"`+address+`"}`)
+		require.Equal(t, 200, w.Code, w.Body.String())
+		assert.Equal(t, strings.Replace(address, "HTTP:", "http:", 1), win.OpenWebCalls()[i].URL)
 	}
 }
 

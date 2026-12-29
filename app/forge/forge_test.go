@@ -45,9 +45,8 @@ func newManagerTest(t *testing.T) *managerTest {
 	}}
 	made, err := New(t.Context(), Options{Database: filepath.Join(m.root, "items.db"), Pictures: filepath.Join(m.root, "pictures"), Run: run, Client: noNet(), Text: builtIn,
 		Settings: Settings{Claude: config.Account{Line: "claude"}, Hosts: Hosts{GitLab: []string{labHost, "other.example.com"}}, Minutes: 10},
-		Drafted:  func() ([]int64, error) { return m.drafted, m.noDraft }})
+		Drafted:  func() ([]int64, error) { return m.drafted, m.noDraft }, Now: func() time.Time { return m.at }})
 	require.NoError(t, err)
-	made.now = func() time.Time { return m.at }
 	m.Manager = made
 	t.Cleanup(func() { assert.NoError(t, made.Close()) })
 	return m
@@ -238,6 +237,13 @@ func TestManager_TheMonthIsCountedOnceTheReposAreKnown(t *testing.T) {
 	assert.Empty(t, m.state()[0].Month.Releases)
 	assert.Equal(t, month.Year, m.state()[0].Month.Year)
 
+	m.months.ahead["owner/app"] = 3
+	m.Leave("w1")
+	m.checked(GitHub)
+	m.Settle(t.Context(), "w1", View{Sessions: []string{m.checkout("app", "github.com/owner/app")}})
+	assert.NotEmpty(t, m.state()[0].Error)
+	assert.Len(t, m.state()[0].Month.Releases, 1)
+
 	m.months.trouble = "RESOURCE_LIMITS_EXCEEDED"
 	clear(m.months.repos)
 	kept := m.state()[0].Month
@@ -245,6 +251,36 @@ func TestManager_TheMonthIsCountedOnceTheReposAreKnown(t *testing.T) {
 	require.NoError(t, err)
 	require.Error(t, m.month(t.Context(), GitHub))
 	assert.Equal(t, kept, m.state()[0].Month)
+}
+
+func TestManager_ADayBeginsWhereTheMacIsNow(t *testing.T) {
+	m := newManagerTest(t)
+	m.lab.add(5, actWork)
+	m.Settle(t.Context(), "w1", View{Sessions: []string{m.checkout("app", labHost+"/group/app")}})
+	m.checked(GitLab)
+	for _, name := range []string{"America/Chicago", "Asia/Tokyo"} {
+		m.at = m.at.In(zone(t, name))
+		_, err := m.items.exec(t.Context(), "age it", "UPDATE months SET tried = tried - 7200")
+		require.NoError(t, err)
+		require.NoError(t, m.month(t.Context(), GitLab))
+		month := m.state()[0].Month
+		require.NotNil(t, month)
+		assert.InDelta(t, float64(midnight(m.at, 1-monthDays).Unix()), month.Days[0], 0, name)
+		assert.InDelta(t, float64(YearStart(m.at).Unix()), month.Year.Start, 0, name)
+	}
+}
+
+func TestManager_StartsNothingOnceItIsClosed(t *testing.T) {
+	m := newManagerTest(t)
+	app := m.checkout("app", "github.com/owner/app")
+	m.Settle(t.Context(), "w1", View{Sessions: []string{app}})
+	m.Title(Named{app, "", "pr", "7"}, false)
+	m.Code("w1", Day{Start: 1, End: 2, Projects: []string{app}, Newest: 1})
+	require.NoError(t, m.Close())
+	m.tick()
+	assert.False(t, m.clocks[GitHub].running)
+	assert.False(t, m.naming)
+	assert.Empty(t, m.hub.calls)
 }
 
 func TestManager_TheMonthOfGitLab(t *testing.T) {

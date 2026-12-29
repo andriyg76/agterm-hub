@@ -41,6 +41,8 @@ func TestTitles_EachForgeIsAskedInItsOwnWay(t *testing.T) {
 		{"github.com/owner/app", "", "issue", "gh api repos/owner/app/issues/7"},
 		{"github.com/owner/app", "other.example.com/a/b", "issue", ""},
 		{"github.com/owner/app", "github.com/../user", "issue", ""},
+		{"github.com/owner/app", "tea.example.com/../user", "issue", ""},
+		{"github.com/owner/app", "tea.example.com/a/b/c", "issue", ""},
 		{"", "", "issue", ""},
 	} {
 		asked := ""
@@ -64,8 +66,40 @@ func TestTitles_EachForgeIsAskedInItsOwnWay(t *testing.T) {
 	}
 }
 
+func TestTitles_AGiteaIsAskedWithTheLoginOfTea(t *testing.T) {
+	const logins = `[{"name": "other", "url": "https://git.example.org"}, {"name": "my own", "url": "https://TEA.example.com:3000/git"}]`
+	for name, tc := range map[string]struct {
+		logins, want string
+		err          error
+	}{
+		"with a login":        {logins, "tea api --login=my own repos/a/b/issues/7", nil},
+		"with one elsewhere":  {`[{"name": "other", "url": "https://git.example.org"}]`, "https://tea.example.com/api/v1/repos/a/b/issues/7", nil},
+		"with none":           {`[]`, "https://tea.example.com/api/v1/repos/a/b/issues/7", nil},
+		"without the program": {"", "https://tea.example.com/api/v1/repos/a/b/issues/7", exec.ErrNotFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			asked := ""
+			found, _ := testTitles(&mocks.RunnerMock{RunFunc: func(_ context.Context, cmd program.Command) ([]byte, error) {
+				if line := strings.Join(cmd.Args, " "); line != "tea logins list --output json" {
+					asked = line
+					return []byte(`{"title": "a title"}`), nil
+				}
+				return []byte(tc.logins), tc.err
+			}})
+			found.client = &http.Client{Transport: answers(func(req *http.Request) (*http.Response, error) {
+				asked = req.URL.String()
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"title": "a title"}`))}, nil
+			})}
+			title, err := found.ask(t.Context(), Named{"/dev/app", "tea.example.com/a/b", "pr", "7"})
+			require.NoError(t, err)
+			assert.Equal(t, "a title", title)
+			assert.Equal(t, tc.want, asked)
+		})
+	}
+}
+
 func TestTitles_AGiteaThatRefusesGivesNoTitle(t *testing.T) {
-	found, _ := testTitles(nil)
+	found, _ := testTitles(&mocks.RunnerMock{RunFunc: func(context.Context, program.Command) ([]byte, error) { return nil, exec.ErrNotFound }})
 	for status, body := range map[int]string{http.StatusNotFound: `{"title": "x"}`, http.StatusOK: "a page"} {
 		found.client = &http.Client{Transport: answers(func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil

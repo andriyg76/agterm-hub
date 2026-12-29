@@ -54,6 +54,8 @@ type Options struct {
 	Settings Settings
 	Text     func(name string) (string, error) // a replaceable text by its name
 	Drafted  func() ([]int64, error)           // the items with an unsent text in any window, which are never deleted
+	// Now is the present time in the zone the days begin in, that of this Mac at the start of the program when it is nil
+	Now func() time.Time
 }
 
 // View is what a window has open.
@@ -114,11 +116,14 @@ type board struct {
 
 // New opens the lists. Nothing is read from a forge before the first Tick.
 func New(ctx context.Context, opts Options) (*Manager, error) {
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
 	db, err := openItems(ctx, opts.Database)
 	if err != nil {
 		return nil, err
 	}
-	m := &Manager{opts: opts, items: db, now: time.Now, agents: make(chan struct{}, agentsAtOnce), jevs: make(chan struct{}, jevAtOnce), set: opts.Settings,
+	m := &Manager{opts: opts, items: db, now: opts.Now, agents: make(chan struct{}, agentsAtOnce), jevs: make(chan struct{}, jevAtOnce), set: opts.Settings,
 		windows: map[string]*window{}, addresses: map[string]string{}, homeless: map[string]time.Time{}, clocks: map[string]*clock{GitHub: {}, GitLab: {}}}
 	m.ctx, m.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	m.titles = &titles{run: opts.Run, client: opts.Client, hosts: m.hosts, address: m.Address, now: func() time.Time { return m.now() },
@@ -128,7 +133,9 @@ func New(ctx context.Context, opts Options) (*Manager, error) {
 
 // Close ends what runs in the background and closes the lists.
 func (m *Manager) Close() error {
+	m.mu.Lock()
 	m.cancel()
+	m.mu.Unlock()
 	m.wg.Wait()
 	return m.items.close()
 }
@@ -246,6 +253,10 @@ func (m *Manager) Code(name string, day Day) (rows []Code, due bool) {
 func (m *Manager) Tick() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Close waits for all that runs, so nothing may start after it
+	if m.ctx.Err() != nil {
+		return
+	}
 	at := m.now()
 	for _, forge := range m.forges() {
 		own := m.clocks[forge]
@@ -321,7 +332,7 @@ func (m *Manager) checked(forge string) {
 		if err = m.items.end(m.ctx, forge, failure, began); err != nil {
 			log.Printf("[WARN] %v", err)
 		}
-		if forge == GitHub && failure == "" {
+		if forge == GitHub {
 			m.background("what waits for a release", func() error { return m.renew(m.ctx) })
 		}
 	}

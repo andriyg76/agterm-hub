@@ -20,6 +20,7 @@ const (
 	shiftPlace    = "/*__SIDEBAR_SHIFT__*/5"
 	placePlace    = "/*__PLACE__*/{}"
 	settingsPlace = "/*__SETTINGS__*/{}"
+	noncePlace    = "/*__NONCE__*/"
 )
 
 // Settings are those the page itself goes by.
@@ -46,7 +47,8 @@ func NewPage(agtermSettings string, settings func() Settings) (*Page, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the page: %w", err)
 	}
-	html := string(data)
+	// the browser runs only scripts with the nonce of the load. The libraries come later, with no tag of their own
+	html := strings.ReplaceAll(string(data), "<script>", `<script nonce="`+noncePlace+`">`)
 	for name, file := range map[string]string{"SETTINGS_STYLE": "settings.css", "SETTINGS_SCREEN": "settings.js"} {
 		part, err := files.ReadFile("page/" + file)
 		if err != nil {
@@ -76,7 +78,7 @@ func NewPage(agtermSettings string, settings func() Settings) (*Page, error) {
 }
 
 // render fills in what is of this load. json.Marshal escapes "<", so nothing in it can end the script.
-func (p *Page) render(place store.Place) ([]byte, error) {
+func (p *Page) render(place store.Place, nonce string) ([]byte, error) {
 	at, err := json.Marshal(place)
 	if err != nil {
 		return nil, fmt.Errorf("write the place: %w", err)
@@ -88,7 +90,7 @@ func (p *Page) render(place store.Place) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("write the settings: %w", err)
 	}
-	return []byte(strings.NewReplacer(shiftPlace, strconv.Itoa(p.shift()), placePlace, string(at), settingsPlace, string(settings)).Replace(p.html)), nil
+	return []byte(strings.NewReplacer(shiftPlace, strconv.Itoa(p.shift()), placePlace, string(at), settingsPlace, string(settings), noncePlace, nonce).Replace(p.html)), nil
 }
 
 // shift is how dark agterm's sidebar is: 5 is the background of the theme, 10 the darkest, 0 the lightest.

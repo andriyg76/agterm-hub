@@ -90,7 +90,8 @@ Keep `{{.Link}}` in the first two, since the session gets the address from nowhe
 | `summary-review.md` | how the Claude without tools says what a review is about |
 | `summary-command.md` | how it says what a command does that waits for your yes |
 
-These two are used as they are, with no placeholders.
+These two are used as they are, with no placeholders. One without a word counts as none: the settings screen refuses it,
+and for a file you emptied yourself the built-in one is used.
 
 ## What needs you on GitHub and GitLab
 

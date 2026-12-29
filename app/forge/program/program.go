@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/umputun/agterm-hub/app/config"
@@ -69,6 +70,9 @@ func (Exec) run(ctx context.Context, cmd Command, env []string) ([]byte, error) 
 	defer cancel()
 	run := exec.CommandContext(ctx, cmd.Args[0], cmd.Args[1:]...) //nolint:gosec // the programs are fixed or a setting of the user
 	run.Dir, run.Stdin, run.Env = cmd.Dir, bytes.NewReader(cmd.Input), env
+	// a script can have started others, which end with it only as one group
+	run.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	run.Cancel = func() error { return syscall.Kill(-run.Process.Pid, syscall.SIGKILL) }
 	// one that left a child behind would hold its output open for ever
 	run.WaitDelay = time.Second
 	var out, errs bytes.Buffer

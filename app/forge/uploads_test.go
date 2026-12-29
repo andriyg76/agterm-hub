@@ -16,7 +16,7 @@ const secret = "0123456789abcdef0123456789abcdef"
 
 func TestUploadName_TakesOnlyASafeNameOfAPicture(t *testing.T) {
 	for raw, want := range map[string]string{
-		"a.png": "a.png", "a%20b.JPG": "a b.JPG", "a.svg": "", "a.html": "", "..%2F..%2Fa.png": "", ".a.png": "", "a%2Fb.png": "", "a%00.png": "", "a%0Ab.png": "", "%zz.png": "",
+		"a.png": "a.png", "a%20b.JPG": "a b.JPG", "a.svg": "", "a.html": "", "..%2F..%2Fa.png": "", ".a.png": "", "a%2Fb.png": "", "a%00.png": "", "a%0Ab.png": "", "%zz.png": "%zz.png", "at%20100%.png": "at 100%.png", "%2%2Fa.png": "", "100%": "",
 	} {
 		assert.Equal(t, want, uploadName(raw), raw)
 	}

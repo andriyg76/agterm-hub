@@ -8,6 +8,9 @@ import (
 
 var assigned = regexp.MustCompile(`^[A-Za-z_]\w*=`)
 
+// envValues are the options of env that take the next word with them.
+var envValues = map[string]int{"-u": 1, "--unset": 1, "-P": 1, "-C": 1, "--chdir": 1}
+
 // Account is a command that starts Claude Code, with its config folder.
 type Account struct {
 	Line   string // the command with its arguments
@@ -36,11 +39,19 @@ func (s Settings) Accounts(home string) []Account {
 // Command is the program that a line for a shell starts and its arguments, without quotes and without what only
 // prepares it: env, exec and VAR=value. It is nil for a line that starts nothing or has an open quote.
 func Command(line string) []string {
-	var res []string
-	for _, w := range shellWords(line) {
-		if res == nil && preparing(w.text) {
-			continue
+	words := shellWords(line)
+	for len(words) > 0 && preparing(words[0].text) {
+		env := filepath.Base(words[0].text) == "env"
+		words = words[1:]
+		for env && len(words) > 0 && words[0].option() {
+			words = words[min(len(words), 1+envValues[words[0].text]):]
 		}
+	}
+	if len(words) == 0 {
+		return nil
+	}
+	res := make([]string, 0, len(words))
+	for _, w := range words {
 		res = append(res, w.text)
 	}
 	return res

@@ -164,16 +164,17 @@ func (w *Words) Program() string { return w.hub }
 
 // Problems are the errors in the user's own texts by the name of the text. In place of these the built-in ones are used.
 func (w *Words) Problems() map[string]string {
+	own, failed := w.own()
+	good, broken := w.sound(own)
+	maps.Copy(failed, broken)
+	for name, text := range good {
+		if err := w.clash(name, text, good); err != nil {
+			failed[name] = err
+		}
+	}
 	res := map[string]string{}
-	for name := range w.samples() {
-		file := folder + name + extension
-		own, err := w.cfg.Text(file)
-		if err == nil {
-			err = w.Check(file, own)
-		}
-		if err != nil {
-			res[file] = err.Error()
-		}
+	for name, err := range failed {
+		res[folder+name+extension] = err.Error()
 	}
 	return res
 }
@@ -189,8 +190,29 @@ func (w *Words) Check(file, text string) error {
 	if _, _, err := w.try(name, data, map[string]string{name: text}); err != nil {
 		return err
 	}
-	// it can still clash with the user's other texts, such as when two include each other
-	own := w.own()
+	own, _ := w.own()
+	others, _ := w.sound(own)
+	return w.clash(name, text, others)
+}
+
+// sound are those of the user's texts that work beside the built-in ones, with the errors of the rest.
+func (w *Words) sound(own map[string]string) (good map[string]string, failed map[string]error) {
+	good, failed = map[string]string{}, map[string]error{}
+	samples := w.samples()
+	for name, text := range own {
+		if _, _, err := w.try(name, samples[name], map[string]string{name: text}); err != nil {
+			failed[name] = err
+			continue
+		}
+		good[name] = text
+	}
+	return good, failed
+}
+
+// clash is the error of a text that has none alone but beside others of the user, such as when two include each other.
+func (w *Words) clash(name, text string, others map[string]string) error {
+	data := w.samples()[name]
+	own := maps.Clone(others)
 	delete(own, name)
 	if _, _, err := w.try(name, data, own); err != nil {
 		return nil //nolint:nilerr // that is the fault of another text
@@ -228,7 +250,10 @@ func (w *Words) samples() map[string]any {
 
 // fill gives a text with its placeholders filled. A text or part of the user that fails is left out for the built-in one.
 func (w *Words) fill(name string, data any) string {
-	own := w.own()
+	own, failed := w.own()
+	for one, err := range failed {
+		w.report(one, err)
+	}
 	for {
 		res, bad, err := w.try(name, data, own)
 		if err == nil {
@@ -249,21 +274,21 @@ func (w *Words) fill(name string, data any) string {
 	}
 }
 
-// own are the texts the user has in place of the built-in ones.
-func (w *Words) own() map[string]string {
-	res := map[string]string{}
+// own are the texts the user has in place of the built-in ones, with the errors of those that cannot be read.
+func (w *Words) own() (res map[string]string, failed map[string]error) {
+	res, failed = map[string]string{}, map[string]error{}
 	for name := range w.samples() {
 		file := folder + name + extension
 		text, err := w.cfg.Text(file)
 		if err != nil {
-			w.report(name, err)
+			failed[name] = err
 			continue
 		}
 		if builtin, err := w.cfg.Builtin(file); err == nil && text != builtin {
 			res[name] = text
 		}
 	}
-	return res
+	return res, failed
 }
 
 // try fills one text with all others at hand as its parts. On an error bad is the text that has it, as far as known.

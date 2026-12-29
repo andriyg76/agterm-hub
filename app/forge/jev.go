@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,6 +29,7 @@ const (
 	jevLimit = 15 * time.Second
 	jevTries = 2
 	jevBytes = 4 << 20
+	keyBytes = 4 << 10
 
 	statusOverloaded = 529
 )
@@ -112,10 +114,9 @@ func (r replies) likely(id string, other float64) float64 {
 
 // answers asks all questions about an item in one request, and once more when the service says that it is busy.
 func (j jev) answers(ctx context.Context, state view, questions map[string]question) (replies, error) {
-	data, err := os.ReadFile(j.keyFile)
-	key := strings.TrimSpace(string(data))
-	if err != nil || key == "" {
-		return nil, errNoKey
+	key, err := j.key()
+	if err != nil {
+		return nil, err
 	}
 	body, err := json.Marshal(struct {
 		Model     string              `json:"model"`
@@ -139,6 +140,25 @@ func (j jev) answers(ctx context.Context, state view, questions map[string]quest
 			return nil, fmt.Errorf("wait for jev: %w", ctx.Err())
 		}
 	}
+}
+
+// key is what stands in the file of the settings.
+func (j jev) key() (string, error) {
+	file := j.keyFile
+	if rest, ok := strings.CutPrefix(file, "~/"); ok {
+		home, _ := os.UserHomeDir()
+		file = filepath.Join(home, rest)
+	}
+	// anything else, such as a pipe or a device, could be read without an end
+	if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() || info.Size() > keyBytes {
+		return "", errNoKey
+	}
+	data, err := os.ReadFile(file) //nolint:gosec // a setting of the user
+	key := strings.TrimSpace(string(data))
+	if err != nil || key == "" {
+		return "", errNoKey
+	}
+	return key, nil
 }
 
 // post is one request, with the time after which it can be sent again, 0 for never.

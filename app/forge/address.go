@@ -30,8 +30,11 @@ func Origin(ctx context.Context, run Runner, folder string) string {
 	return Address(origin(ctx, run, checkout))
 }
 
-// Checkout is the main checkout that holds a folder, also from one of its worktrees, and "" outside of git.
+// Checkout is the main checkout that holds a folder, also from one of its worktrees, and "" outside of git and for "".
 func Checkout(folder string) string {
+	if folder == "" {
+		return ""
+	}
 	for at := filepath.Clean(folder); ; at = filepath.Dir(at) {
 		git := filepath.Join(at, ".git")
 		if info, err := os.Stat(git); err == nil {

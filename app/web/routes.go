@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -322,6 +321,9 @@ func (s *Server) questionRoutes(r *routegroup.Bundle) {
 	}))
 }
 
+// webAddress is the protocol of an address and the rest, which starts with a host.
+var webAddress = regexp.MustCompile(`^((?i:https?))(://[^/?#:].*)$`)
+
 // revmuxPage is an address revmux itself prints. It comes from the words of a session, so nothing else is opened.
 var revmuxPage = regexp.MustCompile(`^http://127\.0\.0\.1:\d{1,5}/[A-Z2-7]{26}/$`)
 
@@ -341,12 +343,12 @@ func (s *Server) placeRoutes(r *routegroup.Bundle) {
 		return win.OpenFile(ctx, req.Path)
 	}))
 	r.HandleFunc("POST /web", act(s, func(ctx context.Context, win Window, req placeArgs) error {
-		// url.Parse makes the scheme lowercase and refuses control characters
-		at, err := url.Parse(req.URL)
-		if err != nil || at.Scheme != "http" && at.Scheme != "https" || at.Hostname() == "" || strings.ContainsFunc(req.URL, unicode.IsSpace) {
+		// url.Parse refuses a wrong % too, which a browser takes
+		at := webAddress.FindStringSubmatch(req.URL)
+		if at == nil || strings.ContainsFunc(req.URL, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 			return malformedError("only web addresses open here")
 		}
-		return win.OpenWeb(ctx, at.String())
+		return win.OpenWeb(ctx, strings.ToLower(at[1])+at[2])
 	}))
 	r.HandleFunc("POST /revmux", act(s, func(ctx context.Context, win Window, req placeArgs) error {
 		if !revmuxPage.MatchString(req.URL) {

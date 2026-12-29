@@ -100,7 +100,7 @@ func TestExec_AStoppedModelLeavesNoProcessBehind(t *testing.T) {
 	defer cancel()
 	ended := make(chan error, 1)
 	go func() {
-		_, err := Exec{}.Run(ctx, Command{Args: []string{"-c", `echo $$ > "$0"; exec sleep 30`, pid},
+		_, err := Exec{}.Run(ctx, Command{Args: []string{"-c", `sleep 30 & echo $! > "$0"; wait`, pid},
 			Model: config.Account{Line: "A=1 sh"}, Limit: time.Minute})
 		ended <- err
 	}()
@@ -115,5 +115,5 @@ func TestExec_AStoppedModelLeavesNoProcessBehind(t *testing.T) {
 	}, 20*time.Second, 5*time.Millisecond)
 	cancel()
 	require.ErrorIs(t, <-ended, context.Canceled)
-	assert.ErrorIs(t, syscall.Kill(number, 0), syscall.ESRCH)
+	require.Eventually(t, func() bool { return errors.Is(syscall.Kill(number, 0), syscall.ESRCH) }, 20*time.Second, 5*time.Millisecond)
 }

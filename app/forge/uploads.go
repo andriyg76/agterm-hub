@@ -20,6 +20,8 @@ import (
 
 var upload = regexp.MustCompile(`/uploads/([0-9a-f]{32})/([^)\s"'<>]+)`)
 
+var escapes = regexp.MustCompile(`%[0-9a-fA-F]{2}|%`)
+
 // pictureTypes are the kinds of pictures that are kept, by the ending of the name.
 var pictureTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 
@@ -31,7 +33,13 @@ type uploads struct {
 // uploadName is the file name of a picture as the text of an issue has it, "" for one that is unsafe or no picture. It
 // becomes a path, so it is decoded before it is checked, or an encoded ..%2F would pass.
 func uploadName(raw string) string {
-	name, err := url.PathUnescape(raw)
+	// a % that starts no escape stands for itself, as in 100%.png
+	name, err := url.PathUnescape(escapes.ReplaceAllStringFunc(raw, func(one string) string {
+		if one == "%" {
+			return "%25"
+		}
+		return one
+	}))
 	if err != nil || strings.HasPrefix(name, ".") || strings.ContainsAny(name, "/\\\x00") || strings.Contains(name, "..") {
 		return ""
 	}

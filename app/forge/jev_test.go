@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -232,11 +233,23 @@ func TestJev_WithoutAKeyNothingIsSent(t *testing.T) {
 	client := noNet()
 	empty := filepath.Join(t.TempDir(), "key")
 	writeFile(t, empty, " \n")
-	for _, file := range []string{"", empty, empty + "-missing"} {
+	long, pipe := filepath.Join(t.TempDir(), "key"), filepath.Join(t.TempDir(), "pipe")
+	writeFile(t, long, strings.Repeat("k", 4097))
+	require.NoError(t, syscall.Mkfifo(pipe, 0o600))
+	for _, file := range []string{"", empty, empty + "-missing", long, pipe, "/dev/zero", t.TempDir()} {
 		_, err := jev{client: client, keyFile: file, sheet: testSheet(t)}.ask(t.Context(), []byte(`{}`))
 		require.ErrorIs(t, err, errNoKey)
 	}
 	assert.Empty(t, client.DoCalls())
+}
+
+func TestJev_ItsKeyCanBeInTheHomeFolder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeFile(t, filepath.Join(home, "keys", "jev"), "secret\n")
+	key, err := jev{keyFile: "~/keys/jev"}.key()
+	require.NoError(t, err)
+	assert.Equal(t, "secret", key)
 }
 
 func TestCheck_AMissingAnswerIsNoNo(t *testing.T) {

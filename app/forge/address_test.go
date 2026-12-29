@@ -59,6 +59,9 @@ func TestCheckout(t *testing.T) {
 	} {
 		assert.Equal(t, want, Checkout(folder), folder)
 	}
+	// regression: a task without a folder got the repo of the folder the command ran in
+	t.Chdir(app)
+	assert.Empty(t, Checkout(""))
 }
 
 func TestOrigin(t *testing.T) {

@@ -31,6 +31,7 @@ func TestSettings_Accounts(t *testing.T) {
 		{"FOO=1 claude2", Account{"FOO=1 claude2", "claude2", usual}},
 		{"FOO=/srv/x claude2", Account{"FOO=/srv/x claude2", "claude2", usual}},
 		{`FOO="a b" env BAR= exec claude2=~/.claude2`, Account{`FOO="a b" env BAR= exec claude2`, "claude2", "/home/user/.claude2"}},
+		{"env -u FOO claude2=~/.claude2", Account{"env -u FOO claude2", "claude2", "/home/user/.claude2"}},
 		{"'/home/a user/bin/claude'=~/.own", Account{"'/home/a user/bin/claude'", "claude", "/home/user/.own"}},
 	}
 	for _, tt := range tests {
@@ -46,6 +47,10 @@ func TestSettings_Accounts(t *testing.T) {
 
 func TestCommand(t *testing.T) {
 	for line, want := range map[string][]string{
+		"env -u FOO -i A=1 claude -u x":         {"claude", "-u", "x"},
+		"env --unset=FOO -uBAR -- claude":       {"claude"},
+		"/usr/bin/env -P /opt/bin -C /x claude": {"claude"},
+		"env -u FOO":                            nil,
 		`exec /usr/bin/env 'A=1 2' '/opt/a b/claude' --x "it's \"\$y\" \z" ''`: {"/opt/a b/claude", "--x", `it's "$y" \z`, ""},
 		`a\ b c"d"'e'`: {"a b", "cde"},
 		"env A=1":      nil,

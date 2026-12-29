@@ -3,11 +3,12 @@
     const TEXTS = 'Texts for the agents', prefs = $('prefs');
     // the page itself goes by these, and it gets them at its load
     const RELOADS = ['own-owners', 'gitea-hosts', 'autopilot-seconds', 'limits-command'];
-    let had = null, group = '', editing = '', reloads = false;
+    let had = null, group = '', editing = '', opening = '', reloads = false;
     // texts he began to change and did not save, by name
     const begun = {};
     $('to-limits').hidden = !settings.limits;
-    const plain = (cls, run, ...inside) => { const b = el('button', cls, ...inside); b.type = 'button'; b.onclick = run; return b; };
+    // a press takes the cursor out of no field: leaving one saves it, and the button could be drawn anew before the click
+    const plain = (cls, run, ...inside) => { const b = el('button', cls, ...inside); b.type = 'button'; b.onmousedown = (e) => e.preventDefault(); b.onclick = run; return b; };
 
     async function open() {
       if (prefs.open || busy) return;
@@ -25,13 +26,20 @@
     }
     function drawPrefs() {
       const groups = [...new Set(had.options.map((o) => o.group)), TEXTS];
-      const close = plain('tool close', () => prefs.close());
+      const close = plain('tool close', leave);
       close.innerHTML = '<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
       close.setAttribute('aria-label', 'Close the settings');
       const title = el('h2', '', 'Settings');
       title.id = 'prefs-title';
       const nav = el('nav', '', ...groups.map((name) => {
-        const b = plain(name === TEXTS ? 'apart' : '', () => { savePending(); keepText(); [group, editing] = [name, '']; drawPrefs(); prefs.querySelector('nav [aria-current=true]').focus(); }, name);
+        const b = plain(name === TEXTS ? 'apart' : '', async () => {
+          opening = '';
+          if (!await saved()) return;
+          keepText();
+          [group, editing] = [name, ''];
+          drawPrefs();
+          prefs.querySelector('nav [aria-current=true]').focus();
+        }, name);
         b.setAttribute('aria-current', name === group);
         return b;
       }));
@@ -48,8 +56,11 @@
         try {
           had = await post('/api/setting', { name: o.name, value: to });
           reloads ||= RELOADS.includes(o.name);
-          const now = settingRow(had.options.find((x) => x.name === o.name)), here = row.contains(document.activeElement);
-          row.replaceWith(now);
+          // an answer before this one can have drawn the row anew
+          const old = $(`set-${o.name}`)?.closest('.setting');
+          if (!old) return;
+          const now = settingRow(had.options.find((x) => x.name === o.name)), here = old.contains(document.activeElement);
+          old.replaceWith(now);
           if (here && prefs.open) now.querySelector('input, select, [role=switch]').focus();
         } catch (e) {
           err.textContent = e.message;
@@ -71,7 +82,10 @@
         if (o.kind === 'number') field.inputMode = 'numeric';
         if (o.kind === 'list') field.placeholder = 'one, another';
         // Enter and leaving the field both come here, and only one of them saves
-        row.pending = () => { if (field.value !== o.value && field.value !== row.sent) { row.sent = field.value; save(field.value); } };
+        row.pending = () => {
+          if (field.value !== o.value && field.value !== row.sent) { row.sent = field.value; row.saving = save(field.value); }
+          return row.saving;
+        };
         field.onblur = row.pending;
         field.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) row.pending(); };
         field.oninput = () => { row.sent = undefined; err.remove(); };
@@ -80,7 +94,7 @@
       name.htmlFor = field.id;
       value.append(field, ...(o.unit ? [el('span', '', o.unit)] : []));
       if (o.own) {
-        const back = plain('back', () => save(null), 'Back to the default');
+        const back = plain('back', () => { row.sent = field.value; save(null); }, 'Back to the default');
         back.title = o.default ? `The default is ${o.default}` : 'The default is empty';
         value.append(back);
       }
@@ -88,7 +102,14 @@
       return row;
     }
     // a dialog that closes does not make its fields say that they were left
-    function savePending() { for (const row of prefs.querySelectorAll('.setting')) row.pending?.(); }
+    const savePending = () => Promise.all([...prefs.querySelectorAll('.setting')].map((row) => row.pending?.()));
+    // whether all that was typed is saved, or stood there with its error already: the first time he has to see it
+    async function saved() {
+      const told = prefs.querySelector('.setting .err');
+      await savePending();
+      return !!told || !prefs.querySelector('.setting .err');
+    }
+    async function leave() { if (await saved()) prefs.close(); }
 
     function textRows() {
       const rows = [el('p', '', 'What the hub tells the agents. Your own text takes the place of the built-in one.')];
@@ -103,12 +124,11 @@
     const aboutText = (t) => t.about.replaceAll('`', '');
     let text = null;
     async function openText(name) {
-      try {
-        text = await call('/api/settings-text', null, `&name=${encodeURIComponent(name)}`);
-      } catch (e) {
-        text = { text: '', builtin: '', error: e.message };
-      }
-      if (!prefs.open) return;
+      opening = name;
+      const got = await call('/api/settings-text', null, `&name=${encodeURIComponent(name)}`).catch((e) => ({ text: '', builtin: '', error: e.message }));
+      // he can have gone elsewhere meanwhile
+      if (!prefs.open || opening !== name) return;
+      text = got;
       editing = name;
       drawPrefs();
       prefs.querySelector('textarea').focus();
@@ -122,36 +142,44 @@
       const name = editing;
       keepText();
       editing = '';
+      drawTexts(name);
+    }
+    function drawTexts(name) {
       drawPrefs();
       [...prefs.querySelectorAll('.text')].find((b) => b.querySelector('code').textContent === name.replace('texts/', ''))?.focus();
     }
     function drawEditor(side) {
-      const own = had.texts.find((t) => t.name === editing), area = el('textarea'), err = el('span', 'err', text.error || had.problems[editing] || '');
-      area.value = begun[editing] ?? text.text;
+      const name = editing, was = text, own = had.texts.find((t) => t.name === name), area = el('textarea'), err = el('span', 'err', was.error || had.problems[name] || '');
+      area.value = begun[name] ?? was.text;
+      // one that cannot be read is not empty, and saving would take its place
+      area.disabled = !!was.error;
       area.spellcheck = false;
       area.setAttribute('aria-label', aboutText(own));
       const save = async (value) => {
         try {
-          had = await post('/api/settings-text', { name: editing, value });
-          delete begun[editing];
-          area.value = text.text = value ?? text.builtin;
-          leaveText();
+          had = await post('/api/settings-text', { name, value });
+          was.text = value ?? was.builtin;
+          if (value === null) area.value = was.text;
+          if (value === null || begun[name] === value) delete begun[name];
+          // he can have left it meanwhile, for the list or for another text
+          if (editing === name && area.isConnected) leaveText();
+          else if (prefs.open && group === TEXTS && !editing) drawTexts(name);
         } catch (e) {
           err.textContent = e.message;
         }
       };
       area.onkeydown = (e) => { if (e.key === 'Enter' && e.metaKey) { e.preventDefault(); save(area.value); } };
       side.classList.add('editing');
-      side.append(el('p', '', el('code', '', editing.replace('texts/', '')), `: ${aboutText(own)}`), area,
-        el('div', 'below', err, plain('tool', leaveText, 'Back'), own.own ? plain('tool', () => save(null), 'Use the built-in text') : '', plain('tool', () => save(area.value), 'Save', el('kbd', '', '⌘↵'))));
+      side.append(el('p', '', el('code', '', name.replace('texts/', '')), `: ${aboutText(own)}`), area,
+        el('div', 'below', err, plain('tool', leaveText, 'Back'), own.own ? plain('tool', () => save(null), 'Use the built-in text') : '', was.error ? '' : plain('tool', () => save(area.value), 'Save', el('kbd', '', '⌘↵'))));
     }
 
     // Esc leads back from a text to the list, and only then out
-    prefs.addEventListener('cancel', (e) => { if (editing) { e.preventDefault(); leaveText(); } });
+    prefs.addEventListener('cancel', (e) => { e.preventDefault(); if (editing) leaveText(); else leave(); });
     prefs.addEventListener('close', async () => {
       savePending();
       keepText();
-      editing = '';
+      editing = opening = '';
       await queue;
       if (reloads) { keepPlace(); saveDraft(); await queue; location.reload(); return; }
       focusBox();

@@ -14,6 +14,7 @@ file-minutes = 15
 ```
 
 - A list has commas between its values.
+- A value stands as it is, with no quotes around it. Quotes in a command are for the shell that runs it.
 - A line that starts with `#` is a comment. The settings screen leaves your comments and the order of your lines alone.
 - `agterm-hub export FOLDER` writes a settings file with every setting and its built-in value commented out, and all
   texts, for you to read or to copy from.

@@ -3,6 +3,7 @@ package web
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,7 +13,10 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"runtime/debug"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	log "github.com/go-pkgz/lgr"
@@ -155,7 +159,7 @@ func (s *Server) Run(ctx context.Context, listener net.Listener) error {
 
 func (s *Server) routes() http.Handler {
 	r := routegroup.New(http.NewServeMux())
-	r.Use(rest.Recoverer(log.Default()), s.allowed)
+	r.Use(recovered, s.allowed)
 	r.NotFoundHandler(func(w http.ResponseWriter, _ *http.Request) { s.fail(w, http.StatusNotFound, errors.New("not found")) })
 	r.HandleFunc("GET /{$}", s.home)
 	r.Mount("/api").Route(func(r *routegroup.Bundle) {
@@ -168,6 +172,29 @@ func (s *Server) routes() http.Handler {
 		s.settingRoutes(r)
 	})
 	return r
+}
+
+// recovered answers a panic with an error. Its log leaves out the token, which stands in the query and can stand in the
+// value of the panic too.
+func recovered(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			err := recover()
+			if err == nil {
+				return
+			}
+			if err == http.ErrAbortHandler { //nolint:errorlint // net/http compares the value itself
+				panic(err)
+			}
+			value := fmt.Sprint(err)
+			if t := r.URL.Query().Get("t"); t != "" {
+				value = strings.ReplaceAll(value, t, "TOKEN")
+			}
+			log.Printf("[ERROR] %s %q panicked: %s\n%s", r.Method, r.URL.Path, value, debug.Stack())
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		}()
+		next.ServeHTTP(w, r)
+	})
 }
 
 type windowKey struct{}
@@ -188,12 +215,21 @@ func (s *Server) allowed(next http.Handler) http.Handler {
 		}
 		port, err := strconv.Atoi(host[1])
 		win, ok := s.windows(r.URL.Query().Get("t"))
-		if err != nil || port < 1 || port > 65535 || !ok {
+		if err != nil || port < 1 || port > 65535 || !ok || r.Method == http.MethodPost && foreign(r) {
 			s.fail(w, http.StatusForbidden, errors.New("forbidden"))
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), windowKey{}, win)))
 	})
+}
+
+// foreign tells whether a browser sends a request for another page than one of the hub. A program names no origin.
+func foreign(r *http.Request) bool {
+	other := func(own ...string) func(string) bool {
+		return func(value string) bool { return !slices.Contains(own, value) }
+	}
+	return slices.ContainsFunc(r.Header.Values("Origin"), other("http://"+r.Host)) ||
+		slices.ContainsFunc(r.Header.Values("Sec-Fetch-Site"), other("same-origin", "none"))
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
@@ -202,11 +238,16 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, err)
 		return
 	}
-	page, err := s.page.render(place)
+	nonce := rand.Text()
+	page, err := s.page.render(place, nonce)
 	if err != nil {
 		s.refuse(w, r, err)
 		return
 	}
+	// the address has the token, and a page around this one could take clicks for it. styles have no policy, since agterm
+	// puts its own into the page
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "script-src 'nonce-"+nonce+"'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 	s.send(w, "text/html; charset=utf-8", page)
 }
 

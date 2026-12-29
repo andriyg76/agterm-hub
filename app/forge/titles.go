@@ -115,8 +115,8 @@ func (t *titles) ask(ctx context.Context, item Named) (string, error) {
 	hosts := t.hosts()
 	merge := slices.Contains(merges, item.Kind)
 	switch {
-	case host == githubHost && !isRepo(repo):
-		return "", errors.New("its repo cannot be one at GitHub")
+	case (host == githubHost || slices.Contains(hosts.Gitea, host)) && !isRepo(repo):
+		return "", errors.New("its repo cannot be one there")
 	case host == githubHost:
 		part := "issues"
 		if item.Kind == kindDiscussion {
@@ -124,7 +124,7 @@ func (t *titles) ask(ctx context.Context, item Named) (string, error) {
 		}
 		return t.program(ctx, "gh", "api", fmt.Sprintf("repos/%s/%s/%s", repo, part, item.Number))
 	case slices.Contains(hosts.Gitea, host):
-		return t.gitea(ctx, fmt.Sprintf("https://%s/api/v1/repos/%s/issues/%s", host, repo, item.Number))
+		return t.gitea(ctx, host, fmt.Sprintf("repos/%s/issues/%s", repo, item.Number))
 	case slices.Contains(hosts.GitLab, host):
 		part := "issues"
 		if merge {
@@ -144,11 +144,14 @@ func (t *titles) program(ctx context.Context, args ...string) (string, error) {
 	return titleIn(out)
 }
 
-// gitea reads an item everybody can see. It sends no login.
-func (t *titles) gitea(ctx context.Context, address string) (string, error) {
+// gitea reads an item with the login that tea has for its host, else without one, as everybody can see it.
+func (t *titles) gitea(ctx context.Context, host, path string) (string, error) {
+	if login := t.tea(ctx, host); login != "" {
+		return t.program(ctx, "tea", "api", "--login="+login, path)
+	}
 	ctx, cancel := context.WithTimeout(ctx, titleLimit)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+"/api/v1/"+path, http.NoBody)
 	if err != nil {
 		return "", errors.New("its address is no address")
 	}
@@ -165,6 +168,25 @@ func (t *titles) gitea(ctx context.Context, address string) (string, error) {
 		return "", fmt.Errorf("read the answer of its host: %w", err)
 	}
 	return titleIn(data)
+}
+
+// tea is the name of its login for a host, "" for none and without the program. tea sends a request to the host of the
+// login it is given, so one of another host must not be taken.
+func (t *titles) tea(ctx context.Context, host string) string {
+	out, err := t.run.Run(ctx, program.Command{Args: []string{"tea", "logins", "list", "--output", "json"}, Limit: titleLimit})
+	if err != nil {
+		return ""
+	}
+	var logins []struct{ Name, URL string }
+	if err = json.Unmarshal(out, &logins); err != nil {
+		return ""
+	}
+	for _, one := range logins {
+		if at, err := url.Parse(one.URL); err == nil && strings.EqualFold(at.Hostname(), host) {
+			return one.Name
+		}
+	}
+	return ""
 }
 
 func titleIn(data []byte) (string, error) {

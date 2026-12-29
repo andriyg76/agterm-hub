@@ -45,6 +45,9 @@ func (c *Config) Dir() string { return c.dir }
 
 // Reload reads the settings file again. On an error the settings stay as they were.
 func (c *Config) Reload() error {
+	// from the reading on, or a value that is set meanwhile would go again
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	path := filepath.Join(c.dir, File)
 	data, err := os.ReadFile(path) //nolint:gosec // the user's own folder
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -54,8 +57,6 @@ func (c *Config) Reload() error {
 	if err != nil {
 		return fmt.Errorf("read settings from %s: %w", path, err)
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.opts, c.set = opts, settingsOf(opts)
 	return nil
 }
@@ -110,14 +111,15 @@ func (c *Config) Set(name string, value *string) error {
 	return nil
 }
 
-// Text is the user's own text of that name, else the built-in one. A file of the user that is empty counts as empty.
+// Text is the user's own text of that name, else the built-in one. A file of the user that is empty counts as empty,
+// but as none for a summary, which nothing can write without words.
 func (c *Config) Text(name string) (string, error) {
 	builtin, err := c.Builtin(name)
 	if err != nil {
 		return "", err
 	}
 	own, err := os.ReadFile(filepath.Join(c.dir, filepath.FromSlash(name)))
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || err == nil && wordless(name, string(own)) {
 		return builtin, nil
 	}
 	if err != nil {
@@ -141,12 +143,20 @@ func (c *Config) SetText(name string, text *string) error {
 		return err
 	}
 	if text != nil {
+		if wordless(name, *text) {
+			return errors.New("this text has to say something")
+		}
 		return c.write(name, []byte(*text))
 	}
 	if err := os.Remove(filepath.Join(c.dir, filepath.FromSlash(name))); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("take the text %s away: %w", name, err)
 	}
 	return nil
+}
+
+// wordless tells whether a text that needs words has none.
+func wordless(name, text string) bool {
+	return strings.HasPrefix(name, "texts/summary-") && strings.TrimSpace(text) == ""
 }
 
 // Export writes the settings with all built-in values commented out, and every built-in text, into a folder. It
@@ -203,7 +213,8 @@ func (c *Config) write(name string, data []byte) error {
 }
 
 func parse(data []byte) ([]Option, error) {
-	file, err := ini.LoadSources(ini.LoadOptions{IgnoreInlineComment: true, SkipUnrecognizableLines: false}, data)
+	// a value stands in its line as it is: its quotes are for a shell, and a backslash at its end takes no other line in
+	file, err := ini.LoadSources(ini.LoadOptions{IgnoreInlineComment: true, IgnoreContinuation: true, PreserveSurroundedQuote: true}, data)
 	if err != nil {
 		return nil, fmt.Errorf("parse: %w", err)
 	}
@@ -243,27 +254,33 @@ func template() string {
 	return b.String()
 }
 
-// withLine puts a line in place of the one that sets name, else right after the comment that shows its built-in value,
+// withLine puts a line in place of those that set name, else right after the comment that shows its built-in value,
 // else at the end. An empty line takes the setting out.
 func withLine(text, name, line string) string {
-	lines := strings.Split(text, "\n")
 	names := func(l string) bool {
-		key, _, ok := strings.Cut(l, "=")
-		return ok && strings.TrimSpace(key) == name
+		i := strings.IndexAny(l, "=:") // the parser takes both
+		return i >= 0 && strings.TrimSpace(l[:i]) == name
 	}
-	if i := slices.IndexFunc(lines, names); i >= 0 {
-		if line == "" {
-			return strings.Join(slices.Delete(lines, i, i+1), "\n")
+	var lines []string
+	at := -1
+	for l := range strings.SplitSeq(text, "\n") {
+		if names(l) {
+			at = len(lines) // the last one was in force
+			continue
 		}
-		lines[i] = line
-		return strings.Join(lines, "\n")
+		lines = append(lines, l)
 	}
 	if line == "" {
-		return text
+		return strings.Join(lines, "\n")
 	}
-	shown := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "#") && names(strings.TrimLeft(l, "# ")) })
-	if shown >= 0 {
-		return strings.Join(slices.Insert(lines, shown+1, line), "\n")
+	if at < 0 {
+		shown := func(l string) bool { return strings.HasPrefix(l, "#") && names(strings.TrimLeft(l, "# ")) }
+		if i := slices.IndexFunc(lines, shown); i >= 0 {
+			at = i + 1
+		}
+	}
+	if at >= 0 {
+		return strings.Join(slices.Insert(lines, at, line), "\n")
 	}
 	return strings.TrimRight(text, "\n") + "\n" + line + "\n"
 }

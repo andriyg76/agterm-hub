@@ -2,8 +2,10 @@ package words
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -198,6 +200,26 @@ func TestWords_TwoTextsOfTheUserCanClash(t *testing.T) {
 	replace(t, cfg, "followed", `{{template "joined" .}}`)
 	assert.Len(t, w.Problems(), 2)
 	assert.NoError(t, w.Check("texts/past.md", "Fine."))
+}
+
+// regression: another text with an error had the check of loops left out
+func TestWords_ALoopIsFoundBesideATextWithAnError(t *testing.T) {
+	for _, broken := range []string{"Ask {{.User", "Ask {{.Person}}"} {
+		w, cfg := made(t)
+		replace(t, cfg, "joined", `{{template "followed" .}}`)
+		replace(t, cfg, "parts/confirm", broken)
+		require.Error(t, w.Check("texts/followed.md", `{{template "joined" .}}`), broken)
+		require.NoError(t, w.Check("texts/followed.md", `Hello. {{template "parts/confirm" .}}`), broken)
+		replace(t, cfg, "followed", `{{template "joined" .}}`)
+		assert.ElementsMatch(t, []string{"texts/followed.md", "texts/joined.md", "texts/parts/confirm.md"}, slices.Collect(maps.Keys(w.Problems())), broken)
+	}
+}
+
+func TestWords_ProblemsCostNothingWithoutATextOfTheUser(t *testing.T) {
+	w, cfg := made(t)
+	assert.Less(t, testing.AllocsPerRun(5, func() { w.Problems() }), 1000.0)
+	replace(t, cfg, "past", "Fine.")
+	assert.Less(t, testing.AllocsPerRun(5, func() { w.Problems() }), 10_000.0)
 }
 
 func TestWords_ADecisionFitsADialog(t *testing.T) {

@@ -19,7 +19,7 @@ func TestPage_IsFilledAtEachLoad(t *testing.T) {
 
 	place := store.NewPlace("W1")
 	place.Task = 7
-	html, err := page.render(place)
+	html, err := page.render(place, "N")
 	require.NoError(t, err)
 	assert.Contains(t, string(html), `const left = {"window":"W1","view":"tasks","task":7,`)
 	assert.Contains(t, string(html), `const settings = {"gitea":[],"own":["\u003c/script\u003e"],"clock":20,"limits":false,"revmux":false};`)

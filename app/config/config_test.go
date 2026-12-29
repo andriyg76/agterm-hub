@@ -5,7 +5,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -33,6 +35,13 @@ func TestLoad_RefusesWhatItCannotUse(t *testing.T) {
 		{"a section", "[page]\nfile-minutes = 9", "take [page] out"},
 		{"a backtick", "user-name = a`b", "cannot have a backtick"},
 		{"no such choice", "judge = me", "Judge is one of claude, codex, agy, jev, rules"},
+		{"an open quote", "claude = claude, claude-work='~/x", `Claude Code: no shell can start "claude-work='~/x"`},
+		{"no program", "claude = FOO=1", "no shell can start"},
+		{"a folder alone", "claude = =/srv/x", "no shell can start"},
+		{"a repo by its address", "github-repos = owner/app, https://github.com/owner/site", `GitHub repos: "https://github.com/owner/site" is no owner/name`},
+		{"a repo with its host", "github-repos = github.com/owner/app", "is no owner/name"},
+		{"a host by its address", "gitlab-hosts = https://git.example.com", `GitLab hosts: "https://git.example.com" is no host such as git.example.com`},
+		{"a host with a path", "gitea-hosts = git.example.com/owner", "Gitea hosts"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -50,6 +59,89 @@ func TestReload_KeepsTheOldSettingsOnAnError(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(c.Dir(), File), []byte("nonsense = 1"), 0o600))
 	require.Error(t, c.Reload())
 	assert.Equal(t, 10, c.Settings().AutopilotSeconds)
+}
+
+func TestLoad_TakesALineAsItStands(t *testing.T) {
+	dir := t.TempDir()
+	file := `codex = "/opt/my tools/codex"
+agy = '/opt/it is/agy'
+limits-command = printf a\
+jev-key-file = ~/key
+github-repos = owner/app.go, Owner/my-site
+gitlab-hosts = gitlab.com, git.example.com:8443
+delivered-command = ` + "`say \"done\"`\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, File), []byte(file), 0o600))
+	c, err := Load(dir)
+	require.NoError(t, err)
+	s := c.Settings()
+	assert.Equal(t, `"/opt/my tools/codex"`, s.Codex)
+	assert.Equal(t, `'/opt/it is/agy'`, s.Agy)
+	assert.Equal(t, `printf a\`, s.LimitsCommand)
+	assert.Equal(t, "~/key", s.JevKeyFile)
+	assert.Equal(t, []string{"owner/app.go", "Owner/my-site"}, s.GithubRepos)
+	assert.Equal(t, []string{"gitlab.com", "git.example.com:8443"}, s.GitlabHosts)
+	assert.Equal(t, `say "done"`, s.DeliveredCommand)
+}
+
+func TestSet_LeavesNoOtherLineOfTheSettingInForce(t *testing.T) {
+	const comment = "# file-minutes = 5\n"
+	for name, tt := range map[string]struct{ file, changed, reset string }{
+		"a colon":        {"file-minutes: 10\njudge = rules\n", "file-minutes = 7\njudge = rules\n", "judge = rules\n"},
+		"twice":          {"file-minutes = 9\n# mine\nfile-minutes = 10\njudge = rules\n", "# mine\nfile-minutes = 7\njudge = rules\n", "# mine\njudge = rules\n"},
+		"in both ways":   {"file-minutes:9\nfile-minutes=10\n", "file-minutes = 7\n", ""},
+		"a colon behind": {comment + "codex = file-minutes: x\nfile-minutes = 10", comment + "codex = file-minutes: x\nfile-minutes = 7", comment + "codex = file-minutes: x"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for value, want := range map[*string]string{new("7"): tt.changed, nil: tt.reset} {
+				dir := t.TempDir()
+				require.NoError(t, os.WriteFile(filepath.Join(dir, File), []byte(tt.file), 0o600))
+				c, err := Load(dir)
+				require.NoError(t, err)
+				assert.Equal(t, 10, c.Settings().FileMinutes)
+				require.NoError(t, c.Set("file-minutes", value))
+				data, err := os.ReadFile(filepath.Join(dir, File))
+				require.NoError(t, err)
+				assert.Equal(t, want, string(data))
+				if value == nil {
+					assert.Equal(t, 5, c.Settings().FileMinutes)
+				} else {
+					assert.Equal(t, 7, c.Settings().FileMinutes)
+				}
+			}
+		})
+	}
+}
+
+// regression: a reload that had read the file before a change put the old values back for good
+func TestReload_NeverUndoesAChange(t *testing.T) {
+	c, err := Load(t.TempDir())
+	require.NoError(t, err)
+	for i := range 300 {
+		var reloads sync.WaitGroup
+		for range 4 {
+			reloads.Go(func() { assert.NoError(t, c.Reload()) })
+		}
+		want := 1 + i%2
+		require.NoError(t, c.Set("file-minutes", new(strconv.Itoa(want))))
+		reloads.Wait()
+		require.Equal(t, want, c.Settings().FileMinutes, i)
+	}
+}
+
+func TestTexts_ASummaryCannotDoWithoutWords(t *testing.T) {
+	c, err := Load(t.TempDir())
+	require.NoError(t, err)
+	for _, name := range []string{"texts/summary-review.md", "texts/summary-command.md"} {
+		builtin, err := c.Builtin(name)
+		require.NoError(t, err)
+		require.ErrorContains(t, c.SetText(name, new(" \n")), "has to say something")
+		assert.NoFileExists(t, filepath.Join(c.Dir(), name))
+		require.NoError(t, c.SetText(name, new("Say it.")))
+		require.NoError(t, os.WriteFile(filepath.Join(c.Dir(), name), []byte("\n"), 0o600))
+		got, err := c.Text(name)
+		require.NoError(t, err)
+		assert.Equal(t, builtin, got)
+	}
 }
 
 func TestSet_ChangesOneLine(t *testing.T) {

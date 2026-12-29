@@ -191,7 +191,7 @@ func (s *Server) open(ctx context.Context) error {
 	}
 	s.words = words.New(s.Config, s.Program)
 	s.forges, err = forge.New(ctx, forge.Options{Database: s.path("items.db"), Pictures: s.path("pictures"), Run: s.Run, Client: s.Client,
-		Settings: s.forgeSettings(), Text: s.Config.Text, Drafted: s.drafted})
+		Settings: s.forgeSettings(), Text: s.Config.Text, Drafted: s.drafted, Now: now})
 	if err != nil {
 		return errors.Join(err, s.store.Close())
 	}
