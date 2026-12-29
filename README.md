@@ -32,8 +32,8 @@ brew install umputun/apps/agterm-hub
 agterm-hub open
 ```
 
-Run `open` in a terminal of agterm. The page says what is missing and what setup writes and runs, and changes nothing
-before you press the button. `agterm-hub setup` does the same in the terminal. Setup is a plugin for Claude Code, a skill for
+Run `open` in a terminal of agterm. The page says what is missing and what setup adds, and changes nothing before you
+press the button. `agterm-hub setup` does the same in the terminal. Setup is a plugin for Claude Code, a skill for
 Codex and Antigravity where these are installed, and in agterm a key and a hook that brings the page back after a
 restart. Sessions of Claude that are open have to be started again, or they do not get the plugin.
 

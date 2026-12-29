@@ -124,7 +124,7 @@ func (s *Setup) planStart(ctx context.Context, tool string, r *receipt) []Change
 	if err != nil {
 		return leave(path, "The start hook cannot go into this file: "+err.Error()+".")
 	}
-	return s.planLine(tool, file, s.startLine(), "Brings the page back after a start of agterm.", r)
+	return s.planLine(tool, file, s.startLine(), "A line for agterm that brings the page back after its start.", r)
 }
 
 func (s *Setup) planKey(ctx context.Context, tool string, r *receipt) ([]Change, error) {
@@ -140,7 +140,7 @@ func (s *Setup) planKey(ctx context.Context, tool string, r *receipt) ([]Change,
 			key = DefaultKey
 		}
 	}
-	about := "Opens the page from agterm’s command palette."
+	about := "An entry in agterm’s command palette that opens the page."
 	if key != "" {
 		// what the user put into the line can be more than setup writes, such as two keys
 		if key != keyOf(own) {
@@ -151,7 +151,7 @@ func (s *Setup) planKey(ctx context.Context, tool string, r *receipt) ([]Change,
 		if by := keys.taker(key, file); by != "" {
 			return nil, &KeyTakenError{Key: key, By: by}
 		}
-		about = "Opens the page with " + key + "."
+		about = "A key in agterm that opens the page: " + key + "."
 	}
 	return s.planLine(tool, file, s.keyLine(key), about, r), nil
 }

@@ -75,7 +75,7 @@ func (s *Setup) Plan(ctx context.Context) ([]Change, error) {
 	if text := r.text(); string(old) != text && (len(r.Configs) > 0 || len(r.Files) > 0) {
 		// first, so that a removal finds what a setup wrote before it was cut off
 		res = slices.Insert(res, 0, Change{Kind: Write, Path: s.receiptPath(), Text: text,
-			About: "What setup writes where, so that all of it can be removed."})
+			About: "A list of what setup did, so that all of it can be removed again."})
 	}
 	return res, err
 }

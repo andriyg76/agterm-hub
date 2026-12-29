@@ -123,14 +123,14 @@
           ...part('Missing', plan.missing, named),
           // without what is missing the plan is not all of it
           ...plan.missing.length ? [] : [
-            ...part('What setup writes and runs', plan.changes, (c) => el('li', '', step(c))),
+            ...part('What setup adds to this Mac', plan.changes, (c) => el('li', '', step(c))),
             plan.taken ? keyField() : '',
             ...part('Stays as it is', plan.left, (c) => el('li', '', el('code', '', c.parts[0].what), el('p', '', c.about))),
           ],
-          ...part('The hub works without these, but not all of it', plan.notes, named),
+          ...part('Recommended', plan.notes, named),
         ],
         failed ? el('p', 'err', failed) : '',
-        el('div', 'below', go, again, el('p', 'dim', blocked && plan && !plan.error ? plan.missing.length ? 'Setup can begin once nothing is missing. This page says first what it writes and runs.' : 'Setup can begin once there is a free key.'
+        el('div', 'below', go, again, el('p', 'dim', blocked && plan && !plan.error ? plan.missing.length ? 'Setup can begin once nothing is missing. This page says first what it adds.' : 'Setup can begin once there is a free key.'
           : 'Then the hub’s own Claude starts, and this page is gone for some seconds. If Claude asks whether to trust its folder, say yes.')),
         el('p', 'dim', 'All of it can be taken out again with ', el('code', '', 'agterm-hub setup remove'), '.')));
       over.querySelectorAll('summary').forEach((n) => { n.parentNode.open = open.has(n.textContent); });

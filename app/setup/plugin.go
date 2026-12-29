@@ -21,6 +21,9 @@ const name = "agterm-hub"
 
 const pluginID = name + "@" + name
 
+// aboutPlugin stands at all it takes to add the plugin, which the page shows as one step.
+const aboutPlugin = "A plugin for Claude Code, whose hooks connect your sessions with the page."
+
 //go:embed files
 var files embed.FS
 
@@ -117,7 +120,7 @@ func (s *Setup) pluginFiles() ([]Change, string, error) {
 		if err != nil {
 			return nil, "", err
 		}
-		res = append(res, Change{Kind: Write, Path: p[0], Text: text, About: "The plugin for Claude Code, from which it takes its copy."})
+		res = append(res, Change{Kind: Write, Path: p[0], Text: text, About: aboutPlugin})
 	}
 	return res, version, nil
 }
@@ -283,13 +286,13 @@ func (s *Setup) planPlugin(ctx context.Context, r *receipt) ([]Change, error) {
 		}
 		switch {
 		case !in.market:
-			run("Tells Claude Code where the plugin is.", "marketplace", "add", s.pluginFolder())
+			run(aboutPlugin, "marketplace", "add", s.pluginFolder())
 		case renewed || in.version != version:
 			run("Has Claude Code read the new version.", "marketplace", "update", name)
 		}
 		switch {
 		case in.version == "":
-			run("Installs the plugin: the hooks that connect each session to the page, and the skill.", "install", pluginID)
+			run(aboutPlugin, "install", pluginID)
 		case renewed || in.version != version:
 			run("Renews the plugin. Open sessions keep the old one until they are started again.", "update", pluginID)
 		}
