@@ -366,8 +366,15 @@ func (p *page) focus(selector string) {
 func (p *page) size(width, height int) {
 	p.t.Helper()
 	require.NoError(p.t, p.SetViewportSize(width, height))
-	// the page has its new size a moment later while the browser is busy
+	// the page has its new size a moment later while the browser is busy, and the styles for it with the next frame
 	p.until(fmt.Sprintf("innerWidth === %d && innerHeight === %d", width, height))
+	p.frames()
+}
+
+// frames waits until the browser has drawn the page twice.
+func (p *page) frames() {
+	p.t.Helper()
+	p.eval("new Promise((done) => frame(() => frame(done)))")
 }
 
 // box is the text in the box.
