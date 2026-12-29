@@ -1,0 +1,130 @@
+// Package summary has a headless Claude write the short texts of a card: what a review is about and what a long command
+// does. Nobody waits for one: it is nil until it is there. A stranger can have written what they are about, so they are
+// for the page alone, never for a row, a mail or autopilot.
+package summary
+
+import (
+	"context"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+// names of the texts that tell Claude what to write
+const (
+	ReviewText  = "texts/summary-review.md"
+	CommandText = "texts/summary-command.md"
+)
+
+const (
+	keptFor   = time.Hour // how long a text stays that nobody looks at
+	readMax   = 20_000    // how much of a text Claude gets
+	reviewMax = 300
+	// a sentence cut short could lose the part that matters, so this is far over the words it is asked for
+	commandMax = 600
+
+	// a command of more rows is not read at a glance, at about so many characters in a row of the card
+	glanceRows, rowRunes = 8, 80
+)
+
+// Settings are those of the user about these texts.
+type Settings struct {
+	On      bool
+	Program string // the command that starts Claude Code
+	Model   string
+}
+
+// Texts gives a text the user can replace, by its name.
+type Texts interface {
+	Text(name string) (string, error)
+}
+
+// Writer writes both kinds of texts, one at a time of each. Each is asked for once, also when that failed. It is kept
+// in memory alone and forgotten an hour after the last look at it.
+type Writer struct {
+	settings func() Settings
+	reviews  *worker[string]
+	commands *worker[command]
+}
+
+// command is what an explanation is about.
+type command struct {
+	Command string `json:"command"`
+	Folder  string `json:"folder"`
+}
+
+type review struct {
+	Title  string   `json:"title"`
+	Text   string   `json:"text"`
+	Pinned []string `json:"pinned"`
+}
+
+// New makes a Writer that does nothing before Run. The settings are read for every text.
+func New(runner Runner, texts Texts, settings func() Settings) *Writer {
+	c := claude{runner: runner, texts: texts}
+	return &Writer{settings: settings,
+		reviews: newWorker[string]("review", func(ctx context.Context, input any) (string, error) {
+			return c.ask(ctx, settings(), ReviewText, input, reviewMax)
+		}),
+		commands: newWorker[command]("command", func(ctx context.Context, input any) (string, error) {
+			return c.ask(ctx, settings(), CommandText, input, commandMax)
+		}),
+	}
+}
+
+// Run writes what is wanted until the context ends.
+func (w *Writer) Run(ctx context.Context) {
+	var wg sync.WaitGroup
+	wg.Go(func() { w.reviews.run(ctx) })
+	wg.Go(func() { w.commands.run(ctx) })
+	wg.Wait()
+}
+
+// Review is what a review is about, by its id, since its text never changes. It is nil while that is written and ""
+// when there is none.
+func (w *Writer) Review(id, title, text string, pinned []string) *string {
+	if !w.settings().On {
+		return new("")
+	}
+	return w.reviews.want(id, func() any {
+		return review{Title: title, Text: head(text, readMax), Pinned: append([]string{}, pinned...)}
+	})
+}
+
+// Command is what a command does, nil while that is written and "" when there is none. One too long to be read whole
+// gets none, since its end could be the part that matters.
+func (w *Writer) Command(text, folder string) *string {
+	if !w.settings().On || utf8.RuneCountInString(text) > readMax {
+		return new("")
+	}
+	key := command{Command: text, Folder: folder}
+	return w.commands.want(key, func() any { return key })
+}
+
+// AtAGlance tells whether a command is short enough to say itself what it does.
+func AtAGlance(text string) bool {
+	rows, width := 1, 0
+	for _, r := range text {
+		if r == '\n' {
+			rows, width = rows+1, 0
+			continue
+		}
+		if width == rowRunes {
+			rows, width = rows+1, 0
+		}
+		width++
+	}
+	return rows <= glanceRows
+}
+
+// head is the first runes of a text.
+func head(text string, size int) string {
+	n := 0
+	for i := range text {
+		if n == size {
+			return text[:i]
+		}
+		n++
+	}
+	return text
+}
