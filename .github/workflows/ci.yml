@@ -9,9 +9,10 @@ on:
 permissions:
   contents: read
 
+# on macOS, the only system the hub is for
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
 
     steps:
       - name: checkout
@@ -32,10 +33,10 @@ jobs:
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: "v2.12.2"
+          version: "v2.16.0"
 
   page:
-    runs-on: macos-latest # the only system the hub is for
+    runs-on: macos-latest
 
     steps:
       - name: checkout
