@@ -165,11 +165,11 @@ func TestManager_WhatIsHiddenAtGitHubIsShared(t *testing.T) {
 	own := row(0, 5)
 	require.ErrorIs(t, m.Hide(t.Context(), own.ID, day1, true), errChanged)
 	require.NoError(t, m.Hide(t.Context(), own.ID, own.Changed, true))
-	keeps(`{"hidden": {"issue:6": {"hiddenAt": "`+day3+`"}, "pr:5": {"hiddenAt":"`+day2+`"}}}`)
+	keeps(`{"hidden": {"issue:6": {"hiddenAt": "` + day3 + `"}, "pr:5": {"hiddenAt":"` + day2 + `"}}}`)
 	again()
 	assert.Equal(t, map[int]string{5: sectionHidden, 6: sectionHidden}, sections(0))
 	require.NoError(t, m.Hide(t.Context(), row(0, 6).ID, day2, false))
-	keeps(`{"hidden": {"pr:5": {"hiddenAt":"`+day2+`"}}}`)
+	keeps(`{"hidden": {"pr:5": {"hiddenAt":"` + day2 + `"}}}`)
 	assert.Equal(t, map[int]string{5: sectionHidden, 6: sectionNeeds}, sections(0))
 
 	pr.updated = day4
