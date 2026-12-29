@@ -207,7 +207,7 @@ func (w *Window) closePrompt(ctx context.Context, req Close) error {
 		}
 	}
 	key := req.Key
-	if h := w.heldIn(at); h != nil {
+	if h := w.heldIn(ctx, at); h != nil {
 		if h.ask.Key != req.Key {
 			return errNotClosed
 		}

@@ -33,6 +33,7 @@ import (
 const (
 	agtermSettings = "Library/Application Support/agterm/settings.json" // in the home folder
 	deliveredTime  = 30 * time.Second
+	zoneEvery      = time.Minute
 )
 
 // labels tell the mail of the hub from what the user typed in a session.
@@ -42,27 +43,27 @@ var labels = transcript.Labels{User: words.LabelTyped, Forward: words.LabelForwa
 // zone is the one of this Mac, which changes on a journey while Go keeps that of the start of the program.
 var zone struct {
 	sync.Mutex
-	name string
-	at   *time.Location
+	name   string
+	at     *time.Location
+	looked time.Time
 }
 
 func now() time.Time {
-	at := time.Now()
-	link, err := os.Readlink("/etc/localtime")
-	_, name, ok := strings.Cut(link, "/zoneinfo/")
-	if err != nil || !ok || os.Getenv("TZ") != "" {
-		return at
-	}
 	zone.Lock()
 	defer zone.Unlock()
-	if zone.name != name {
-		place, err := time.LoadLocation(name)
-		if err != nil {
-			return at
+	if time.Since(zone.looked) >= zoneEvery {
+		zone.looked = time.Now()
+		link, err := os.Readlink("/etc/localtime")
+		if _, name, ok := strings.Cut(link, "/zoneinfo/"); err == nil && ok && name != zone.name {
+			if at, err := time.LoadLocation(name); err == nil {
+				zone.name, zone.at = name, at
+			}
 		}
-		zone.name, zone.at = name, place
 	}
-	return at.In(zone.at)
+	if zone.at == nil || os.Getenv("TZ") != "" {
+		return time.Now()
+	}
+	return time.Now().In(zone.at)
 }
 
 // reported matches a command by which a session reports. history only reads, and what goes to another session says

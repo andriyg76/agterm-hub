@@ -30,9 +30,10 @@ type Center struct {
 	hub      store.Hub
 	url      string
 
-	showing atomic.Bool // Show is at work
-	placing gate        // for the one who puts the page there, so that the key and a launch at once open one
-	viewing gate        // for the one who opens or closes a view over the page
+	showing   atomic.Bool // Show is at work
+	replacing atomic.Bool // the supervisor is being started again without Show
+	placing   gate        // for the one who puts the page there, so that the key and a launch at once open one
+	viewing   gate        // for the one who opens or closes a view over the page
 
 	mu       sync.Mutex // guards what follows, never held during a call
 	stale    string     // address of the page of the server before this one, "" once that is closed
@@ -48,7 +49,7 @@ func (s *Sessions) Center(h store.Hub, url, stale string) *Center {
 }
 
 // Showing tells whether Show is at work, which can take minutes when Claude asks whether to trust its folder.
-func (c *Center) Showing() bool { return c.showing.Load() }
+func (c *Center) Showing() bool { return c.showing.Load() || c.replacing.Load() }
 
 // OldRules is why the supervisor goes on with the rules it was started with although there are newer ones, "" otherwise.
 func (c *Center) OldRules() string {
@@ -231,23 +232,23 @@ func (c *Center) restore(ctx context.Context) error {
 		if err = c.closeStale(ctx, node); err != nil {
 			return err
 		}
-		c.renew(ctx)
+		if err = c.renew(ctx); err != nil {
+			return err
+		}
 	}
 	return c.reopen(ctx)
 }
 
-// renew starts an outdated supervisor again while nothing lies over it. One that fails keeps its rules until Show.
-func (c *Center) renew(ctx context.Context) {
+// renew starts an outdated supervisor again while nothing lies over it, since a restart closes that too. With an error the
+// page must not cover what stands in the pane now.
+func (c *Center) renew(ctx context.Context) error {
 	node, ok, err := c.w.find(ctx, c.hub.Session)
 	if err != nil || !ok || !c.vacant(node) || !c.outdated(node) {
-		return
+		return err
 	}
-	if c.showing.CompareAndSwap(false, true) {
-		defer c.showing.Store(false)
-	}
-	if err = c.replace(ctx, node); err != nil {
-		log.Printf("[WARN] start the supervisor of window %s with its new rules: %v", c.w.window, err)
-	}
+	c.replacing.Store(true)
+	defer c.replacing.Store(false)
+	return c.replace(ctx, node)
 }
 
 // reopen opens the page where nothing is open. It is for the one who has its turn at placing it.

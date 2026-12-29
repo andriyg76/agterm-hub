@@ -49,7 +49,7 @@ func TestReach_WaitsForAServerThatEndsAndStartsTheNext(t *testing.T) {
 	time.AfterFunc(5*reachStep, unlock)
 	ended := make(chan error, 1)
 	require.NoError(t, Reach(t.Context(), r.Folder, r.Version, func() error {
-		assert.False(t, held(r.Folder), "it would find the lock taken and give up")
+		assert.False(t, Held(r.Folder), "it would find the lock taken and give up")
 		go func() { ended <- Run(context.WithoutCancel(t.Context()), r.Params) }()
 		return nil
 	}))
@@ -64,4 +64,21 @@ func TestRun_TakesALockThatIsOnlyLookedAt(t *testing.T) {
 	require.NoError(t, err)
 	time.AfterFunc(2*reachStep, unlock)
 	require.NoError(t, r.serve()())
+}
+
+func TestReach_GivesUpWithItsCaller(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, Reach(ctx, t.TempDir(), "one", func() error { t.Error("started for nobody"); return nil }), context.Canceled)
+}
+
+func TestStop_WaitsForAServerThatNobodyReachesAnyMore(t *testing.T) {
+	// it said that there was none while the last one still wrote
+	r := newRig(t)
+	require.NoError(t, os.MkdirAll(r.Folder, 0o700))
+	unlock, err := lock(r.path(lockFile))
+	require.NoError(t, err)
+	time.AfterFunc(5*reachStep, unlock)
+	require.NoError(t, Stop(t.Context(), r.Folder))
+	assert.False(t, Held(r.Folder))
 }

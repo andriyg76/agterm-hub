@@ -88,7 +88,7 @@ func (b *Broker) leave(p *pane, w *waiter, woke bool) {
 	}
 	if woke {
 		now := b.now()
-		p.turn(now, now)
+		p.bounds(now, now, now)
 		p.says(statusActive, now, now)
 	}
 	b.mu.Unlock()

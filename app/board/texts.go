@@ -3,7 +3,6 @@ package board
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 
 	log "github.com/go-pkgz/lgr"
@@ -130,24 +129,9 @@ func (w *Window) goes(ctx context.Context, t store.Task, l *look, write func() (
 	if err := w.keepWords(ctx, t, l); err != nil {
 		return err
 	}
-	if _, err := write(); err != nil {
-		return w.replied(err)
-	}
-	w.wakeTask(ctx, t.ID, l)
-	mail, err := w.Store.Undelivered(ctx, w.id)
-	if err != nil {
-		return nil //nolint:nilerr // the text is in the record, and the next round delivers it
-	}
-	mail = slices.DeleteFunc(mail, func(m store.Message) bool {
-		return m.Task == nil || *m.Task != t.ID || m.Kind == store.MailNotice || m.Kind == store.MailTell
-	})
-	if slices.ContainsFunc(mail, func(m store.Message) bool { return m.Kind != store.MailUser }) {
-		return nil // the round brings what waited before it first
-	}
-	for _, m := range mail {
-		_ = w.deliverOne(ctx, m, l) // the next round tries again
-	}
-	return nil
+	// the round right after it delivers it, after what waited there before
+	_, err := write()
+	return w.replied(err)
 }
 
 // replied passes on what the record refused in words for the user.

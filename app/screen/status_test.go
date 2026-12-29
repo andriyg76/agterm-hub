@@ -1,6 +1,7 @@
 package screen_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -130,6 +131,7 @@ func TestDriver_Drawn(t *testing.T) {
 		{"a wrapped foot", swap(t, sized, "esc to cancel", "esc to\n  cancel"), nil, true},
 		{"its top out of sight", from(t, sized, "    2. Medium"), nil, true},
 		{"the prompt of an agent", screens.Get("permission"), nil, false},
+		{"the prompt of an agent, its top out of sight", from(t, screens.Get("permission"), "Do you want to proceed?"), nil, false},
 		{"not drawn yet", idle, nil, false},
 		{"held for another device", idle, func(_ *fake, st *screen.Status) { st.Blocked = true }, true},
 		{"not readable, shown before", "", func(f *fake, st *screen.Status) { f.textErr, st.Asked = errAway, "q" }, true},
@@ -144,7 +146,7 @@ func TestDriver_Drawn(t *testing.T) {
 				tt.change(f, &st)
 			}
 			assert.Equal(t, tt.want, f.Drawn(t.Context(), st))
-			assert.Equal(t, tt.name == "the prompt of an agent", f.Fronted(t.Context(), leftPane))
+			assert.Equal(t, strings.HasPrefix(tt.name, "the prompt of an agent"), f.Fronted(t.Context(), leftPane))
 		})
 	}
 }

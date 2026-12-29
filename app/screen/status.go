@@ -110,7 +110,7 @@ func (d *Driver) Fronted(ctx context.Context, p Pane) bool {
 	return foot != "" && !closesList.MatchString(foot) && v.otherPrompt()
 }
 
-// otherPrompt is whether the dialog on the screen is not a question, false when its top is out of sight.
+// otherPrompt is whether the dialog on the screen is not a question. Its foot tells when its top is out of sight.
 func (v view) otherPrompt() bool {
 	rows := v.rows()
 	for _, top := range slices.Backward(edges(rows, "─")) {
@@ -118,7 +118,7 @@ func (v view) otherPrompt() bool {
 			return !strings.HasPrefix(rows[top+1], "  Ask ")
 		}
 	}
-	return false
+	return !strings.Contains(v.foot(), "to select")
 }
 
 // Begun is whether the user has begun to answer the question of a turn in the session, so that an answer from here

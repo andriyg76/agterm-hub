@@ -31,7 +31,8 @@ var revision = "unknown"
 
 const (
 	asksTime = 5 * time.Second
-	awayTime = 15 * time.Second // how long a report waits for a server
+	awayTime = 15 * time.Second // how long a report waits for a server that starts or ends
+	restTime = 2 * time.Second  // the same between two servers, when none is there
 	awayStep = 200 * time.Millisecond
 )
 
@@ -210,8 +211,12 @@ func (p place) ask(ctx context.Context, name string, args ...string) (string, er
 	absent := errors.Is(err, ctl.ErrNoServer)
 	if _, bad := os.Stat(filepath.Join(p.state, hub.Record)); bad == nil && name != hub.Asks && name != hub.Add {
 		// a report must not get lost while another version takes over, while a script shall not wait for a hub nobody uses
-		for patience := time.Now().Add(awayTime); absent && time.Now().Before(patience) && ctx.Err() == nil; absent = errors.Is(err, ctl.ErrNoServer) {
+		since := time.Now()
+		for seen := since; absent && time.Since(seen) < restTime && time.Since(since) < awayTime && ctx.Err() == nil; absent = errors.Is(err, ctl.ErrNoServer) {
 			time.Sleep(awayStep)
+			if hub.Held(p.state) {
+				seen = time.Now()
+			}
 			said, err = ctl.Run(ctx, hub.Socket(p.state), request)
 		}
 	}

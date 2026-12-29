@@ -222,14 +222,18 @@ func (s *Store) keepOld(ctx context.Context, path string, newest int) error {
 		return nil
 	}
 	old := fmt.Sprintf("%s.version-%d", path, version)
-	if err := os.Remove(old); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("take away an older copy of the record: %w", err)
-	}
-	if _, err := s.write.ExecContext(ctx, "VACUUM INTO ?", old); err != nil {
+	// an earlier copy stays until this one is whole, and SQLite takes an empty file that is there
+	part, err := os.CreateTemp(filepath.Dir(path), filepath.Base(old)+"-")
+	if err != nil {
 		return fmt.Errorf("copy the record before its upgrade: %w", err)
 	}
-	if err := os.Chmod(old, 0o600); err != nil {
-		return fmt.Errorf("protect the copy of the record: %w", err)
+	defer func() { _ = os.Remove(part.Name()) }()
+	_ = part.Close()
+	if _, err = s.write.ExecContext(ctx, "VACUUM INTO ?", part.Name()); err != nil {
+		return fmt.Errorf("copy the record before its upgrade: %w", err)
+	}
+	if err = os.Rename(part.Name(), old); err != nil {
+		return fmt.Errorf("copy the record before its upgrade: %w", err)
 	}
 	return nil
 }

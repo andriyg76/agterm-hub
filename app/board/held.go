@@ -36,7 +36,7 @@ type held struct {
 
 // heldIn is the question a hook holds for the Claude of a pane, nil for none. One that its log knows to be over is let
 // go: no hook tells of an answer that was given in the terminal.
-func (w *Window) heldIn(at screen.Look) *held {
+func (w *Window) heldIn(ctx context.Context, at screen.Look) *held {
 	if at.Pane.Slot != left || at.Log == "" {
 		return nil
 	}
@@ -54,7 +54,7 @@ func (w *Window) heldIn(at screen.Look) *held {
 		return nil
 	}
 	questions, ok := openIn(h, turn)
-	if !ok || w.Dialogs.Fronted(context.Background(), at.Pane) {
+	if !ok || w.Dialogs.Fronted(ctx, at.Pane) {
 		return nil
 	}
 	res := &held{id: h.ID, call: turn.Ask.ID, ask: screen.Ask{Kind: "ask", Context: turn.Ask.Context}}
@@ -112,7 +112,7 @@ func sameWords(a, b []transcript.Question) bool {
 
 // readPrompt is what a pane asks: a question its hook holds, else what its screen shows.
 func (w *Window) readPrompt(ctx context.Context, at screen.Look) (screen.Prompt, error) {
-	if h := w.heldIn(at); h != nil {
+	if h := w.heldIn(ctx, at); h != nil {
 		return screen.Prompt{Ask: &h.ask}, nil
 	}
 	return w.Dialogs.Read(ctx, at) //nolint:wrapcheck // words for the user
@@ -121,7 +121,7 @@ func (w *Window) readPrompt(ctx context.Context, at screen.Look) (screen.Prompt,
 // answerAsk answers a question dialog, through the hook that holds it or else with keys. The key names the very question
 // the picks are for.
 func (w *Window) answerAsk(ctx context.Context, at screen.Look, key string, picks []screen.Pick) (screen.Result, error) {
-	h := w.heldIn(at)
+	h := w.heldIn(ctx, at)
 	if h == nil {
 		if err := w.notGiven(at); err != nil {
 			return "", err

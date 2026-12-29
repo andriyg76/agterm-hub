@@ -150,6 +150,23 @@ func TestCenter_AStartOfTheServerBringsTheNewRulesToo(t *testing.T) {
 	assert.Equal(t, 0, restore("new rules", "idle"))
 }
 
+func TestCenter_ARestoredPageCoversNoSupervisorThatFailed(t *testing.T) {
+	r := newRig(t)
+	c := r.center(atShell)
+	require.Equal(t, 1, r.starts(t, c))
+	r.rules, r.status = "new rules", "idle"
+	file := overlay("file:///x.html", "left")
+	r.app.ChangeSession(c.hub.Session, func(s *agtermtest.Session) { s.Overlays = []agtermtest.Overlay{file} })
+	before := len(r.app.Requests("session.restart"))
+	c.Restore(t.Context())
+	assert.Len(t, r.app.Requests("session.restart"), before, "it would close the file of the user")
+
+	r.app.ChangeSession(c.hub.Session, func(s *agtermtest.Session) { s.Overlays = nil })
+	r.app.Fail(agtermtest.Fault{Cmd: "session.restart", Drop: true})
+	c.Restore(t.Context())
+	assert.Empty(t, r.pages(c))
+}
+
 func TestCenter_SupervisorOfACommandTheSettingsNoLongerHave(t *testing.T) {
 	// regression: it counted as another program, so it was never replaced, and the page stayed closed over it
 	for _, next := range []string{"", "boss2"} {
