@@ -23,7 +23,7 @@ type Settings struct {
 	PeerAgent        bool     `set:"peer-agent" group:"Agents" title:"Second agent" default:"false" about:"A new task gets the agent that runs beside Claude in the project’s own session."`
 	PermissionMode   string   `set:"permission-mode" group:"Agents" title:"Permission mode" kind:"choice" of:"own,default,acceptEdits,plan,auto" default:"own" about:"The mode a new Claude session starts in. Own is the one of your Claude settings."`
 	LimitsCommand    string   `set:"limits-command" group:"Agents" title:"Weekly limits" about:"A command that prints how much of its week each account has used, as docs/limits.md says. Empty for no limits on the page."`
-	DeliveredCommand string   `set:"delivered-command" group:"Agents" title:"After a delivery" about:"A command that runs after a session took a text from the page. Empty for none."`
+	DeliveredCommand string   `set:"delivered-command" group:"Agents" title:"After a delivery" about:"A command that runs after a session took a text from the page, as docs/programs.md says. Empty for none."`
 	AccountFull      int      `set:"account-full" group:"Agents" title:"Switch accounts at" default:"0" min:"0" max:"100" unit:"%" about:"A new task starts on the next Claude command once the week of the first one is used this far. 0 never switches."`
 
 	SupervisorCommand string `set:"supervisor-command" group:"Supervisor" title:"Command" about:"Command that starts the Claude under the page. Empty for that of the session you press the key in, else the first one of Claude Code."`

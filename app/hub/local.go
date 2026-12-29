@@ -135,7 +135,7 @@ func (s *Server) delivered(m store.Message) {
 		ctx, cancel := context.WithTimeout(s.life, deliveredTime)
 		defer cancel()
 		run := exec.CommandContext(ctx, "/bin/sh", "-c", command) //nolint:gosec // it is a setting of the user
-		run.Env = append(os.Environ(), "AGTERM_HUB_SESSION="+m.Session, "AGTERM_HUB_PANE="+m.Pane)
+		run.Env = append(os.Environ(), "AGTERM_HUB_SESSION="+m.Session, "AGTERM_HUB_PANE="+m.Pane, "AGTERM_HUB_CONVERSATION="+m.Conversation)
 		if m.Task != nil {
 			run.Env = append(run.Env, "AGTERM_HUB_TASK="+strconv.FormatInt(*m.Task, 10))
 		}

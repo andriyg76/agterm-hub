@@ -115,6 +115,23 @@ func (p *page) readsAll(task, line int64) {
 	p.untilHere("the line is read", func() bool { return p.h.task(task).Seen >= line })
 }
 
+func TestReading_ATextThatWasTakenRunsTheCommandOfTheUser(t *testing.T) {
+	told := filepath.Join(t.TempDir(), "told")
+	command := `echo "$AGTERM_HUB_SESSION $AGTERM_HUB_PANE $AGTERM_HUB_CONVERSATION $AGTERM_HUB_TASK" >> '` + told + `'`
+	h := newHub(t, setup{settings: map[string]string{"delivered-command": command}})
+	p, one, _, _ := h.three()
+	c := h.claude("S1")
+	p.openTask("one")
+	p.sends("go on")
+	assert.Contains(t, c.takes(), "go on")
+	var got []byte
+	h.eventually("the command ran", func() (done bool) {
+		got, _ = os.ReadFile(told) // not there before
+		return len(got) > 0
+	})
+	assert.Equal(t, fmt.Sprintf("%s %s %s %d\n", c.session, c.pane, c.conversation, one), string(got))
+}
+
 func TestReading_WhatIsBehindTheOpenLimitsWasNotOnScreen(t *testing.T) {
 	limits := setup{settings: map[string]string{"limits-command": `echo '{"accounts":[{"name":"one","used":18}]}'`}}
 	t.Run("answer", func(t *testing.T) {

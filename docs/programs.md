@@ -24,3 +24,17 @@ With `"front": false` nothing is selected in agterm, and the request is refused 
 | 200 | the task is open and the cursor is in its box |
 | 404 | no list of this window has a task with this number |
 | 409 | the task cannot be shown now. `error` says why |
+
+## Run a command when a session took a text
+
+The setting `delivered-command` names a command that runs each time a session has taken a text you typed on the page. It
+runs in `/bin/sh` and has these variables:
+
+| Variable | Meaning |
+|---|---|
+| `AGTERM_HUB_SESSION` | the session in agterm that took it |
+| `AGTERM_HUB_PANE` | its pane |
+| `AGTERM_HUB_CONVERSATION` | the conversation of its Claude |
+| `AGTERM_HUB_TASK` | the number of the task, not there for a text that belongs to none |
+
+The words of the text are not passed on. An error of the command is written to the log and changes nothing else.

@@ -42,7 +42,7 @@ What the hub tells the agents can be changed too, see [texts](texts.md).
 | `peer-agent` | `true`, `false` | `false` | A new task gets the agent that runs beside Claude in the project’s own session. |
 | `permission-mode` | `own`, `default`, `acceptEdits`, `plan`, `auto` | `own` | The mode a new Claude session starts in. Own is the one of your Claude settings. |
 | `limits-command` | text |  | A command that prints how much of its week each account has used, as docs/limits.md says. Empty for no limits on the page. |
-| `delivered-command` | text |  | A command that runs after a session took a text from the page. Empty for none. |
+| `delivered-command` | text |  | A command that runs after a session took a text from the page, as docs/programs.md says. Empty for none. |
 | `account-full` | 0 to 100 % | `0` | A new task starts on the next Claude command once the week of the first one is used this far. 0 never switches. |
 
 ### Supervisor
@@ -105,7 +105,7 @@ again. What you hide at GitLab always stays in the hub.
 
 ### Updates
 
-| Setting | Values | Default | What it does |
+| Setting | Takes | Built in | What it is for |
 |---|---|---|---|
 | `look-for-updates` | `true`, `false` | `true` | Asks GitHub once a day for the latest release of agterm-hub. The request says nothing of you or this Mac. |
 
