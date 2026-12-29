@@ -1,5 +1,6 @@
 // Package setup puts the hub into Claude Code, Codex, Antigravity and agterm, takes it out again, and says what is
-// missing. It says each change before it makes it, and touches nothing it did not write.
+// missing. Setup and removal say each change before they make it, a renewal after an update only logs
+// it, and none touches what setup did not write.
 package setup
 
 import (
@@ -19,6 +20,7 @@ import (
 type Params struct {
 	Folder   string                 // the state folder of the hub
 	Home     string                 // the home folder of the user
+	Version  string                 // the release of this program, empty for a build that is none
 	Program  string                 // the path that hooks and sessions call, see Program
 	Key      string                 // the key the user picked, empty for the one there is or DefaultKey
 	Socket   string                 // of agterm, empty for the one agtermctl takes by itself
@@ -152,7 +154,8 @@ func (s *Setup) Remove(ctx context.Context) error { return s.Apply(ctx, s.Remova
 func (s *Setup) Done() bool { return len(s.receipt().Configs) > 0 && s.claude() != "" }
 
 // Outdated tells whether the plugin or a skill that setup wrote is not the one of this program. What was never set up
-// is not outdated. It asks Claude Code once for each config folder, and an error stands for those it could not ask.
+// is not outdated, and neither is an account that left the settings, which no plan has any more. It asks Claude Code once
+// for each config folder, and an error stands for those it could not ask.
 func (s *Setup) Outdated(ctx context.Context) (bool, error) {
 	r := s.receipt()
 	text, err := s.fill(skillFile, "")
@@ -161,7 +164,7 @@ func (s *Setup) Outdated(ctx context.Context) (bool, error) {
 	}
 	for _, path := range r.Files {
 		old, e := os.ReadFile(path) //nolint:gosec // setup wrote it
-		if e == nil && filepath.Base(path) == skillFile && foreign(path) == "" && string(old) != text {
+		if e == nil && filepath.Base(path) == skillFile && foreign(path) == "" && string(old) != text && !r.edited(path, text) {
 			return true, nil
 		}
 	}
@@ -169,8 +172,8 @@ func (s *Setup) Outdated(ctx context.Context) (bool, error) {
 	if version == "" || len(r.Configs) == 0 {
 		return false, nil
 	}
-	changed, _, err := s.pluginFiles()
-	if err != nil || len(changed) > 0 {
+	changed, _, err := s.pluginFiles(&r)
+	if err != nil || writes(changed) {
 		return err == nil, err
 	}
 	claude := s.claude()
@@ -178,7 +181,10 @@ func (s *Setup) Outdated(ctx context.Context) (bool, error) {
 		return false, errors.New("claude code was not found")
 	}
 	var errs []error
-	for _, dir := range r.Configs {
+	for _, dir := range s.configs() {
+		if !slices.Contains(r.Configs, dir) {
+			continue
+		}
 		in, err := s.ask(ctx, claude, dir)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("look at the plugin in %s: %w", s.configPath(dir), err))

@@ -95,7 +95,9 @@ func (w *Window) Round(ctx context.Context) (err error) {
 
 // job runs what takes too long for a round.
 func (w *Window) job(do func()) {
+	w.going.Add(1)
 	w.jobs.Go(func() {
+		defer w.going.Add(-1)
 		defer func() {
 			if what := recover(); what != nil {
 				log.Printf("[ERROR] a job of window %s broke: %v\n%s", w.id, what, debug.Stack())
@@ -104,6 +106,10 @@ func (w *Window) job(do func()) {
 		do()
 	})
 }
+
+// AtWork tells whether something goes on beside the rounds, such as a session that is being opened or an answer of
+// autopilot.
+func (w *Window) AtWork() bool { return w.going.Load() > 0 }
 
 // Wait returns once nothing is at work for this window. It is for after Run.
 func (w *Window) Wait() { w.jobs.Wait() }

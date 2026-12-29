@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	log "github.com/go-pkgz/lgr"
@@ -33,6 +34,7 @@ import (
 	"github.com/umputun/agterm-hub/app/store"
 	"github.com/umputun/agterm-hub/app/summary"
 	"github.com/umputun/agterm-hub/app/transcript"
+	"github.com/umputun/agterm-hub/app/updates"
 	"github.com/umputun/agterm-hub/app/web"
 	"github.com/umputun/agterm-hub/app/words"
 )
@@ -47,6 +49,9 @@ const (
 	// Record is the file of the record in the state folder
 	Record = "hub.db"
 
+	// Origins is the folder of what the user's own texts were made from
+	Origins = "built-in"
+
 	lockFile = "server.lock"
 )
 
@@ -59,12 +64,14 @@ type Params struct {
 	Home    string // the home folder of the user
 	Machine string // the name of this Mac in the record
 	Program string // the hub as the sessions and their hooks call it
-	Version string // of this program. A client with another one has the server end, so that an update takes effect
+	Version string // of this program. A client with another one has the server end, and a newer release takes over by itself
 	Config  *config.Config
 	Run     forge.Runner                              // starts gh, glab, git and the models that judge or write a summary
 	Client  forge.Doer                                // asks what has no program
 	Pick    func(ctx context.Context) (string, error) // has the user pick a folder, "" for none
 	Setup   func(key, socket string) Setup            // the setup for an agterm, with the key the user picked or ""
+	// Installed is what setup put into the agents, nil when nobody looks after it
+	Installed Installed
 	// Looks is the time between two looks at the settings and at what is due at the forges, a second when it is 0
 	Looks time.Duration
 }
@@ -79,6 +86,12 @@ type Server struct {
 	sessions  *sessions.Sessions
 	logs      *transcript.Reader
 	forges    *forge.Manager
+	updates   *updates.Updates
+	next      *successor // for watch alone, but for its version
+	gate      gate
+	origins   *config.Origins
+	mine      atomic.Pointer[mine]
+	renewing  atomic.Bool
 	summaries *summary.Writer
 	base      string          // address of the page, without a token
 	life      context.Context // ends with the server
@@ -104,7 +117,7 @@ func (p Params) path(name string) string { return filepath.Join(p.Folder, name) 
 func Socket(folder string) string { return filepath.Join(folder, "hub.sock") }
 
 // Run serves until the context ends, or until no window has had a hub for a while. It is ErrRunning when another
-// server has the state folder.
+// server has the state folder, and ErrNewer when the caller has to start the program anew, which is a newer one by then.
 func Run(ctx context.Context, p Params) (err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -124,7 +137,8 @@ func Run(ctx context.Context, p Params) (err error) {
 		return err
 	}
 	defer unlock()
-	s := &Server{Params: p, life: ctx, stop: cancel, windows: map[string]*window{}, waiting: map[string]store.Hub{}, taken: make(chan struct{}), since: time.Now(), began: store.Now()}
+	s := &Server{Params: p, life: ctx, stop: cancel, windows: map[string]*window{}, waiting: map[string]store.Hub{}, taken: make(chan struct{}), since: time.Now(), began: store.Now(),
+		next: &successor{Params: p}, gate: gate{begun: map[string]time.Time{}}}
 	if err = s.open(ctx); err != nil {
 		return err
 	}
@@ -156,14 +170,22 @@ func Run(ctx context.Context, p Params) (err error) {
 	ends := make(chan error, 3)
 	var parts sync.WaitGroup
 	part := func(run func() error) { parts.Go(func() { ends <- run() }) }
-	part(func() error { return web.New(s.byToken, page, preferences{s.Config, s.words}).Run(ctx, pages) })
+	part(func() error {
+		return web.New(web.Params{Windows: s.byToken, Page: page, Preferences: preferences{s.origins, s.words, s.lookAtMine}, Updates: news{s}}).Run(ctx, pages)
+	})
 	part(func() error { return ctl.Serve(ctx, socket, s) })
 	part(func() error { return s.watch(ctx) })
 	parts.Go(func() { s.tellFacts(ctx) })
 	parts.Go(func() { s.summaries.Run(ctx) })
+	parts.Go(func() { s.updates.Serve(ctx) })
+	parts.Go(func() { s.renew(ctx) })
 	err = <-ends
 	cancel()
-	s.leave(&parts)
+	limit := leaveTime
+	if errors.Is(err, ErrNewer) {
+		limit = handTime
+	}
+	s.leave(&parts, limit)
 	for {
 		select {
 		case more := <-ends:
@@ -175,7 +197,7 @@ func Run(ctx context.Context, p Params) (err error) {
 }
 
 // leave gives what is at work some time to end, such as a session that is being opened.
-func (s *Server) leave(parts *sync.WaitGroup) {
+func (s *Server) leave(parts *sync.WaitGroup, limit time.Duration) {
 	done := make(chan struct{})
 	go func() {
 		parts.Wait()
@@ -184,7 +206,7 @@ func (s *Server) leave(parts *sync.WaitGroup) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(leaveTime):
+	case <-time.After(limit):
 		log.Printf("[WARN] the server ends while something is still at work")
 	}
 }
@@ -195,6 +217,7 @@ func (s *Server) open(ctx context.Context) error {
 		return err //nolint:wrapcheck // it says what it did
 	}
 	s.words = words.New(s.Config, s.Program)
+	s.origins = s.Config.Origins(s.path(Origins))
 	s.forges, err = forge.New(ctx, forge.Options{Database: s.path("items.db"), Pictures: s.path("pictures"), Run: s.Run, Client: s.Client,
 		Settings: s.forgeSettings(), Text: s.Config.Text, Drafted: s.drafted, Now: now})
 	if err != nil {
@@ -205,12 +228,14 @@ func (s *Server) open(ctx context.Context) error {
 	s.sessions = sessions.New(sessions.Params{Agterm: func(socket string) sessions.Agterm { return s.agterms.at(socket) }, Settings: s.Config.Settings,
 		Hooks: s.broker, Words: s.words, Folder: s.Folder, Home: s.Home, Ready: s.ready})
 	s.summaries = summary.New(s.Run, s.Config, s.summarySettings)
+	s.updates = updates.New(updates.Params{Version: s.Version, Program: s.Program, Path: s.path("updates.json"), Client: s.Client, Run: s.Run,
+		On: func() bool { return s.Config.Settings().LookForUpdates }, Now: time.Now})
 	return nil
 }
 
 func (s *Server) close() error { return errors.Join(s.forges.Close(), s.store.Close()) }
 
-// watch does what is due each second, and returns when no window has had a hub for a while.
+// watch does what is due each second, and returns when no window has had a hub for a while or a newer version takes over.
 func (s *Server) watch(ctx context.Context) error {
 	ticker := time.NewTicker(cmp.Or(s.Looks, looksEvery))
 	defer ticker.Stop()
@@ -242,6 +267,9 @@ func (s *Server) watch(ctx context.Context) error {
 		if s.empty() {
 			log.Printf("[INFO] no window has a hub any more")
 			return nil
+		}
+		if s.handsOver(ctx) {
+			return ErrNewer
 		}
 	}
 }

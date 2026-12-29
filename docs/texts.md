@@ -7,6 +7,11 @@ on; the supervisor reads its rules when it starts.
 A text of yours that has an error is left out: the log says why, and the built-in one is used. The three
 `judge-` texts are the exception.
 
+A text of yours stays in use when a new version of the hub has a better one. The page and `agterm-hub doctor` then say
+so and show what is new in the built-in text. Take over what you want of it and save yours in the settings screen, also
+unchanged: that ends the note. The hub counts from the built-in text at the time you last saved yours there. Of a file
+you wrote in an editor it cannot know what you started from, so it counts from when it first saw the file.
+
 ## How they are written
 
 They are Markdown or plain text with [placeholders of Go templates](https://pkg.go.dev/text/template). These work in

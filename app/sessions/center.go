@@ -93,8 +93,7 @@ func (c *Center) place(ctx context.Context) error {
 	if !started {
 		return fmt.Errorf("the terminal of the hub did not start within %.0f seconds. Open the hub again", paneWait.Seconds())
 	}
-	err = c.closeStale(ctx, node)
-	if err != nil {
+	if _, err = c.closeStale(ctx, node); err != nil {
 		return err
 	}
 	// without a setup the page alone opens, which says what is missing
@@ -119,25 +118,27 @@ func (c *Center) place(ctx context.Context) error {
 	return c.uncover(ctx, tree, node)
 }
 
-func (c *Center) closeStale(ctx context.Context, node agterm.Session) error {
+// closeStale closes the page of the server before this one, and tells whether it was there.
+func (c *Center) closeStale(ctx context.Context, node agterm.Session) (closed bool, err error) {
 	c.mu.Lock()
 	stale := c.stale
 	c.mu.Unlock()
 	if stale == "" {
-		return nil
+		return false, nil
 	}
 	for _, p := range node.Pages {
 		if p.URL != stale {
 			continue
 		}
 		if err := c.w.CloseOverlay(ctx, c.w.window, node.ID, p.Pane); err != nil {
-			return fmt.Errorf("close the old page: %w", err)
+			return closed, fmt.Errorf("close the old page: %w", err)
 		}
+		closed = true
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.stale = ""
-	return nil
+	return closed, nil
 }
 
 // clear takes away what keeps the left pane out of sight or without the keyboard.
@@ -229,15 +230,21 @@ func (c *Center) restore(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	closed := false
 	if ok {
-		if err = c.closeStale(ctx, node); err != nil {
+		if closed, err = c.closeStale(ctx, node); err != nil {
 			return err
 		}
 		if err = c.renew(ctx); err != nil {
 			return err
 		}
 	}
-	return c.reopen(ctx)
+	opened, err := c.reopen(ctx)
+	if closed && !opened && err == nil {
+		// something lies over the place of the page, such as a review, and the page comes once that is gone
+		c.lend(true)
+	}
+	return err
 }
 
 // renew starts an outdated supervisor again while nothing lies over it, since a restart closes that too. With an error the
@@ -253,18 +260,18 @@ func (c *Center) renew(ctx context.Context) error {
 }
 
 // reopen opens the page where nothing is open. It is for the one who has its turn at placing it.
-func (c *Center) reopen(ctx context.Context) error {
+func (c *Center) reopen(ctx context.Context) (opened bool, err error) {
 	node, ok, err := c.w.find(ctx, c.hub.Session)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !ok {
-		return errClosed
+		return false, errClosed
 	}
 	if !c.vacant(node) {
-		return nil
+		return false, nil
 	}
-	return c.openPage(ctx)
+	return true, c.openPage(ctx)
 }
 
 // vacant tells whether nothing is open over the session or its left pane, and no device that had the page leads that
@@ -286,5 +293,6 @@ func (c *Center) BringBack(ctx context.Context, node agterm.Session) {
 		return
 	}
 	defer c.placing.leave()
-	c.missed(c.reopen(ctx))
+	_, err := c.reopen(ctx)
+	c.missed(err)
 }

@@ -32,7 +32,7 @@ const (
 type Handler interface {
 	// Serve answers a hook and closes its connection.
 	Serve(ctx context.Context, conn net.Conn, e hooks.Event)
-	// Command runs a command and gives what it prints.
+	// Command runs a command and gives what it prints. ErrNoServer has the client ask the next server.
 	Command(ctx context.Context, r Request) (string, error)
 }
 
@@ -107,8 +107,8 @@ func serve(ctx context.Context, conn net.Conn, h Handler) {
 	res := reply{Text: text}
 	if err != nil {
 		_, refused := errors.AsType[store.RefusedError](err)
-		res = reply{Error: err.Error(), Refused: refused}
-		if !refused {
+		res = reply{Error: err.Error(), Refused: refused, Away: errors.Is(err, ErrNoServer)}
+		if !refused && !res.Away {
 			log.Printf("[WARN] %s: %v", m.Command.Name, err)
 		}
 	}

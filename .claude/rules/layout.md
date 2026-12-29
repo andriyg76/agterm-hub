@@ -21,6 +21,7 @@ One program. It is the server, and with other arguments the command that session
 | `app/sessions` | opens, pauses and closes sessions, the supervisor, the page in agterm |
 | `app/images` | pasted and copied pictures |
 | `app/ctl` | the Unix socket the commands and the hooks use |
+| `app/updates` | looks for a newer release and installs it with Homebrew |
 | `app/hub` | the running server that holds all windows and puts the other packages together |
 | `app/setup` | installs the plugin, the skills and the key, and checks them |
 

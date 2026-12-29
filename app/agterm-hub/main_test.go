@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,11 +23,19 @@ import (
 	"github.com/umputun/agterm-hub/app/store"
 )
 
-const asProgram = "AGTERM_HUB_TEST_PROGRAM"
+const (
+	asProgram   = "AGTERM_HUB_TEST_PROGRAM"
+	releaseFile = "release" // beside a copy of the binary, what it says of itself
+)
 
 // TestMain lets the binary of the tests stand for the program, so that a test can start it as a process of its own.
 func TestMain(m *testing.M) {
 	if os.Getenv(asProgram) != "" {
+		if file, err := filepath.EvalSymlinks(os.Args[0]); err == nil {
+			if release, err := os.ReadFile(filepath.Join(filepath.Dir(file), releaseFile)); err == nil { //nolint:gosec // beside the binary of the tests
+				revision = string(release)
+			}
+		}
 		main()
 	}
 	os.Exit(m.Run())
@@ -201,6 +210,49 @@ func TestRun_TheKeyStartsAServerThatOutlivesIt(t *testing.T) {
 	info, err := os.Stat(filepath.Join(state, "server.log"))
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+}
+
+// release puts a program with that version where the link leads.
+func release(t *testing.T, link, version string) {
+	t.Helper()
+	folder := filepath.Join(filepath.Dir(link), version)
+	require.NoError(t, os.MkdirAll(folder, 0o700))
+	self, err := os.Executable()
+	require.NoError(t, err)
+	data, err := os.ReadFile(self)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "agterm-hub"), data, 0o700)) //nolint:gosec // a program
+	require.NoError(t, os.WriteFile(filepath.Join(folder, releaseFile), []byte("v"+version+"-abc1234-20260102T150405"), 0o600))
+	_ = os.Remove(link)
+	require.NoError(t, os.Symlink(filepath.Join(folder, "agterm-hub"), link))
+}
+
+func TestServer_GoesOnAsANewerReleaseInTheSameProcess(t *testing.T) {
+	state := clean(t)
+	own := filepath.Join(filepath.Dir(state), "config")
+	require.NoError(t, os.MkdirAll(own, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(own, "config"), []byte("look-for-updates = false\n"), 0o600))
+	app := agtermtest.Start(t)
+	t.Setenv("AGTERM_SOCKET", app.Socket())
+	link := filepath.Join(filepath.Dir(state), "agterm-hub")
+	release(t, link, "1.2.0")
+	server := exec.CommandContext(t.Context(), link, "server") //nolint:gosec // a copy of the binary of the tests
+	var said bytes.Buffer
+	server.Stdout, server.Stderr = &said, &said
+	require.NoError(t, server.Start())
+	serves := func(version string) func() bool {
+		return func() bool {
+			got, err := ctl.Run(t.Context(), hub.Socket(state), ctl.Request{Name: "version"})
+			return err == nil && strings.HasPrefix(got, "v"+version+"-")
+		}
+	}
+	require.Eventually(t, serves("1.2.0"), 10*time.Second, 10*time.Millisecond)
+
+	release(t, link, "1.3.0")
+	require.Eventually(t, serves("1.3.0"), 30*time.Second, 10*time.Millisecond)
+	require.NoError(t, hub.Stop(t.Context(), state))
+	require.NoError(t, server.Wait(), "it is the process that was started")
+	assert.Contains(t, said.String(), "goes on as the new version")
 }
 
 func TestPlaceFrom_TakesTheSessionFromAgterm(t *testing.T) {

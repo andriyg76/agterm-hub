@@ -14,7 +14,7 @@ import (
 	"github.com/umputun/agterm-hub/app/web/mocks"
 )
 
-type noProblems struct{ *config.Config }
+type noProblems struct{ *config.Origins }
 
 func (noProblems) Problems() map[string]string { return map[string]string{} }
 

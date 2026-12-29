@@ -103,6 +103,12 @@ The kinds are `pr`, `issue` and `discussion`, and the time is that of the last c
 that changed later shows again. The files alone count then: what you hid at GitHub before you named the folder shows
 again. What you hide at GitLab always stays in the hub.
 
+### Updates
+
+| Setting | Values | Default | What it does |
+|---|---|---|---|
+| `look-for-updates` | `true`, `false` | `true` | Asks GitHub once a day for the latest release of agterm-hub. The request says nothing of you or this Mac. |
+
 ### Reviews
 
 | Setting | Takes | Built in | What it is for |

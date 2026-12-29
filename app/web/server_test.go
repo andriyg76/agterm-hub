@@ -34,7 +34,8 @@ func newServer(t *testing.T, win *mocks.WindowMock) *Server {
 	require.NoError(t, err)
 	cfg, err := config.Load(filepath.Join(t.TempDir(), "agterm-hub"))
 	require.NoError(t, err)
-	return New(func(token string) (Window, bool) { return win, token == testToken }, page, noProblems{cfg})
+	updates := &mocks.UpdatesMock{EnterFunc: func() (func(), bool) { return func() {}, true }}
+	return New(Params{Windows: func(token string) (Window, bool) { return win, token == testToken }, Page: page, Preferences: noProblems{cfg.Origins(filepath.Join(t.TempDir(), "built-in"))}, Updates: updates})
 }
 
 func ask(s *Server, method, path, body string, header ...string) *httptest.ResponseRecorder {

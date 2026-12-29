@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strconv"
 
 	"github.com/jessevdk/go-flags"
 
@@ -21,6 +22,7 @@ const (
 	Asks    = "asks"    // the question that is open in the calling session
 	version = "version" // that of the server
 	stop    = "stop"    // ends the server
+	busy    = "busy"    // tells whether it has to stay
 )
 
 const errNoHub = store.RefusedError("This window has no agterm-hub")
@@ -48,7 +50,13 @@ func (s *Server) Command(ctx context.Context, r ctl.Request) (string, error) {
 	case stop:
 		s.stop()
 		return "", nil
+	case busy:
+		return strconv.FormatBool(s.stays()), nil
 	}
+	if !s.gate.enter() {
+		return "", ctl.ErrNoServer
+	}
+	defer s.gate.leave()
 	// a report right after a start would be refused, since its window is not there yet
 	select {
 	case <-s.taken:

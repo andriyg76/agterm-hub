@@ -1,11 +1,16 @@
 package setup
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 )
+
+var pluginVersion = regexp.MustCompile(`"version": "1\.0\.\d+"`)
 
 // receipt is what setup may have written where, so that a removal finds all of it when the settings are others by then
 // or agterm does not run.
@@ -13,6 +18,9 @@ type receipt struct {
 	Configs []string `json:"configs"` // config folders of Claude Code, empty for the one it takes by itself
 	Files   []string `json:"files"`   // of the user, with a line of the hub, and skills
 	Made    []string `json:"made"`    // files and folders that were not there before, the outermost first
+	// Sums are of the last texts setup wrote into a file of its own. One with another text was changed by the user
+	Sums    map[string][]string `json:"sums,omitempty"`
+	Version string              `json:"version,omitempty"` // the release that brought all of it up to date by itself
 }
 
 func (s *Setup) receiptPath() string { return filepath.Join(s.Folder, "setup.json") }
@@ -47,6 +55,33 @@ func (r *receipt) file(path string) {
 			r.Made = append(r.Made, m)
 		}
 	}
+}
+
+// wrote notes the text a file is about to get. The one it has stays noted, since the write can fail.
+func (r *receipt) wrote(path, text string) {
+	if slices.Contains(r.Sums[path], sum(text)) {
+		return
+	}
+	sums := []string{sum(text)}
+	if old, err := os.ReadFile(path); err == nil && slices.Contains(r.Sums[path], sum(string(old))) { //nolint:gosec // setup wrote it
+		sums = append(sums, sum(string(old)))
+	}
+	if r.Sums == nil {
+		r.Sums = map[string][]string{}
+	}
+	r.Sums[path] = sums
+}
+
+// edited tells whether a file has a text that setup did not write. Text is the one it would get.
+func (r *receipt) edited(path, text string) bool {
+	old, err := os.ReadFile(path) //nolint:gosec // a file of the hub's own
+	return err == nil && string(old) != text && !slices.Contains(r.Sums[path], sum(string(old)))
+}
+
+// sum leaves out the version of the plugin, which is another one in each plan.
+func sum(text string) string {
+	data := sha256.Sum256(pluginVersion.ReplaceAll([]byte(text), nil))
+	return hex.EncodeToString(data[:])
 }
 
 func (r *receipt) made(path string) bool { return slices.Contains(r.Made, path) }

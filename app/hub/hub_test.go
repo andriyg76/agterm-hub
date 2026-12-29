@@ -29,6 +29,7 @@ type rig struct {
 	Params
 	t   *testing.T
 	app *agtermtest.App
+	end func() error // waits until the server that runs has ended by itself
 }
 
 type noPrograms struct{}
@@ -70,13 +71,17 @@ func (r *rig) serve() (stop func() error) {
 	ended := make(chan error, 1)
 	go func() { ended <- Run(ctx, r.Params) }()
 	var once bool
-	stop = func() error {
+	r.end = func() error {
 		if once {
 			return nil
 		}
 		once = true
-		cancel()
 		return <-ended
+	}
+	end := r.end
+	stop = func() error {
+		cancel()
+		return end()
 	}
 	r.t.Cleanup(func() { _ = stop() })
 	require.Eventually(r.t, func() bool {

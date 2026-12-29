@@ -24,13 +24,16 @@ type Preferences interface {
 	SetText(name string, text *string) error
 	// Problems are the errors in the user's own texts, by name.
 	Problems() map[string]string
+	// Drifts are the user's own texts whose built-in one has changed since, by name.
+	Drifts() map[string]config.Drift
 }
 
 type preferences struct {
-	Folder   string            `json:"folder"`
-	Options  []config.Option   `json:"options"`
-	Texts    []config.Text     `json:"texts"`
-	Problems map[string]string `json:"problems"`
+	Folder   string                  `json:"folder"`
+	Options  []config.Option         `json:"options"`
+	Texts    []config.Text           `json:"texts"`
+	Problems map[string]string       `json:"problems"`
+	Drifts   map[string]config.Drift `json:"drifts"`
 }
 
 type textOf struct {
@@ -46,7 +49,7 @@ type settingArgs struct {
 
 func (s *Server) settingRoutes(r *routegroup.Bundle) {
 	all := func() preferences {
-		return preferences{Folder: s.prefs.Dir(), Options: s.prefs.Options(), Texts: s.prefs.Texts(), Problems: s.prefs.Problems()}
+		return preferences{Folder: s.prefs.Dir(), Options: s.prefs.Options(), Texts: s.prefs.Texts(), Problems: s.prefs.Problems(), Drifts: s.prefs.Drifts()}
 	}
 	r.HandleFunc("GET /settings", get(s, func(context.Context, Window, *http.Request) (any, error) {
 		if err := s.prefs.Reload(); err != nil {

@@ -48,8 +48,11 @@ func (s *Setup) Doctor(ctx context.Context) []Check {
 	} else {
 		res = append(res, ok("agtermctl", tool))
 	}
-	res = append(res, s.checkClaude(ctx)...)
-	res = append(res, s.checkSkills()...)
+	res = append(res, s.checkClaude(ctx, r)...)
+	res = append(res, s.checkSkills(r)...)
+	for _, path := range s.Edited() {
+		res = append(res, warn(path, "changed by you, so the newer one of this program was not written", "Delete it and run `agterm-hub setup` to get that one."))
+	}
 	if !runs {
 		tool = ""
 	}
@@ -69,7 +72,7 @@ func (s *Setup) checkAgterm(ctx context.Context) (c Check, runs bool) {
 	}
 }
 
-func (s *Setup) checkClaude(ctx context.Context) []Check {
+func (s *Setup) checkClaude(ctx context.Context, r receipt) []Check {
 	const title = "Claude Code"
 	claude := s.claude()
 	if claude == "" {
@@ -87,12 +90,12 @@ func (s *Setup) checkClaude(ctx context.Context) []Check {
 		res = append(res, ok(title, version))
 	}
 	for _, config := range s.configs() {
-		res = append(res, s.checkConfig(ctx, claude, config)...)
+		res = append(res, s.checkConfig(ctx, claude, config, r)...)
 	}
 	return res
 }
 
-func (s *Setup) checkConfig(ctx context.Context, claude, config string) []Check {
+func (s *Setup) checkConfig(ctx context.Context, claude, config string, r receipt) []Check {
 	dir := s.configPath(config)
 	if config != "" && !isFolder(config) {
 		return []Check{fail("Plugin in "+dir, "the folder is not there", "Correct the setting “claude”, or start Claude Code once with this folder.")}
@@ -112,7 +115,7 @@ func (s *Setup) checkConfig(ctx context.Context, claude, config string) []Check 
 	title = "Plugin in " + dir
 	has, err := s.ask(ctx, claude, config)
 	version := s.written()
-	changed, _, broken := s.pluginFiles()
+	changed, _, broken := s.pluginFiles(&r)
 	switch {
 	case err != nil:
 		res = append(res, fail(title, "Claude Code does not say which plugins it has", "Update Claude Code with `claude update`."))
@@ -121,7 +124,7 @@ func (s *Setup) checkConfig(ctx context.Context, claude, config string) []Check 
 	case has.off:
 		on := Command{Program: "claude", ConfigDir: config, Args: []string{"plugin", "enable", pluginID}}
 		res = append(res, fail(title, "turned off", "Run `"+on.String()+"`."))
-	case broken != nil || len(changed) > 0 || has.version != version:
+	case broken != nil || writes(changed) || has.version != version:
 		res = append(res, warn(title, "older than this program", "Run `agterm-hub setup`, then start open sessions again."))
 	default:
 		res = append(res, ok(title, has.version))
@@ -166,7 +169,7 @@ func (s *Setup) statusHooks(dir string) bool {
 	return json.Unmarshal(data, &settings) == nil && strings.Contains(string(settings.Hooks), "agterm-claude-status.sh")
 }
 
-func (s *Setup) checkSkills() []Check {
+func (s *Setup) checkSkills(r receipt) []Check {
 	text, err := s.fill("SKILL.md", "")
 	var res []Check
 	for _, a := range s.agents() {
@@ -180,6 +183,8 @@ func (s *Setup) checkSkills() []Check {
 			res = append(res, warn(title, "another skill has its name", "Rename the one in "+filepath.Dir(a.skill())+", then run `agterm-hub setup`."))
 		case there != nil:
 			res = append(res, warn(title, "not installed", "Run `agterm-hub setup`."))
+		case err == nil && r.edited(a.skill(), text):
+			res = append(res, ok(title, "installed, with changes of your own"))
 		case err != nil || string(old) != text:
 			res = append(res, warn(title, "older than this program", "Run `agterm-hub setup`."))
 		default:

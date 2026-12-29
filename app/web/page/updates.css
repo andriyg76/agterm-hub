@@ -1,0 +1,29 @@
+/* the bar has it in a wide window alone, but news has no other place */
+@media not (pointer: coarse) {
+  @container (max-width: 1215px) {
+    #to-settings.tells { display:flex; margin-left:0 }
+  }
+}
+#to-settings.tells::after { content:""; position:absolute; top:-2px; right:-2px; width:9px; height:9px; border-radius:50%; background:var(--fill); box-shadow:0 0 0 2px var(--head) }
+.news { outline:none; user-select:text; -webkit-user-select:text }
+.news p { color:var(--dim); text-wrap:pretty }
+.news pre { white-space:pre-wrap; overflow-wrap:anywhere }
+.news .notes { max-height:240px; overflow:auto; margin:4px 0 10px; padding:9px 11px; border-radius:7px; background:var(--bg); font:12.5px/1.5 var(--sans) }
+.news .command { margin:6px 0 0; padding:8px 10px; border-radius:7px; background:var(--bg); font:12px/1.5 var(--mono) }
+.news h3 { margin:12px 0 4px; font:600 13px/1.4 var(--sans) }
+.news h2 + h3, .news h3:first-child { margin-top:0 }
+.news .path { display:block; font:12px/1.6 var(--mono); color:var(--dim); overflow-wrap:anywhere }
+.news .row { display:flex; align-items:center; gap:10px; margin-top:9px; font-size:12.5px; color:var(--dim) }
+.news .row > button { flex:none }
+.news p code { font:12px var(--mono); color:var(--ink) }
+.news .tool { background:var(--bg) }
+.news .tool:hover { background:var(--line) }
+.news .more { margin-top:12px; padding-top:10px; border-top:1px solid var(--line) }
+.news .more button { display:flex; gap:7px }
+.news .own { display:flex; justify-content:space-between; width:100%; margin-top:5px }
+.news .own span { font:12.5px var(--sans); color:var(--dim) }
+.news .err { color:var(--yellow) }
+.prefs .drift summary { cursor:pointer; color:var(--yellow); font-size:12.5px }
+.prefs .drift pre { max-height:220px; overflow:auto; margin-top:8px; padding:9px 11px; border-radius:7px; background:var(--raised); font:12px/1.5 var(--mono); white-space:pre-wrap; user-select:text; -webkit-user-select:text }
+.prefs .drift .add { color:var(--green) }
+.prefs .drift .del { color:var(--dim); text-decoration:line-through }

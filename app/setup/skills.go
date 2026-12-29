@@ -64,6 +64,11 @@ func (s *Setup) planSkills(r *receipt) ([]Change, error) {
 			continue
 		}
 		r.file(path)
+		if r.edited(path, text) {
+			res = append(res, leave(path, editedWhy)...)
+			continue
+		}
+		r.wrote(path, text)
 		if old, err := os.ReadFile(path); err == nil && string(old) == text { //nolint:gosec // as above
 			continue
 		}

@@ -195,7 +195,8 @@ type Window struct {
 	wish  atomic.Pointer[wish] // what a request from outside waits for
 	wake  chan struct{}        // has the next round begin at once
 	jobs  sync.WaitGroup
-	first time.Time // when it was made
+	going atomic.Int64 // jobs that are not done
+	first time.Time    // when it was made
 
 	wishes atomic.Int64
 

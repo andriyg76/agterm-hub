@@ -208,6 +208,30 @@ func TestClient_AnAnswerFromThePageGoesToClaude(t *testing.T) {
 	assert.Empty(t, p.out.String())
 }
 
+func TestClient_AQuestionGoesOnWithTheNextServer(t *testing.T) {
+	e := newEnv(t)
+	p := e.process(ask(Permission, 0, oneQuestion, nil)).begin(t.Context())
+	id := e.held().ID
+	e.restart()
+	require.NoError(t, e.Answer(e.held().ID, map[string]string{"Which color?": "Red"}))
+	assert.Zero(t, p.ends(t))
+	assert.Contains(t, p.out.String(), `"answers":{"Which color?":"Red"}`)
+	assert.NotEmpty(t, id)
+}
+
+func TestClient_AQuestionIsLeftToItsDialogWithoutAServer(t *testing.T) {
+	e := newEnv(t)
+	p := e.process(ask(Permission, 0, oneQuestion, nil))
+	p.next = 20 * time.Millisecond
+	p.begin(t.Context())
+	e.held()
+	e.stop()
+	assert.Zero(t, p.ends(t))
+	p = e.process(ask(Permission, 0, oneQuestion, nil)).begin(t.Context())
+	assert.Zero(t, p.ends(t), "there was none at all")
+	assert.Empty(t, p.out.String())
+}
+
 // server answers one connection with fixed bytes and gives what it was asked.
 func server(t *testing.T, socket string, replies ...string) <-chan string {
 	t.Helper()

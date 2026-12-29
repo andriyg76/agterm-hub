@@ -12,8 +12,9 @@ import (
 
 // preferences are the user's folder as the settings screen writes it: a text with an error in it does not get there.
 type preferences struct {
-	*config.Config
+	*config.Origins
 	words *words.Words
+	saved func() // called after a text was written or taken away
 }
 
 const jev = "jev" // the judge that needs a key
@@ -39,7 +40,11 @@ func (p preferences) SetText(name string, text *string) error {
 			return err
 		}
 	}
-	return p.Config.SetText(name, text) //nolint:wrapcheck // the user reads it beside the text
+	if err := p.Origins.SetText(name, text); err != nil {
+		return err //nolint:wrapcheck // the user reads it beside the text
+	}
+	p.saved()
+	return nil
 }
 
 // Problems are the errors in the user's own texts, which can have been written in an editor.

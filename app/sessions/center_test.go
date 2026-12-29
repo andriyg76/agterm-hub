@@ -229,6 +229,20 @@ func TestCenter_RestoredPageTakesThePlaceOfTheOneOfTheLastServer(t *testing.T) {
 	assert.Equal(t, []string{pageURL}, r.pages(c))
 }
 
+func TestCenter_PageOfTheNextServerComesOnceTheReviewOverItIsGone(t *testing.T) {
+	r := newRig(t)
+	c := r.center(func(s *agtermtest.Session) {
+		s.Overlays = []agtermtest.Overlay{overlay(staleURL, "left"), overlay("file:///x.html", "")}
+	})
+	c.Restore(t.Context())
+	assert.Equal(t, []string{"file:///x.html"}, r.pages(c))
+	c.BringBack(t.Context(), r.node(t, c.hub.Session))
+	assert.Equal(t, []string{"file:///x.html"}, r.pages(c))
+	r.app.ChangeSession(c.hub.Session, func(s *agtermtest.Session) { s.Overlays = nil })
+	c.BringBack(t.Context(), r.node(t, c.hub.Session))
+	assert.Equal(t, []string{pageURL}, r.pages(c))
+}
+
 func TestCenter_PageThatEndedOnAnotherDeviceComesBack(t *testing.T) {
 	remote := func(remote bool) []agtermtest.Overlay {
 		o := overlay(pageURL, "left")

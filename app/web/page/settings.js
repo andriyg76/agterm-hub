@@ -10,7 +10,8 @@
     // a press takes the cursor out of no field: leaving one saves it, and the button could be drawn anew before the click
     const plain = (cls, run, ...inside) => { const b = el('button', cls, ...inside); b.type = 'button'; b.onmousedown = (e) => e.preventDefault(); b.onclick = run; return b; };
 
-    async function open() {
+    // with the name of a text it opens at that one
+    async function open(at = '') {
       if (prefs.open || busy) return;
       closeMenu();
       if (limitsOpen()) $('limits').hidePopover();
@@ -18,8 +19,9 @@
       prefs.showModal();
       try {
         had = await call('/api/settings');
-        group ||= had.options[0].group;
+        group = at ? TEXTS : group || had.options[0].group;
         drawPrefs();
+        if (at) await openText(at);
       } catch (e) {
         prefs.replaceChildren(el('div', 'head', el('h2', '', 'Settings'), plain('tool', () => prefs.close(), 'Close')), el('div', 'side', el('p', 'err', e.message)));
       }
@@ -129,7 +131,7 @@
       let last = '';
       for (const t of had.texts) {
         if (t.group !== last) rows.push(el('h3', '', last = t.group));
-        const [word, cls] = had.problems[t.name] ? ['Has an error', 'err'] : t.name in begun ? ['Not saved', 'err'] : t.own ? ['Yours', ''] : ['', ''];
+        const [word, cls] = had.problems[t.name] ? ['Has an error', 'err'] : t.name in begun ? ['Not saved', 'err'] : had.drifts[t.name] ? ['Built-in one changed', 'err'] : t.own ? ['Yours', ''] : ['', ''];
         rows.push(plain('text', () => openText(t.name), el('code', '', t.name.replace('texts/', '')), el('span', '', aboutText(t)), word ? el('b', cls, word) : ''));
       }
       return rows;
@@ -161,6 +163,14 @@
       drawPrefs();
       [...prefs.querySelectorAll('.text')].find((b) => b.querySelector('code').textContent === name.replace('texts/', ''))?.focus();
     }
+    // what is new in the built-in text since his took its place
+    function driftOf(name) {
+      const drift = had.drifts[name];
+      if (!drift) return '';
+      const since = new Date(drift.since * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+      return Object.assign(el('details', 'drift', el('summary', '', `The built-in text has changed since ${since}. Yours stays in use, and saving it ends this note`),
+        el('pre', '', ...drift.diff.split('\n').map((line) => el('div', { '+': 'add', '-': 'del' }[line[0]] || '', line)))), { open: true });
+    }
     function drawEditor(side) {
       const name = editing, was = text, own = had.texts.find((t) => t.name === name), area = el('textarea'), err = el('span', 'err', was.error || had.problems[name] || '');
       area.value = begun[name] ?? was.text;
@@ -183,7 +193,7 @@
       };
       area.onkeydown = (e) => { if (e.key === 'Enter' && e.metaKey) { e.preventDefault(); save(area.value); } };
       side.classList.add('editing');
-      side.append(el('p', '', el('code', '', name.replace('texts/', '')), `: ${aboutText(own)}`), area,
+      side.append(el('p', '', el('code', '', name.replace('texts/', '')), `: ${aboutText(own)}`), driftOf(name), area,
         el('div', 'below', err, plain('tool', leaveText, 'Back'), own.own ? plain('tool', () => save(null), 'Use the built-in text') : '', was.error ? '' : plain('tool', () => save(area.value), 'Save', el('kbd', '', '⌘↵'))));
     }
 
@@ -205,6 +215,7 @@
       e.preventDefault();
       if (at.matches('.text')) next?.focus(); else next?.click();
     });
-    $('to-settings').onclick = open;
+    $('to-settings').onclick = () => open();
+    open.unsaved = () => Object.keys(begun).length > 0;
     return open;
   })();

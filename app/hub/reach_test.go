@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,6 +33,11 @@ func TestReach_StartsAServerAndTakesTheOldOneAway(t *testing.T) {
 	old := r.page()
 
 	r.Version = "two"
+	code, _ := get(t, strings.Replace(old, "/?", "/api/update?begun=1&", 1))
+	require.Equal(t, http.StatusOK, code)
+	require.NoError(t, reach())
+	assert.Equal(t, 1, starts, "the user is in the middle of something")
+	get(t, strings.Replace(old, "/?", "/api/update?", 1))
 	require.NoError(t, reach())
 	assert.Equal(t, 2, starts)
 	require.NoError(t, <-ended)

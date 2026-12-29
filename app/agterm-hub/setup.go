@@ -6,30 +6,34 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/umputun/agterm-hub/app/agterm"
 	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/hub"
 	"github.com/umputun/agterm-hub/app/setup"
+	"github.com/umputun/agterm-hub/app/updates"
 )
 
-func (p place) installer(key string) (*setup.Setup, error) {
+func (p place) installer(key string) (*setup.Setup, *config.Config, error) {
 	cfg, err := config.Load(p.config)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // it says what it did
+		return nil, nil, err //nolint:wrapcheck // it says what it did
 	}
-	return p.setupWith(cfg, key, p.socket), nil
+	return p.setupWith(cfg, key, p.socket), cfg, nil
 }
 
 func (p place) setupWith(cfg *config.Config, key, socket string) *setup.Setup {
-	return setup.New(setup.Params{Folder: p.state, Home: p.home, Program: p.program, Key: key, Socket: socket, Settings: cfg.Settings,
-		Agterm: agterm.New(socket)})
+	return setup.New(setup.Params{Folder: p.state, Home: p.home, Version: updates.Release(revision), Program: p.program, Key: key, Socket: socket,
+		Settings: cfg.Settings, Agterm: agterm.New(socket)})
 }
 
 // setup shows what changes, asks, and then does it.
 func (p place) setup(ctx context.Context, key string, yes, remove bool, stdin io.Reader, stdout io.Writer) (string, error) {
-	s, err := p.installer(key)
+	s, _, err := p.installer(key)
 	if err != nil {
 		return "", err
 	}
@@ -74,8 +78,29 @@ func (p place) setup(ctx context.Context, key string, yes, remove bool, stdin io
 	return "Done. Start open Claude sessions again, so that they get the plugin. `agterm-hub doctor` checks all of it.", nil
 }
 
+// ownTexts says which texts of the user stand in place of a built-in one that has changed since.
+func ownTexts(o *config.Origins) []setup.Check {
+	drifts := o.Drifts()
+	var res []setup.Check
+	for _, t := range o.Texts() {
+		if !t.Own {
+			continue
+		}
+		c := setup.Check{Name: "Your " + t.Name, State: setup.OK, Found: "your own one, and the built-in one has not changed since"}
+		if d, ok := drifts[t.Name]; ok {
+			c.State = setup.Warn
+			c.Found = "your own one, and the built-in one has changed since " + time.Unix(int64(d.Since), 0).Format("2 January 2006")
+			c.Do = "Take over what you want of it, and save yours in the settings of the page to end this note.\n" + d.Diff
+		} else if !o.Known(t.Name) {
+			c.Found = "your own one. What it was made from is not known, so changes of the built-in one count from the next start of the server"
+		}
+		res = append(res, c)
+	}
+	return res
+}
+
 func (p place) doctor(ctx context.Context) (string, error) {
-	s, err := p.installer("")
+	s, cfg, err := p.installer("")
 	if err != nil {
 		return "", err
 	}
@@ -85,10 +110,10 @@ func (p place) doctor(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, c := range append(s.Doctor(ctx), lists...) {
+	for _, c := range slices.Concat(s.Doctor(ctx), ownTexts(cfg.Origins(filepath.Join(p.state, hub.Origins))), lists) {
 		_, _ = fmt.Fprintf(&res, "%-5s %s: %s\n", c.State, c.Name, c.Found)
 		if c.Do != "" {
-			_, _ = fmt.Fprintf(&res, "      %s\n", c.Do)
+			_, _ = fmt.Fprintf(&res, "      %s\n", strings.ReplaceAll(c.Do, "\n", "\n      "))
 		}
 		if c.State == setup.Fail {
 			failed++

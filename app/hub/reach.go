@@ -15,8 +15,8 @@ const (
 	reachStep = 50 * time.Millisecond
 )
 
-// Reach makes sure that a server of this version answers for a state folder. It has one of another version end, and
-// calls start, which must not wait for the new one.
+// Reach makes sure that a server answers for a state folder. It has one of another version end, unless something is on
+// its way there, and calls start, which must not wait for the new one.
 func Reach(ctx context.Context, folder, own string, start func() error) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*startTime)
 	defer cancel()
@@ -28,6 +28,10 @@ func Reach(ctx context.Context, folder, own string, start func() error) error {
 		case err == nil && there == own:
 			return nil
 		case err == nil:
+			// one from before that question does not know it
+			if at, e := say(ctx, folder, busy); e == nil && at == "true" {
+				return nil
+			}
 			if err = Stop(ctx, folder); err != nil {
 				return err
 			}

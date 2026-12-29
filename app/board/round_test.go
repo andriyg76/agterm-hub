@@ -65,6 +65,19 @@ func TestWindow_ARoundThatFailsIsTriedAgain(t *testing.T) {
 	})
 }
 
+func TestWindow_IsAtWorkUntilItsJobsAreDone(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		for _, end := range []func(){func() {}, func() { panic("broken") }} {
+			goes := make(chan struct{})
+			b.job(func() { <-goes; end() })
+			assert.True(t, b.AtWork())
+			close(goes)
+			b.Wait()
+			assert.False(t, b.AtWork())
+		}
+	})
+}
+
 func TestWindow_APanicIsARoundThatFailed(t *testing.T) {
 	inWindow(t, func(b *bench) {
 		b.task("fix the lexer")

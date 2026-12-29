@@ -3,6 +3,7 @@ package hooks
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"os/signal"
@@ -14,9 +15,10 @@ import (
 
 const (
 	dialTime  = time.Second
-	replyTime = 3 * time.Second // for a hook that its session waits for
-	pauseMax  = 5 * time.Second // between two tries of a waiter
-	payloads  = 64 << 20        // of what Claude Code gives a hook, in bytes
+	replyTime = 3 * time.Second  // for a hook that its session waits for
+	pauseMax  = 5 * time.Second  // between two tries of a waiter
+	nextTime  = 30 * time.Second // for the next server to start, for a question
+	payloads  = 64 << 20         // of what Claude Code gives a hook, in bytes
 )
 
 // Env is what the process of a hook knows of its session, from its arguments and the environment that Claude Code and
@@ -43,6 +45,7 @@ type client struct {
 	stdout, stderr io.Writer
 	parent         int
 	pause, look    time.Duration // the first pause between two tries, and between two looks at Claude
+	next           time.Duration // for another server to come
 }
 
 // Run is a hook process from start to end and returns its exit code. Any error is 0 with no output: nothing that goes
@@ -55,7 +58,7 @@ func Run(ctx context.Context, socket string, stdin io.Reader, env Env, stdout, s
 	at := float64(time.Now().UnixMicro()) / 1e6
 	// a closed pipe has to be an error of the write, or the server could not be told
 	signal.Ignore(syscall.SIGPIPE)
-	c := &client{Env: env, socket: socket, stdout: stdout, stderr: stderr, parent: env.Parent(), pause: 250 * time.Millisecond, look: time.Second}
+	c := &client{Env: env, socket: socket, stdout: stdout, stderr: stderr, parent: env.Parent(), pause: 250 * time.Millisecond, look: time.Second, next: nextTime}
 	return c.run(ctx, stdin, at)
 }
 
@@ -80,8 +83,11 @@ func (c *client) run(ctx context.Context, stdin io.Reader, at float64) int {
 	if err != nil {
 		return 0
 	}
+	if c.Hook == Permission && in.Tool == toolAsk {
+		return c.question(ctx, request)
+	}
 	if c.Hook != Wait {
-		code, _ := c.ask(ctx, request, c.Hook == Permission && in.Tool == toolAsk)
+		code, _ := c.ask(ctx, request, false)
 		return code
 	}
 	// one waits for days beside each idle session
@@ -101,6 +107,27 @@ func (c *client) run(ctx context.Context, stdin io.Reader, at float64) int {
 		}
 		pause = min(2*pause, pauseMax)
 	}
+}
+
+// question waits for the answer to a question dialog. The next server holds it again when this one ends, as it does for
+// a new version. Without any hub it is left to the dialog.
+func (c *client) question(ctx context.Context, request []byte) int {
+	code, err := c.ask(ctx, request, true)
+	if absent(err) {
+		return 0
+	}
+	for lost := time.Now(); err != nil && time.Since(lost) < c.next && c.rest(ctx, c.pause); {
+		if code, err = c.ask(ctx, request, true); !absent(err) {
+			lost = time.Now()
+		}
+	}
+	return code
+}
+
+// absent tells whether an error is that no server was there to take the request.
+func absent(err error) bool {
+	op, ok := errors.AsType[*net.OpError](err)
+	return ok && op.Op == "dial"
 }
 
 // approve allows a shell command that is one call of the hub. It says nothing of any other, which then goes its usual way.

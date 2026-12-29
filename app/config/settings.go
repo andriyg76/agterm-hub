@@ -51,6 +51,8 @@ type Settings struct {
 	JevKeyFile   string   `set:"jev-key-file" group:"GitHub and GitLab" title:"Key for jev" about:"Path of a file that holds the key and nothing else. jev can be chosen as a judge once the file is there."`
 	HiddenFolder string   `set:"hidden-folder" group:"GitHub and GitLab" title:"Hidden items in" about:"Path of a folder where what you hide at GitHub is kept, one file for each repo, shared with other tools. Empty to keep it in the hub."`
 
+	LookForUpdates bool `set:"look-for-updates" group:"Updates" title:"Look for a new version" default:"true" about:"Asks GitHub once a day for the latest release of agterm-hub. The request says nothing of you or this Mac."`
+
 	Summaries    bool   `set:"summaries" group:"Reviews" title:"Say what a review is about" default:"true" about:"A Claude without tools writes one or two sentences on the card of a review and of a long command. A draft can only be approved on its card with them."`
 	SummaryModel string `set:"summary-model" group:"Reviews" title:"Model" default:"sonnet" about:"Model that writes them. Empty for the default of the command."`
 }

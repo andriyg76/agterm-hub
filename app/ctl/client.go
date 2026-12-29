@@ -48,6 +48,8 @@ func Run(ctx context.Context, socket string, r Request) (string, error) {
 		return "", fmt.Errorf("agterm-hub gave no answer to %s: %w", r.Name, err)
 	}
 	switch {
+	case res.Away:
+		return "", ErrNoServer
 	case res.Refused:
 		return "", store.RefusedError(res.Error)
 	case res.Error != "":

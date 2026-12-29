@@ -47,6 +47,8 @@ func TestRun_ACommandAndItsAnswer(t *testing.T) {
 		switch r.Name {
 		case "refuse":
 			return "", store.RefusedError("not now")
+		case "away":
+			return "", ctl.ErrNoServer
 		case "fail":
 			return "", errors.New("broken")
 		case "panic":
@@ -65,6 +67,8 @@ func TestRun_ACommandAndItsAnswer(t *testing.T) {
 	assert.Equal(t, store.RefusedError("not now"), err)
 	_, err = ctl.Run(t.Context(), socket, ctl.Request{Name: "fail"})
 	require.EqualError(t, err, "broken")
+	_, err = ctl.Run(t.Context(), socket, ctl.Request{Name: "away"})
+	require.ErrorIs(t, err, ctl.ErrNoServer)
 	_, err = ctl.Run(t.Context(), socket, ctl.Request{Name: "panic"})
 	require.EqualError(t, err, "panic failed: oh")
 

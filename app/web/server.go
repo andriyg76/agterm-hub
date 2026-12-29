@@ -136,17 +136,26 @@ type items interface {
 	SeeItem(ctx context.Context, item int64, changed string) error
 }
 
+// Params are what a Server works with.
+type Params struct {
+	Windows     Windows
+	Page        *Page
+	Preferences Preferences
+	Updates     Updates
+}
+
 // Server is the one HTTP server of all windows.
 type Server struct {
 	windows Windows
 	page    *Page
 	prefs   Preferences
+	updates Updates
 	http    *http.Server
 }
 
 // New makes a server that is not started yet.
-func New(windows Windows, page *Page, prefs Preferences) *Server {
-	s := &Server{windows: windows, page: page, prefs: prefs}
+func New(p Params) *Server {
+	s := &Server{windows: p.Windows, page: p.Page, prefs: p.Preferences, updates: p.Updates}
 	s.http = &http.Server{Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	return s
 }
@@ -174,6 +183,7 @@ func (s *Server) routes() http.Handler {
 	r.NotFoundHandler(func(w http.ResponseWriter, _ *http.Request) { s.fail(w, http.StatusNotFound, errors.New("not found")) })
 	r.HandleFunc("GET /{$}", s.home)
 	r.Mount("/api").Route(func(r *routegroup.Bundle) {
+		r.Use(s.entered)
 		s.readRoutes(r)
 		s.textRoutes(r)
 		s.taskRoutes(r)
@@ -182,6 +192,7 @@ func (s *Server) routes() http.Handler {
 		s.itemRoutes(r)
 		s.settingRoutes(r)
 		s.startRoutes(r)
+		s.updateRoutes(r)
 	})
 	return r
 }

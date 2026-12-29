@@ -83,7 +83,9 @@ func TestSetup_DoctorSaysWhatIsMissing(t *testing.T) {
 			d.settings.Claude, d.claudes[dir] = []string{"claude=" + dir}, &claudeState{}
 		}, "agterm’s status hooks", Warn, "not installed", "copy the hooks"},
 		{"no skill", func(d *desk) { require.NoError(d.t, os.Remove(skill(d))) }, "Skill", Warn, "not installed", "agterm-hub setup"},
-		{"an old skill", func(d *desk) { d.put(skill(d), "old "+skillMarker) }, "Skill", Warn, "older", "agterm-hub setup"},
+		{"an old skill", func(d *desk) { d.ages(skill(d)) }, "Skill", Warn, "older", "agterm-hub setup"},
+		{"a skill the user changed", func(d *desk) { d.put(skill(d), "mine "+skillMarker) }, "Skill", OK, "changes of your own", ""},
+		{"a hook the user changed", func(d *desk) { d.put(d.pluginPaths()[2][0], "{}"); d.Program += "-2" }, "/", Warn, "changed by you", "Delete it"},
 		{"another skill", func(d *desk) { d.put(skill(d), "mine") }, "Skill", Warn, "another skill", "Rename"},
 		{"no key", func(d *desk) { d.put(filepath.Join(d.conf, keymapFile), starterKeymap) }, "Key", Warn, "not installed", "agterm-hub setup"},
 		{"a key turned off", func(d *desk) { conf(d, keymapFile, off) }, "Key", Warn, "turned off", "#"},

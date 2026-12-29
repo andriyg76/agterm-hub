@@ -51,7 +51,8 @@ func NewPage(agtermSettings string, settings func() Settings) (*Page, error) {
 	}
 	// the browser runs only scripts with the nonce of the load. The libraries come later, with no tag of their own
 	html := strings.ReplaceAll(string(data), "<script>", `<script nonce="`+noncePlace+`">`)
-	for name, parts := range map[string][]string{"SETTINGS_STYLE": {"settings.css", "start.css"}, "SETTINGS_SCREEN": {"settings.js", "forges.js", "start.js"}} {
+	for name, parts := range map[string][]string{"SETTINGS_STYLE": {"settings.css", "start.css", "updates.css"},
+		"SETTINGS_SCREEN": {"settings.js", "forges.js", "start.js", "updates.js"}} {
 		if strings.Count(html, "/*__"+name+"__*/") != 1 {
 			return nil, errors.New("the page has no single place for " + name)
 		}

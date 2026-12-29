@@ -21,6 +21,9 @@ import (
 //			DirFunc: func() string {
 //				panic("mock out the Dir method")
 //			},
+//			DriftsFunc: func() map[string]config.Drift {
+//				panic("mock out the Drifts method")
+//			},
 //			OptionsFunc: func() []config.Option {
 //				panic("mock out the Options method")
 //			},
@@ -55,6 +58,9 @@ type PreferencesMock struct {
 	// DirFunc mocks the Dir method.
 	DirFunc func() string
 
+	// DriftsFunc mocks the Drifts method.
+	DriftsFunc func() map[string]config.Drift
+
 	// OptionsFunc mocks the Options method.
 	OptionsFunc func() []config.Option
 
@@ -85,6 +91,9 @@ type PreferencesMock struct {
 		}
 		// Dir holds details about calls to the Dir method.
 		Dir []struct {
+		}
+		// Drifts holds details about calls to the Drifts method.
+		Drifts []struct {
 		}
 		// Options holds details about calls to the Options method.
 		Options []struct {
@@ -120,6 +129,7 @@ type PreferencesMock struct {
 	}
 	lockBuiltin  sync.RWMutex
 	lockDir      sync.RWMutex
+	lockDrifts   sync.RWMutex
 	lockOptions  sync.RWMutex
 	lockProblems sync.RWMutex
 	lockReload   sync.RWMutex
@@ -185,6 +195,33 @@ func (mock *PreferencesMock) DirCalls() []struct {
 	mock.lockDir.RLock()
 	calls = mock.calls.Dir
 	mock.lockDir.RUnlock()
+	return calls
+}
+
+// Drifts calls DriftsFunc.
+func (mock *PreferencesMock) Drifts() map[string]config.Drift {
+	if mock.DriftsFunc == nil {
+		panic("PreferencesMock.DriftsFunc: method is nil but Preferences.Drifts was just called")
+	}
+	callInfo := struct {
+	}{}
+	mock.lockDrifts.Lock()
+	mock.calls.Drifts = append(mock.calls.Drifts, callInfo)
+	mock.lockDrifts.Unlock()
+	return mock.DriftsFunc()
+}
+
+// DriftsCalls gets all the calls that were made to Drifts.
+// Check the length with:
+//
+//	len(mockedPreferences.DriftsCalls())
+func (mock *PreferencesMock) DriftsCalls() []struct {
+} {
+	var calls []struct {
+	}
+	mock.lockDrifts.RLock()
+	calls = mock.calls.Drifts
+	mock.lockDrifts.RUnlock()
 	return calls
 }
 

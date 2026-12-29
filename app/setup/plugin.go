@@ -19,7 +19,11 @@ import (
 // name is that of the plugin, its marketplace, the skill and the command in agterm's palette.
 const name = "agterm-hub"
 
-const pluginID = name + "@" + name
+const (
+	pluginID   = name + "@" + name
+	pluginFile = "plugin.json"
+	editedWhy  = "It is not as setup wrote it, so it stays as it is. Delete it and run setup again for the one of this program."
+)
 
 // aboutPlugin stands at all it takes to add the plugin, which the page shows as one step.
 const aboutPlugin = "A plugin for Claude Code, whose hooks connect your sessions with the page."
@@ -70,7 +74,7 @@ func (s *Setup) pluginPaths() [][2]string {
 	in := filepath.Join(s.pluginFolder(), name)
 	return [][2]string{
 		{filepath.Join(s.pluginFolder(), ".claude-plugin", "marketplace.json"), "marketplace.json"},
-		{filepath.Join(in, ".claude-plugin", "plugin.json"), "plugin.json"},
+		{filepath.Join(in, ".claude-plugin", pluginFile), pluginFile},
 		{filepath.Join(in, "hooks", "hooks.json"), "hooks.json"},
 		{filepath.Join(in, "skills", name, skillFile), skillFile},
 	}
@@ -78,7 +82,7 @@ func (s *Setup) pluginPaths() [][2]string {
 
 // written is the version of the plugin on disk, "" when it has none that can be read.
 func (s *Setup) written() string {
-	data, err := os.ReadFile(filepath.Join(s.pluginFolder(), name, ".claude-plugin", "plugin.json"))
+	data, err := os.ReadFile(filepath.Join(s.pluginFolder(), name, ".claude-plugin", pluginFile))
 	if err != nil {
 		return ""
 	}
@@ -94,19 +98,35 @@ func (s *Setup) written() string {
 // pluginFiles are the files that have to be written and the version they have then. Claude Code copies a plugin by its
 // version, so any changed file needs a new one. The time makes it higher than all before, also after the state folder
 // was deleted.
-func (s *Setup) pluginFiles() ([]Change, string, error) {
+//
+// One that the user has changed is left alone, but for the one that has the version, or Claude Code
+// would not take the others.
+func (s *Setup) pluginFiles(r *receipt) ([]Change, string, error) {
 	version := s.written()
 	same := version != ""
+	var res []Change
+	var own [][2]string
 	for _, p := range s.pluginPaths() {
 		text, err := s.fill(p[1], version)
 		if err != nil {
 			return nil, "", err
 		}
+		if p[1] != pluginFile && r.edited(p[0], text) {
+			res = append(res, Change{Kind: Leave, Path: p[0], Text: text, About: editedWhy})
+			continue
+		}
+		own = append(own, p)
 		old, err := os.ReadFile(p[0])
 		same = same && err == nil && string(old) == text
 	}
 	if same {
-		return nil, version, nil
+		// a receipt can be from before the sums, or lost
+		for _, p := range own {
+			if text, err := s.fill(p[1], version); err == nil {
+				r.wrote(p[0], text)
+			}
+		}
+		return res, version, nil
 	}
 	patch := s.Now().Unix()
 	if old := numbers(version); len(old) == 3 {
@@ -114,15 +134,19 @@ func (s *Setup) pluginFiles() ([]Change, string, error) {
 		patch = max(patch, int64(old[2])+1)
 	}
 	version = fmt.Sprintf("1.0.%d", patch)
-	res := make([]Change, 0, len(s.pluginPaths()))
-	for _, p := range s.pluginPaths() {
+	for _, p := range own {
 		text, err := s.fill(p[1], version)
 		if err != nil {
 			return nil, "", err
 		}
+		r.wrote(p[0], text)
 		res = append(res, Change{Kind: Write, Path: p[0], Text: text, About: aboutPlugin})
 	}
 	return res, version, nil
+}
+
+func writes(changes []Change) bool {
+	return slices.ContainsFunc(changes, func(c Change) bool { return c.Kind == Write })
 }
 
 // installed is what one config folder of Claude Code has of the hub.
@@ -259,11 +283,11 @@ func (s *Setup) planPlugin(ctx context.Context, r *receipt) ([]Change, error) {
 	if claude == "" {
 		return leave(s.configPath(""), "Claude Code was not found, so it gets no plugin. Install it, then run setup again."), nil
 	}
-	res, version, err := s.pluginFiles()
+	res, version, err := s.pluginFiles(r)
 	if err != nil {
 		return nil, err
 	}
-	renewed := len(res) > 0
+	renewed := writes(res)
 	for _, config := range s.configs() {
 		skip := func(why string) { res = append(res, leave(s.configPath(config), why)...) }
 		if config != "" && !isFolder(config) {

@@ -191,6 +191,15 @@ func (d *desk) install() {
 	require.NoError(d.t, d.Apply(d.t.Context(), plan))
 }
 
+// ages gives a file of the hub a text that an older program wrote.
+func (d *desk) ages(path string) {
+	d.t.Helper()
+	d.put(path, "old "+skillMarker)
+	r := d.receipt()
+	r.Sums[path] = []string{sum(d.text(path))}
+	d.put(d.receiptPath(), r.text())
+}
+
 func (d *desk) all() map[string]string {
 	d.t.Helper()
 	res := map[string]string{}
@@ -377,7 +386,7 @@ func TestSetup_OutdatedAndRenewed(t *testing.T) {
 	_, err = d.Outdated(t.Context())
 	require.Error(t, err)
 
-	d.put(filepath.Join(d.Home, ".codex", "skills", name, skillFile), "old "+skillMarker)
+	d.ages(filepath.Join(d.Home, ".codex", "skills", name, skillFile))
 	assert.True(t, outdated())
 }
 

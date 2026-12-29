@@ -18,7 +18,7 @@ func TestPreferences_JevIsOfferedOnceItHasAKey(t *testing.T) {
 	t.Setenv("HOME", home)
 	cfg, err := config.Load(t.TempDir())
 	require.NoError(t, err)
-	p := preferences{cfg, words.New(cfg, "/bin/agterm-hub")}
+	p := preferences{cfg.Origins(t.TempDir()), words.New(cfg, "/bin/agterm-hub"), func() {}}
 	offers := func() (res []string) {
 		for _, o := range p.Options() {
 			if slices.Contains(o.Choices, "jev") {
@@ -45,7 +45,7 @@ func TestPreferences_JevIsOfferedOnceItHasAKey(t *testing.T) {
 func TestPreferences_ATextWithAnErrorIsNotTaken(t *testing.T) {
 	cfg, err := config.Load(t.TempDir())
 	require.NoError(t, err)
-	p := preferences{cfg, words.New(cfg, "/bin/agterm-hub")}
+	p := preferences{cfg.Origins(t.TempDir()), words.New(cfg, "/bin/agterm-hub"), func() {}}
 	for name, text := range map[string]string{
 		"texts/report.md": "{{.Nobody}}", "texts/judge-github.md": "{{.User}}", "texts/judge-gitlab.md": "{{", "texts/judge-jev.yaml": "questions: {}",
 	} {

@@ -14,7 +14,7 @@ import (
 func TestSetup_PluginFiles(t *testing.T) {
 	d := newDesk(t)
 	d.Program = "/Users/a user/it's/agterm-hub"
-	plan, version, err := d.pluginFiles()
+	plan, version, err := d.pluginFiles(&receipt{})
 	require.NoError(t, err)
 	assert.Equal(t, "1.0.1000000", version)
 	require.Len(t, plan, 4)
@@ -71,13 +71,12 @@ func TestSetup_PluginVersionAlwaysRises(t *testing.T) {
 	// regression: Claude Code keeps its old copy when changed files have a version it knows
 	d := newDesk(t)
 	d.install()
-	hooks := d.pluginPaths()[2][0]
 	for _, tt := range []struct {
 		now  int64
 		want string
 	}{{1_000_000, "1.0.1000001"}, {900_000, "1.0.1000002"}, {2_000_000, "1.0.2000000"}} {
 		d.now = time.Unix(tt.now, 0)
-		d.put(hooks, "changed")
+		d.Program += "-2"
 		d.install()
 		assert.Equal(t, tt.want, d.written())
 		assert.Equal(t, tt.want, d.claudes[""].version)

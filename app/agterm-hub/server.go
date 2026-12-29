@@ -21,7 +21,9 @@ const (
 	logMax    = 10 << 20 // bytes, from which the log is begun anew
 	shellTime = 5 * time.Second
 	pathMark  = "AGTERM-HUB-PATH"
-	usual     = "/opt/homebrew/bin:/usr/local/bin" // for a shell that does not say its own
+	// settled says that the PATH is that of the user already: a shell can take longer than a report waits for a server
+	settled = "AGTERM_HUB_PATH_SETTLED"
+	usual   = "/opt/homebrew/bin:/usr/local/bin" // for a shell that does not say its own
 )
 
 func (p place) serve(ctx context.Context) error {
@@ -30,8 +32,17 @@ func (p place) serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_ = os.Setenv("PATH", joined(loginPath(ctx, os.Getenv("SHELL")), os.Getenv("PATH"), usual, filepath.Join(p.home, ".local", "bin")))
-	return hub.Run(ctx, params) //nolint:wrapcheck // for the user
+	if os.Getenv(settled) == "" {
+		_ = os.Setenv("PATH", joined(loginPath(ctx, os.Getenv("SHELL")), os.Getenv("PATH"), usual, filepath.Join(p.home, ".local", "bin")))
+	}
+	_ = os.Unsetenv(settled)
+	if err = hub.Run(ctx, params); !errors.Is(err, hub.ErrNewer) {
+		return err //nolint:wrapcheck // for the user
+	}
+	log.Printf("[INFO] the server goes on as the new version: %v", err)
+	// in this very process, so that there are never two servers
+	err = syscall.Exec(p.program, []string{p.program, "server"}, append(os.Environ(), settled+"=1")) //nolint:gosec // the path of this program
+	return fmt.Errorf("start the new version: %w", err)
 }
 
 // open puts the page into the window that this runs in.
