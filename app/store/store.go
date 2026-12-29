@@ -28,6 +28,11 @@ const lockWait = 5 * time.Second
 // ErrNewer is a record that a later version of the program wrote.
 var ErrNewer = errors.New("the record was written by a newer version of agterm-hub")
 
+// ErrNotFound is a task, a line or anything else that the record does not have.
+var ErrNotFound = errors.New("not in the record")
+
+var errReadOnly = errors.New("the record is open to read alone")
+
 // Store reads and writes the record. One process has one, and it is the only writer.
 type Store struct {
 	machine string
@@ -35,6 +40,8 @@ type Store struct {
 	read    *sqlx.DB
 	rev     atomic.Uint64
 	now     func() float64
+	claims  *claims
+	kept    kept
 }
 
 // Open opens the record, makes it when there is none and brings an older one up to date.
@@ -54,7 +61,7 @@ func Open(ctx context.Context, path, machine string) (*Store, error) {
 		return nil, fmt.Errorf("create the record: %w", err)
 	}
 
-	res := &Store{machine: machine, now: Now}
+	res := &Store{machine: machine, now: Now, claims: newClaims()}
 	if res.write, err = connect(path, "_txlock=immediate"); err != nil {
 		return nil, err
 	}
@@ -81,7 +88,7 @@ func OpenReadOnly(ctx context.Context, path string) (*Store, error) {
 	if version != len(versions) {
 		return nil, errors.Join(fmt.Errorf("the record has version %d and this program reads %d", version, len(versions)), db.Close())
 	}
-	return &Store{read: db, now: Now}, nil
+	return &Store{read: db, now: Now, claims: newClaims()}, nil
 }
 
 // Close closes the record.
@@ -107,42 +114,97 @@ func (s *Store) Machine() string { return s.machine }
 // Now is the present time as the record keeps it.
 func Now() float64 { return float64(time.Now().UnixMicro()) / 1e6 }
 
-// tx runs fn in one write transaction, which holds the lock from its start, so what fn reads stays true.
-func (s *Store) tx(ctx context.Context, fn func(tx *sqlx.Tx) error) error {
-	tx, err := s.write.BeginTxx(ctx, nil)
+// tx runs fn in one write transaction, which holds the lock from its start, so what fn reads stays true. fn can run
+// again: a write that would take back a text a hook is showing right now waits until that hook is done.
+// What fn refuses is returned as it is, for the user or a session to read.
+func (s *Store) tx(ctx context.Context, what string, fn func(c *conn) error) error {
+	if s.write == nil {
+		return fmt.Errorf("%s: %w", what, errReadOnly)
+	}
+	for {
+		c := s.conn(ctx)
+		err := s.attempt(c, fn)
+		if err == nil {
+			return nil
+		}
+		if refused, ok := errors.AsType[RefusedError](err); ok {
+			return refused
+		}
+		if !errors.Is(err, errShown) {
+			return fmt.Errorf("%s: %w", what, err)
+		}
+		select {
+		case <-c.freed:
+		case <-ctx.Done():
+			return fmt.Errorf("%s: %w", what, ctx.Err())
+		}
+	}
+}
+
+func (s *Store) attempt(c *conn, fn func(c *conn) error) error {
+	tx, err := s.write.BeginTxx(c.ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin a write: %w", err)
 	}
-	if err = fn(tx); err != nil {
-		return errors.Join(err, tx.Rollback())
+	// after a commit it does nothing, and a panic of fn would else keep the only connection
+	defer func() { _ = tx.Rollback() }()
+	c.db = tx
+	err = fn(c)
+	if c.err != nil {
+		return c.err
+	}
+	if err != nil {
+		return err
 	}
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("commit a write: %w", err)
 	}
-	s.rev.Add(1)
+	if c.changed {
+		s.rev.Add(1)
+	}
 	return nil
+}
+
+// view runs fn on the record as it is at one moment.
+func (s *Store) view(ctx context.Context, what string, fn func(c *conn) error) error {
+	c := s.conn(ctx)
+	tx, err := s.read.BeginTxx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	c.db = tx
+	err = fn(c)
+	if c.err != nil {
+		err = c.err
+	}
+	if refused, ok := errors.AsType[RefusedError](err); ok {
+		return refused
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return nil
+}
+
+func (s *Store) conn(ctx context.Context) *conn {
+	return &conn{ctx: ctx, machine: s.machine, now: s.now, claims: s.claims}
 }
 
 func (s *Store) upgrade(ctx context.Context) error {
 	if _, err := s.write.ExecContext(ctx, "PRAGMA journal_mode=WAL"); err != nil {
 		return fmt.Errorf("set the journal of the record: %w", err)
 	}
-	return s.tx(ctx, func(tx *sqlx.Tx) error {
+	return s.tx(ctx, "bring the record up to date", func(c *conn) error {
 		var version int
-		if err := tx.GetContext(ctx, &version, "PRAGMA user_version"); err != nil {
-			return fmt.Errorf("read the version of the record: %w", err)
-		}
+		c.one(&version, "PRAGMA user_version")
 		if version > len(versions) {
 			return ErrNewer
 		}
 		for _, script := range versions[version:] {
-			if _, err := tx.ExecContext(ctx, script); err != nil {
-				return fmt.Errorf("upgrade the record: %w", err)
-			}
+			c.exec(script)
 		}
-		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", len(versions))); err != nil {
-			return fmt.Errorf("set the version of the record: %w", err)
-		}
+		c.exec(fmt.Sprintf("PRAGMA user_version=%d", len(versions)))
 		return nil
 	})
 }

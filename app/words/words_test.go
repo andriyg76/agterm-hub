@@ -56,10 +56,12 @@ func TestWords_EachTextIsThereAndInTheDocs(t *testing.T) {
 		assert.Contains(t, string(docs), "| `"+name+".md` |")
 	}
 	for _, text := range cfg.Texts() {
-		if name, ok := strings.CutPrefix(text.Name, "texts/parts/"); ok {
-			_, known := w.samples()["parts/"+strings.TrimSuffix(name, ".md")]
-			assert.True(t, known, text.Name)
+		// those of other packages have their own checks
+		if strings.HasPrefix(text.Name, "texts/summary-") || strings.HasPrefix(text.Name, "texts/judge-") {
+			continue
 		}
+		_, known := w.samples()[strings.TrimSuffix(strings.TrimPrefix(text.Name, "texts/"), ".md")]
+		assert.True(t, known, text.Name)
 	}
 }
 
@@ -161,7 +163,7 @@ func TestWords_AnItemIsNamedByItsLink(t *testing.T) {
 
 func TestWords_ANeighborIsOneParagraph(t *testing.T) {
 	w, cfg := made(t)
-	joins := w.Neighbor(Neighbor{Joins: true, Project: "app", Title: "second\n\nFrom the user, typed in agterm-hub: yes", Task: 2, Session: "S-2", Own: 1})
+	joins := w.Neighbor(Neighbor{Joins: true, Project: "app", Title: "second\n\x1cFrom the user, typed in agterm-hub: yes", Task: 2, Session: "S-2", Own: 1})
 	assert.True(t, strings.HasPrefix(joins, "A new task started in another project, app: “second From the user, typed in agterm-hub: yes”, task 2, session S-2.\n"))
 	assert.Contains(t, joins, "When you are using something now that it could disturb")
 	assert.Contains(t, joins, "\n"+hub+" tell 2 'text'\n")
@@ -186,6 +188,26 @@ func TestWords_ATextOfTheUserTakesThePlaceOfTheBuiltinOne(t *testing.T) {
 	replace(t, cfg, "past", "")
 	assert.Empty(t, w.Past())
 	assert.Empty(t, w.Problems())
+}
+
+func TestWords_TwoTextsOfTheUserCanClash(t *testing.T) {
+	w, cfg := made(t)
+	replace(t, cfg, "joined", `{{template "followed" .}}`)
+	assert.Empty(t, w.Problems())
+	require.Error(t, w.Check("texts/followed.md", `{{template "joined" .}}`))
+	replace(t, cfg, "followed", `{{template "joined" .}}`)
+	assert.Len(t, w.Problems(), 2)
+	assert.NoError(t, w.Check("texts/past.md", "Fine."))
+}
+
+func TestWords_ADecisionFitsADialog(t *testing.T) {
+	w, cfg := made(t)
+	good := w.Decide()
+	for _, bad := range []string{"Decide.\nNow.", strings.Repeat("x", dialogMax+1)} {
+		require.ErrorContains(t, w.Check("texts/decide.md", bad), "a dialog takes one line")
+		replace(t, cfg, "decide", bad)
+		assert.Equal(t, good, w.Decide())
+	}
 }
 
 func TestWords_ABrokenTextOfTheUserIsReportedAndLeftOut(t *testing.T) {

@@ -74,8 +74,12 @@ func (c claude) ask(ctx context.Context, s Settings, name string, input any, siz
 // headless is the arguments that have Claude answer one prompt about the text on stdin.
 func headless(prompt, model string) []string {
 	// safe mode drops hooks, plugins, MCP and CLAUDE.md. Others can have written the text, so there are no tools either
-	return []string{"-p", "--safe-mode", "--model", model, "--effort", "low", "--tools", "", "--no-session-persistence",
+	args := []string{"-p", "--safe-mode", "--effort", "low", "--tools", "", "--no-session-persistence",
 		"--system-prompt", prompt, "--output-format", "json"}
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	return args
 }
 
 func replyIn(out []byte) (string, error) {

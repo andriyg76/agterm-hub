@@ -1,0 +1,183 @@
+package store
+
+import (
+	"encoding/json"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// NeverStarted is the conversation of a task whose Claude did not start.
+const NeverStarted = "never started"
+
+// starting stands, with the line of that start, where a text keeps its conversation as long as the task has none.
+const starting = "starting "
+
+// Had is the session and the conversation a task left at a line that says it went on in a new one, both empty at any
+// other line.
+func (e Entry) Had() (session, conversation string) {
+	if e.Author != AuthorServer || e.Kind != KindRenewed && e.Text != TextRestarted {
+		return "", ""
+	}
+	session, conversation, _ = strings.Cut(e.Context, " ")
+	return session, conversation
+}
+
+// Ended is when a turn without a report ended, 0 for any other line.
+func (e Entry) Ended() float64 {
+	if e.Kind != KindTurn {
+		return 0
+	}
+	res, _ := strconv.ParseFloat(e.Context, 64)
+	return res
+}
+
+// began is the line a task's present work started from: the text the user last continued the finished task with, else
+// its first line.
+func began(lines []Entry) Entry {
+	if len(lines) == 0 {
+		return Entry{}
+	}
+	for _, e := range slices.Backward(lines) {
+		if e.Kind != KindRenewed {
+			continue
+		}
+		if i := slices.IndexFunc(lines, func(l Entry) bool { return l.ID == e.ReplyTo }); i >= 0 {
+			return lines[i]
+		}
+		break
+	}
+	return lines[0]
+}
+
+// Handed is the line that failed when a task's session never got its first text: that of the last start again, else
+// the text its present work began with. It takes all lines of the task, and with none it is empty.
+func Handed(lines []Entry) Entry {
+	start := began(lines)
+	for _, e := range slices.Backward(lines) {
+		if e.Author == AuthorServer && e.Text == TextRestarted && e.ID > start.ID {
+			return e
+		}
+	}
+	return start
+}
+
+// Worked is the last stage of work since the task's present work began, "" for none. A wait can come at any stage and is
+// none itself.
+func Worked(lines []Entry) string {
+	start := Handed(lines).ID
+	for _, e := range slices.Backward(lines) {
+		if e.Kind == KindStage && IsStage(e.Context) && e.ID > start {
+			return e.Context
+		}
+	}
+	return ""
+}
+
+// since is each line the user sent to the task's earlier session after the text its present work began with.
+func since(lines []Entry, first Entry) []string {
+	res := []string{}
+	for _, e := range lines {
+		if e.Author == AuthorUser && e.ID > first.ID && e.State == StateSettled {
+			res = append(res, textLines(e.Text)...)
+		}
+	}
+	return res
+}
+
+// starts is the first line of a task and each one from when on a new session was to come for it.
+func starts(lines []Entry) []Entry {
+	res := []Entry{}
+	for i, e := range lines {
+		if i == 0 || e.Author == AuthorServer && (e.Kind == KindRenewed && e.Context != "" || e.Text == TextRestarted) {
+			res = append(res, e)
+		}
+	}
+	return res
+}
+
+// ReopenOf is how a task that is paused, or went on after that, opens its conversation again. It is false once the task
+// was started anew.
+func ReopenOf(lines []Entry) (Reopen, bool) {
+	anew := starts(lines)
+	for _, e := range slices.Backward(lines) {
+		if slices.ContainsFunc(anew, func(s Entry) bool { return s.ID == e.ID }) {
+			return Reopen{}, false
+		}
+		if e.Kind == KindPaused || e.Kind == KindContinued {
+			var res Reopen
+			err := json.Unmarshal([]byte(e.Context), &res)
+			return res, err == nil
+		}
+	}
+	return Reopen{}, false
+}
+
+// leftSince is the first conversation a task left after that line, false for none. A start that names none left "".
+func leftSince(lines []Entry, entry int64) (string, bool) {
+	for i, e := range starts(lines) {
+		if i == 0 || e.ID <= entry {
+			continue
+		}
+		if _, left := e.Had(); e.Context == "" || left != "" && left != NeverStarted {
+			return left, true
+		}
+	}
+	return "", false
+}
+
+// HadLast is the task's conversation, or the one that is opened again for it, "" for a task that had none.
+func (t Task) HadLast(lines []Entry) string {
+	if t.Conversation != "" {
+		return t.Conversation
+	}
+	how, _ := ReopenOf(lines)
+	return how.Conversation
+}
+
+// BoundTo is what a text for the task keeps to say which conversation it is for: the task's own, the one that is opened
+// again after a pause, or the start that is to bring one.
+func (t Task) BoundTo(lines []Entry) string {
+	if t.Conversation != "" && t.Conversation != NeverStarted || len(lines) == 0 {
+		return t.Conversation
+	}
+	if how, ok := ReopenOf(lines); ok {
+		return how.Conversation
+	}
+	return starting + strconv.FormatInt(starts(lines)[len(starts(lines))-1].ID, 10)
+}
+
+// Fits is whether a text with this BoundTo is for the task as it is now.
+func (t Task) Fits(bound string, lines []Entry) bool {
+	if start, ok := strings.CutPrefix(bound, starting); ok {
+		id, err := strconv.ParseInt(start, 10, 64)
+		_, left := leftSince(lines, id)
+		return err == nil && !left
+	}
+	now := t.Conversation
+	if now == "" {
+		now = t.BoundTo(lines)
+	}
+	return bound != "" && bound == now
+}
+
+// Plan is the steps of the task, none for a task without a plan.
+func (t Task) Plan() Steps {
+	res := Steps{Items: []string{}}
+	if t.Steps != "" {
+		_ = json.Unmarshal([]byte(t.Steps), &res)
+	}
+	return res
+}
+
+func textLines(text string) []string {
+	if text == "" {
+		return []string{}
+	}
+	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+}
+
+func jsonOf(v any) string {
+	data, _ := json.Marshal(v) // of the plain types here it never fails
+	return string(data)
+}

@@ -25,6 +25,7 @@ const (
 	extension = ".md"
 	// filledMax ends a text that includes itself.
 	filledMax = 1 << 20
+	dialogMax = 500 // characters a dialog takes as an answer
 )
 
 // common are the placeholders every text has.
@@ -69,10 +70,10 @@ type Words struct {
 	told map[string]string // the last error logged for each text
 }
 
-// plain is a path no shell reads anything into. The tilde is left out, since quotes would take its meaning away.
+// plain is a path no shell reads anything into.
 var plain = regexp.MustCompile(`^[\w@%+=:,./-]+$`)
 
-// New takes the path of the running program, which the sessions call.
+// New takes the full path of the running program, which the sessions call.
 func New(cfg *config.Config, hub string) *Words {
 	if !plain.MatchString(hub) {
 		hub = "'" + strings.ReplaceAll(hub, "'", `'\''`) + "'"
@@ -125,7 +126,7 @@ func (w *Words) TypedItem(it Item) string { return w.fill("typed-item", itemText
 // Neighbor tells one task of another one. It is one paragraph, since a blank line reads as the start of other mail.
 func (w *Words) Neighbor(n Neighbor) string {
 	for _, field := range []*string{&n.Project, &n.Title, &n.Session} {
-		*field = strings.Join(strings.Fields(*field), " ")
+		*field = strings.Join(strings.Fields(breaks.Replace(*field)), " ")
 	}
 	return paragraph(w.fill("neighbor", neighborText{w.common(), n}))
 }
@@ -161,7 +162,17 @@ func (w *Words) Check(file, text string) error {
 	if !ok || path.Join(folder, name+extension) != file {
 		return nil
 	}
-	_, _, err := w.try(name, data, map[string]string{name: text})
+	if _, _, err := w.try(name, data, map[string]string{name: text}); err != nil {
+		return err
+	}
+	// it can still clash with the user's other texts, such as when two include each other
+	own := w.own()
+	delete(own, name)
+	if _, _, err := w.try(name, data, own); err != nil {
+		return nil //nolint:nilerr // that is the fault of another text
+	}
+	own[name] = text
+	_, _, err := w.try(name, data, own)
 	return err
 }
 
@@ -251,7 +262,11 @@ func (w *Words) try(name string, data any, own map[string]string) (res, bad stri
 		}
 		return "", bad, fmt.Errorf("fill %s: %w", name, err)
 	}
-	return strings.TrimSpace(out.String()), "", nil
+	res = strings.TrimSpace(out.String())
+	if name == "decide" && (strings.ContainsAny(res, "\r\n") || utf8.RuneCountInString(res) > dialogMax) {
+		return "", name, fmt.Errorf("fill %s: a dialog takes one line of up to %d characters", name, dialogMax)
+	}
+	return res, "", nil
 }
 
 // report logs what is wrong with a text once, since a text is filled for each mail.

@@ -36,8 +36,9 @@ const (
 	KindSaid      = "said" // what a session said at work and the page showed
 	KindAsk       = "ask"
 	KindAnswer    = "answer"
-	KindPilot     = "pilot" // an answer autopilot gave
-	KindTurn      = "turn"  // a turn that ended without a report
+	KindPilot     = "pilot"  // an answer autopilot gave
+	KindTurn      = "turn"   // a turn that ended without a report
+	KindLooked    = "looked" // of old records alone, and shown nowhere
 	KindNote      = "note"
 	KindOpen      = "open" // a question back or a refusal of the supervisor
 )
@@ -63,6 +64,7 @@ const (
 	StageMoved        = "moved"  // another session took it over
 	StageHalted       = "halted" // the user stopped or removed it at work; it keeps its session
 	StagePaused       = "paused"
+	StageStopped      = "stopped" // no session could be opened for it
 )
 
 // Stages are the five stages of work, in order.
@@ -241,7 +243,7 @@ type Message struct {
 	Created      float64  `db:"created"`
 	Delivered    *float64 `db:"delivered"`
 	Routes       *int64   `db:"routes"` // for a notice: the task of the companion it is about
-	Brief        string   `db:"brief"`
+	Brief        string   `db:"brief"`  // instructions that go with it, for a notice its short form
 	Log          int64    `db:"log"`
 	Need         int64    `db:"need"` // the last question the task had asked when the text was begun, 0 for a forwarded one
 }

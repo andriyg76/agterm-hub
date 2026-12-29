@@ -1,0 +1,321 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"slices"
+)
+
+// Lists is the window's current tasks in the order they were given and its filed ones, newest first, at one moment: a
+// task can come back between two reads, which would then find it on neither.
+func (s *Store) Lists(ctx context.Context, window string) (current, filed []Task, err error) {
+	type lists struct{ current, filed []Task }
+	res, err := recall(ctx, s, keyOf("lists", window), func(c *conn) lists {
+		var res lists
+		c.all(&res.current, "SELECT * FROM tasks WHERE window = ? AND archived = 0 ORDER BY id", window)
+		c.all(&res.filed, "SELECT * FROM tasks WHERE window = ? AND archived > 0 ORDER BY archived DESC, id DESC", window)
+		return res
+	})
+	return append([]Task{}, clones(res.current, Task.clone)...), append([]Task{}, clones(res.filed, Task.clone)...), err
+}
+
+// Tasks is the window's current tasks in the order they were given.
+func (s *Store) Tasks(ctx context.Context, window string) ([]Task, error) {
+	res, _, err := s.Lists(ctx, window)
+	return res, err
+}
+
+// Task is one task of the window, filed or not, ErrNotFound when it is not there.
+func (s *Store) Task(ctx context.Context, window string, id int64) (Task, error) {
+	res, err := recall(ctx, s, keyOf("task", window, id), func(c *conn) Task {
+		res, _ := c.taskIn(window, id)
+		return res
+	})
+	if err == nil && res.ID == 0 {
+		err = ErrNotFound
+	}
+	return res.clone(), err
+}
+
+func (t Task) clone() Task {
+	t.Assignment = pointed(t.Assignment)
+	return t
+}
+
+// Change is new values for what the server alone decides about a task. A nil one stays as it is.
+type Change struct {
+	Stage  *string
+	Reply  *string
+	PRs    *string
+	Opened *bool
+	Quiet  *bool
+	Pilot  *int
+	Flew   *int
+}
+
+// ChangeTask writes a change of a task.
+func (s *Store) ChangeTask(ctx context.Context, id int64, ch Change) error {
+	return s.tx(ctx, "change a task", func(c *conn) error {
+		t, ok := c.task(id)
+		if !ok {
+			return ErrNotFound
+		}
+		set(&t.Stage, ch.Stage)
+		set(&t.Reply, ch.Reply)
+		set(&t.PRs, ch.PRs)
+		set(&t.Opened, ch.Opened)
+		set(&t.Quiet, ch.Quiet)
+		set(&t.Pilot, ch.Pilot)
+		set(&t.Flew, ch.Flew)
+		c.saveTask(t)
+		return nil
+	})
+}
+
+func set[T any](field, value *T) {
+	if value != nil {
+		*field = *value
+	}
+}
+
+// See records the newest line of a task that was on screen.
+func (s *Store) See(ctx context.Context, window string, task, line int64) error {
+	return s.tx(ctx, "record what was read of a task", func(c *conn) error {
+		c.exec("UPDATE tasks SET seen = ? WHERE window = ? AND id = ? AND seen < ?", line, window, task, line)
+		return nil
+	})
+}
+
+// Assignment is one part of an open text of the user, to become a task.
+type Assignment struct {
+	Entry int64
+	Part  int
+	Task  Task
+	Words string // what goes to its session
+	Brief string // the instructions for that session
+}
+
+// Assign records a task and its first message before anything is opened for it, and tells whether it is new. The same
+// entry and part again is the same task, so a start repeated after a restart opens nothing twice.
+func (s *Store) Assign(ctx context.Context, a Assignment) (task Task, isNew bool, err error) {
+	key := fmt.Sprintf("%d:%d", a.Entry, a.Part)
+	err = s.tx(ctx, "assign a task", func(c *conn) error {
+		t := a.Task
+		if c.one(&task, "SELECT * FROM tasks WHERE window = ? AND assignment = ?", t.Window, key) {
+			if task.Project != t.Project || t.Session != "" && task.Session != t.Session {
+				return refusef("Part %d of entry %d is already task %d in %s", a.Part, a.Entry, task.ID, task.Project)
+			}
+			return nil
+		}
+		given, ok := c.entry(t.Window, a.Entry)
+		if !ok || given.Author != AuthorUser || given.State != StateOpen {
+			return refusef("Entry %d is not open", a.Entry)
+		}
+		if there := c.current(t.caller(), false); len(there) > 0 {
+			if there[0].Stage == StageHalted {
+				return RefusedError("The user took off the page what that session works on. Start this in a session of its own")
+			}
+			return RefusedError("That session has a task already: the user's words for it go in as a reply to that task")
+		}
+		t.Assignment, t.Pilot = &key, given.Pilot
+		task, isNew = c.addTask(t), true
+		c.giveTask(task, a.Entry, a.Words, a.Brief)
+		return nil
+	})
+	return task.clone(), isNew, err
+}
+
+// giveTask writes the text a task begins with and the message that brings it to the session.
+func (c *conn) giveTask(t Task, entry int64, words, brief string) {
+	line := c.addEntry(Entry{Window: t.Window, View: ViewTasks, Author: AuthorUser, Kind: KindText, Text: words, Task: t.ID,
+		ReplyTo: entry, Context: brief})
+	c.mailTask(t, Message{Kind: MailUser, Text: words, Brief: brief, Log: line})
+}
+
+// Beginning is a task the user starts from an item of a forge.
+type Beginning struct {
+	Task  Task
+	Item  int64 // the item whose box the text was typed in, 0 for the box over the list
+	Words string
+	Brief string
+	// Same tells whether an unfinished task, with all the user wrote there, is that of the item. It runs inside a write,
+	// so it may only look at what is in memory
+	Same func(t Task, typed string) bool
+}
+
+// Begin records a task started from an item and empties the box, and tells whether it is new. An item has one task at a
+// time: one that is there is given back, shown from now on, and the box stays as it is.
+func (s *Store) Begin(ctx context.Context, b Beginning) (task Task, isNew bool, err error) {
+	err = s.tx(ctx, "begin a task", func(c *conn) error {
+		window, there := b.Task.Window, []Task{}
+		c.all(&there, "SELECT * FROM tasks WHERE window = ? AND archived = 0 AND result = 0 AND stage != ? ORDER BY id DESC", window, StageHalted)
+		for _, t := range there {
+			var typed string
+			c.one(&typed, `SELECT coalesce(group_concat(text, ' ' ORDER BY id), '') FROM log
+				WHERE task = ? AND author = ? AND reason != ?`, t.ID, AuthorUser, ReasonOffered)
+			if b.Same(t, typed) {
+				t.Quiet = false
+				c.saveTask(t)
+				task, isNew = t, false
+				return nil
+			}
+		}
+		if refused := c.empty(Box{Window: window, View: ViewAttention, Chat: b.Item}); refused != nil {
+			return refused
+		}
+		task, isNew = c.addTask(b.Task), true
+		c.giveTask(task, 0, b.Words, b.Brief)
+		return nil
+	})
+	return task.clone(), isNew, err
+}
+
+// Companions has each new companion and those at work in its window told of each other. Without Alive nobody is told.
+// Both run inside a write, so they may only look at what is in memory.
+type Companions struct {
+	// Alive tells whether a task is unfinished work in a companion that can take a note
+	Alive func(t Task) bool
+	// Note is what the companion of one task reads about another one, joins when that other one is the new one. brief
+	// is a short form for one that gets several notes at once, after the first
+	Note func(to, about Task, joins bool) (text, brief string)
+}
+
+// Joining is a session that was already there, to be followed as a task.
+type Joining struct {
+	Task       Task
+	About      string // what stands as its first line
+	Brief      string // is mailed to its Claude, "" for nothing
+	Rename     bool   // gives a task that is there the new title, since the work of a session changes
+	Companions Companions
+}
+
+// Join records a session that was already there as a task, and tells whether it is new. A session has one unfinished
+// task, so adding it again gives that one, shown when Task.Quiet is not set.
+func (s *Store) Join(ctx context.Context, j Joining) (task Task, isNew bool, err error) {
+	err = s.tx(ctx, "add a session", func(c *conn) error {
+		t := j.Task
+		if isNew = !c.one(&task, `SELECT * FROM tasks WHERE window = ? AND session = ? AND pane IN (?, '') AND conversation IN (?, '')
+				AND archived = 0 AND result = 0`, t.Window, t.Session, t.Pane, t.Conversation); !isNew {
+			if !t.Quiet {
+				task.Quiet = false
+				if j.Rename {
+					task.Title = t.Title
+				}
+				c.saveTask(task)
+			}
+			if t.Conversation != "" {
+				c.bind(&task, t.Conversation, t.Pane, j.Companions)
+			}
+			return nil
+		}
+		// what it reports from now on is about this task
+		c.exec("UPDATE tasks SET session = '' WHERE window = ? AND session = ? AND stage = ? AND (? = '' OR conversation IN (?, ''))",
+			t.Window, t.Session, StageHalted, t.Conversation, t.Conversation)
+		t.Origin = t.Source
+		task = c.addTask(t)
+		c.addEntry(Entry{Window: t.Window, View: ViewTasks, Author: AuthorServer, Kind: KindText, Text: j.About, Task: task.ID})
+		if j.Brief != "" {
+			c.mailTask(task, Message{Kind: MailJob, Text: j.Brief})
+		}
+		if t.Conversation != "" {
+			c.introduce(task, j.Companions)
+		}
+		return nil
+	})
+	return task.clone(), isNew, err
+}
+
+// Forget removes a task that never needed the user with all that is recorded about it, unless he wrote for it, and tells
+// whether it did.
+func (s *Store) Forget(ctx context.Context, task int64) (bool, error) {
+	var gone bool
+	err := s.tx(ctx, "forget a task", func(c *conn) error {
+		gone = c.exec("DELETE FROM tasks WHERE id = ? AND quiet = 1 AND NOT EXISTS (SELECT 1 FROM log WHERE task = tasks.id AND author = ?)",
+			task, AuthorUser) > 0
+		if !gone {
+			return nil
+		}
+		c.exec("DELETE FROM messages WHERE task = ? OR log IN (SELECT id FROM log WHERE task = ?)", task, task)
+		c.exec("DELETE FROM log WHERE task = ?", task)
+		c.exec("DELETE FROM pauses WHERE task = ?", task)
+		c.exec("DELETE FROM facts WHERE task = ?", task)
+		return nil
+	})
+	return gone, err
+}
+
+// Opened is the session that was opened for a task.
+type Opened struct {
+	Session string
+	Pane    string
+	Parent  string
+}
+
+// BindSession gives a task the session opened for it, from when on its first message counts as waiting.
+func (s *Store) BindSession(ctx context.Context, task int64, o Opened) error {
+	return s.tx(ctx, "give a task its session", func(c *conn) error {
+		t, ok := c.task(task)
+		if !ok {
+			return ErrNotFound
+		}
+		lines := c.lines(task)
+		t.Session, t.Pane, t.Parent, t.Opened, t.Stage = o.Session, o.Pane, o.Parent, true, ""
+		if _, again := ReopenOf(lines); again {
+			t.Stage = Worked(lines)
+		}
+		c.saveTask(t)
+		c.exec("UPDATE messages SET session = ?, pane = ?, created = ? WHERE task = ? AND delivered IS NULL", o.Session, o.Pane, c.now(), task)
+		return nil
+	})
+}
+
+// Bound is the conversation that started in the session of a task.
+type Bound struct {
+	Conversation string
+	Pane         string // for a task whose pane was not known
+	Companions   Companions
+}
+
+// BindConversation gives a task that has none, and what waits for it, the conversation that started.
+func (s *Store) BindConversation(ctx context.Context, task int64, b Bound) error {
+	return s.tx(ctx, "give a task its conversation", func(c *conn) error {
+		t, ok := c.task(task)
+		if !ok {
+			return ErrNotFound
+		}
+		c.bind(&t, b.Conversation, b.Pane, b.Companions)
+		return nil
+	})
+}
+
+func (c *conn) bind(t *Task, conversation, pane string, with Companions) {
+	isNew := t.Conversation == ""
+	if isNew {
+		t.Conversation, t.Pane = conversation, firstOf(t.Pane, pane)
+		c.saveTask(*t)
+	}
+	c.exec("UPDATE messages SET conversation = ?, session = ?, pane = ? WHERE task = ? AND conversation = ''",
+		conversation, t.Session, t.Pane, t.ID)
+	if isNew {
+		c.introduce(*t, with)
+	}
+}
+
+// introduce has a companion whose conversation just became known, and each one at work in its window, told of the other.
+func (c *conn) introduce(t Task, with Companions) {
+	// a conversation that had a task before is no new companion
+	if with.Alive == nil || !with.Alive(t) || c.has("SELECT 1 FROM tasks WHERE conversation = ? AND id != ?", t.Conversation, t.ID) {
+		return
+	}
+	others := []Task{}
+	c.all(&others, "SELECT * FROM tasks WHERE window = ? AND id != ? AND archived = 0 ORDER BY id", t.Window, t.ID)
+	for _, other := range slices.DeleteFunc(others, func(o Task) bool { return !with.Alive(o) }) {
+		c.note(t, other, false, with)
+		c.note(other, t, true, with)
+	}
+}
+
+func (c *conn) note(to, about Task, joins bool, with Companions) {
+	text, brief := with.Note(to, about, joins)
+	c.mailTask(to, Message{Kind: MailNotice, Text: text, Brief: brief, Routes: &about.ID})
+}

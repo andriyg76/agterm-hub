@@ -23,9 +23,10 @@ func TestClaude_AsksWithoutToolsOrSettingsOfTheUser(t *testing.T) {
 	require.Len(t, runner.RunCalls(), 1)
 	call := runner.RunCalls()[0]
 	assert.Equal(t, "claude", call.Program)
+	assert.Contains(t, call.Args, "-p")
 	assert.Contains(t, call.Args, "--safe-mode")
 	assert.Contains(t, call.Args, "--no-session-persistence")
-	for flag, want := range map[string]string{"--tools": "", "--model": "sonnet", "--output-format": "json", "--system-prompt": "prompt of " + ReviewText} {
+	for flag, want := range map[string]string{"--tools": "", "--model": "sonnet", "--effort": "low", "--output-format": "json", "--system-prompt": "prompt of " + ReviewText} {
 		i := slices.Index(call.Args, flag)
 		require.GreaterOrEqual(t, i, 0, flag)
 		assert.Equal(t, want, call.Args[i+1])
@@ -34,6 +35,10 @@ func TestClaude_AsksWithoutToolsOrSettingsOfTheUser(t *testing.T) {
 	until, ok := call.Ctx.Deadline()
 	assert.True(t, ok)
 	assert.LessOrEqual(t, time.Until(until), callTime)
+}
+
+func TestClaude_NoModelIsTheDefaultOfTheCommand(t *testing.T) {
+	assert.NotContains(t, headless("prompt", ""), "--model")
 }
 
 func TestClaude_WhatCannotBeReadIsAFailure(t *testing.T) {
