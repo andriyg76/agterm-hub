@@ -92,8 +92,9 @@ func TestPhone_ASearchTakesTheBarWhileItsWordsAreTyped(t *testing.T) {
 		assert.True(t, p.sees("#query"), "the keyboard is up, which hides the bar for any other text")
 		p.press("Meta+a")
 		p.types("the lexer")
+		p.until("document.getElementById('hits').innerText === '1 of 2'")
 		p.press("Enter")
-		assert.Equal(t, "2 of 2", p.text("#hits"))
+		p.until("document.getElementById('hits').innerText === '2 of 2'")
 		assert.Positive(t, p.num("document.getElementById('hits').getBoundingClientRect().left - document.getElementById('query').getBoundingClientRect().right + parseFloat(getComputedStyle(document.getElementById('query')).paddingRight)"))
 		// a tap takes the focus from the search before it is a click
 		const top = "document.querySelector('#about .close').getBoundingClientRect().top"

@@ -222,7 +222,7 @@ func TestCard_ADialogTheUserClosesGetsEscAndTheWordsGoToTheBox(t *testing.T) {
 	assert.Equal(t, []string{"\x1b"}, h.typed("S3"))
 	assert.True(t, p.sees("footer #box"))
 	assert.Equal(t, "1 needs you", p.text("#attention"))
-	assert.Contains(t, p.text("#ask"), "Large")
+	p.until("document.getElementById('ask').innerText.includes('Large')")
 	p.quiet()
 	need := h.task(three).Asked
 	p.press("Enter")
