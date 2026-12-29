@@ -188,11 +188,11 @@ func (s *Server) pageSettings() web.Settings {
 		Setup: !s.ready(s.life)}
 }
 
-func (s *Server) forgeSettings() forge.Settings {
-	set := s.Config.Settings()
+func (p Params) forgeSettings() forge.Settings {
+	set := p.Config.Settings()
 	return forge.Settings{Repos: set.GithubRepos, Hosts: forge.Hosts{GitLab: set.GitlabHosts, Gitea: set.GiteaHosts}, Minutes: set.ForgeMinutes,
 		Judge: set.Judge, JudgePrivate: set.JudgePrivate, JudgeGitLab: set.JudgeGitlab, Models: set.JudgeModels, JevKeyFile: set.JevKeyFile,
-		Claude: s.first(), Codex: set.Codex, Agy: set.Agy}
+		Claude: p.first(), Codex: set.Codex, Agy: set.Agy}
 }
 
 func (s *Server) summarySettings() summary.Settings {
@@ -201,8 +201,8 @@ func (s *Server) summarySettings() summary.Settings {
 }
 
 // first is the account whose Claude does small work for the hub itself.
-func (s *Server) first() config.Account {
-	if accounts := s.Config.Settings().Accounts(s.Home); len(accounts) > 0 {
+func (p Params) first() config.Account {
+	if accounts := p.Config.Settings().Accounts(p.Home); len(accounts) > 0 {
 		return accounts[0]
 	}
 	return config.Account{}

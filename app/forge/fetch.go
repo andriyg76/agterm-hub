@@ -152,6 +152,7 @@ type hub struct {
 	repo   string
 	viewer string
 	issues bool // gh fails for a repo that has none
+	only   int  // the number of the one item to judge, 0 for all
 }
 
 // open are the open items of the repo with all that was said on them.
@@ -174,11 +175,27 @@ func (h hub) open(ctx context.Context) ([]item, error) {
 		return nil, err
 	}
 	res := slices.Concat(prs, issues)
-	err = parallel(ctx, len(res), ghAtOnce, func(ctx context.Context, n int) error { return h.fill(ctx, &res[n]) })
+	due := h.wanted(res)
+	err = parallel(ctx, len(due), ghAtOnce, func(ctx context.Context, n int) error { return h.fill(ctx, due[n]) })
 	if err != nil {
 		return nil, err
 	}
 	return append(res, discussions...), nil
+}
+
+// wanted are the items whose threads are read. For one alone these are its own and those of the issues it answers.
+func (h hub) wanted(all []item) []*item {
+	var about []string
+	if at := slices.IndexFunc(all, func(one item) bool { return one.Number == h.only }); at >= 0 {
+		about = append(covers(all[at].Body, h.repo, byKey(all)), all[at].key())
+	}
+	var res []*item
+	for i, one := range all {
+		if h.only == 0 || slices.Contains(about, one.key()) {
+			res = append(res, &all[i])
+		}
+	}
+	return res
 }
 
 func (h hub) listed(ctx context.Context, kind, fields string) ([]item, error) {

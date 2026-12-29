@@ -77,7 +77,7 @@ func (h hub) candidates(ctx context.Context, places []place, open []item) ([]can
 		if p.Kind == kindDiscussion {
 			awaiting[p.Number] = true
 		}
-		if !p.candidate() {
+		if !p.candidate() || h.only != 0 && p.Number != h.only {
 			continue
 		}
 		c := h.candidate(p, all)

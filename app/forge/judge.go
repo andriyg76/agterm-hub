@@ -51,7 +51,8 @@ type asker interface {
 // by changes.
 type judge struct {
 	items  *items
-	model  asker // nil for the rules, which need none
+	name   string // for the user
+	model  asker  // nil for the rules, which need none
 	places chan struct{}
 	failed atomic.Int32 // in a row
 }

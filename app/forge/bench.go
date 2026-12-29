@@ -36,6 +36,18 @@ func (s Settings) model(judge string) string {
 	return ""
 }
 
+// called is a judge as the user reads it, with its model.
+func (s Settings) called(judge string) string {
+	name := map[string]string{judgeClaude: "Claude", judgeCodex: "Codex", judgeAgy: "Antigravity", judgeJev: "jev"}[judge]
+	if name == "" {
+		return "rules, no agent"
+	}
+	if model := s.model(judge); model != "" {
+		return name + " (" + model + ")"
+	}
+	return name
+}
+
 func (s Settings) public() string { return cmp.Or(s.Judge, judgeClaude) }
 
 // closed is the judge of what is not public. It is jev only when the setting itself says so: the same as jev is claude.
@@ -75,10 +87,10 @@ func (b bench) judge(who, forge, login string) (*judge, error) {
 		if err != nil {
 			return nil, b.unread(name, err)
 		}
-		return &judge{items: b.items, places: b.agents, model: agent{run: b.run, name: who, command: command, model: b.set.model(who), prompt: text, schema: schema}}, nil
+		return &judge{items: b.items, name: b.set.called(who), places: b.agents, model: agent{run: b.run, name: who, command: command, model: b.set.model(who), prompt: text, schema: schema}}, nil
 	}
 	if who != judgeJev {
-		return &judge{items: b.items}, nil
+		return &judge{items: b.items, name: b.set.called(who)}, nil
 	}
 	text, err := b.text(textJev)
 	if err != nil {
@@ -88,7 +100,7 @@ func (b bench) judge(who, forge, login string) (*judge, error) {
 	if err != nil {
 		return nil, b.unread(textJev, err)
 	}
-	return &judge{items: b.items, places: b.jevs, model: jev{client: b.client, keyFile: b.set.JevKeyFile, model: cmp.Or(b.set.model(judgeJev), jevModel),
+	return &judge{items: b.items, name: b.set.called(who), places: b.jevs, model: jev{client: b.client, keyFile: b.set.JevKeyFile, model: cmp.Or(b.set.model(judgeJev), jevModel),
 		text: text, sheet: questions, gitlab: forge == GitLab}}, nil
 }
 

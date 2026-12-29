@@ -83,6 +83,8 @@ func TestRun_WithoutAServer(t *testing.T) {
 		{"restore of nothing", []string{"restore"}, 0, "", ""},
 		{"stop of nothing", []string{"stop"}, 0, "", ""},
 		{"open outside agterm", []string{"open"}, 1, "", "agterm-hub: run it in agterm, or press its key there\n"},
+		{"judge without a link", []string{"judge"}, 1, "", "agterm-hub: the required argument `LINK` was not provided\n"},
+		{"judge of something else", []string{"judge", "owner/app#5"}, 1, "", "agterm-hub: That is no link of a PR, an issue or a discussion\n"},
 		{"hook", []string{"hook", "stop"}, 0, "", ""},
 	}
 	for _, tt := range tests {

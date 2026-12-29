@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	log "github.com/go-pkgz/lgr"
 	"github.com/jessevdk/go-flags"
 
 	"github.com/umputun/agterm-hub/app/board"
@@ -52,7 +53,12 @@ type options struct {
 	Server  struct{} `command:"server" description:"run the server in this terminal. The key starts it by itself"`
 	Stop    struct{} `command:"stop" description:"end the server. The key starts it again"`
 	Restart struct{} `command:"restart" description:"end the server and start it again"`
-	Export  struct {
+	Judge   struct {
+		Of struct {
+			Link string `positional-arg-name:"LINK" required:"yes"`
+		} `positional-args:"yes"`
+	} `command:"judge" description:"try your rules on one PR, issue or discussion by its link: whether it needs you and why. It changes nothing"`
+	Export struct {
 		To struct {
 			Folder string `positional-arg-name:"FOLDER" required:"yes"`
 		} `positional-args:"yes"`
@@ -133,6 +139,15 @@ func export(own, folder string) (string, error) {
 		return "", err //nolint:wrapcheck // it says what it did
 	}
 	return fmt.Sprintf("%d files written into %s", len(written), folder), nil
+}
+
+func (p place) judge(ctx context.Context, link string) (string, error) {
+	log.Setup(log.Out(os.Stderr), log.Err(io.Discard))
+	params, err := p.params()
+	if err != nil {
+		return "", err
+	}
+	return hub.Judge(ctx, params, link) //nolint:wrapcheck // for the user
 }
 
 func (p place) params() (hub.Params, error) {
@@ -258,6 +273,8 @@ func (p place) person(ctx context.Context, args []string, stdin io.Reader, stdou
 		return "", p.restore(ctx)
 	case "export":
 		return export(p.config, opts.Export.To.Folder)
+	case "judge":
+		return p.judge(ctx, opts.Judge.Of.Link)
 	case "stop":
 		return "", hub.Stop(ctx, p.state) //nolint:wrapcheck // for the user
 	case "restart":

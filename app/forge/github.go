@@ -87,11 +87,7 @@ func (g *gitHub) check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	set := g.bench.set
-	if g.public, err = g.bench.judge(set.public(), GitHub, g.login); err != nil {
-		return err
-	}
-	if g.closed, err = g.bench.judge(set.closed(set.JudgePrivate), GitHub, g.login); err != nil {
+	if err = g.appoint(); err != nil {
 		return err
 	}
 	last, err := g.items.reports(ctx, GitHub)
@@ -127,6 +123,16 @@ func (g *gitHub) check(ctx context.Context) error {
 	return parallel(ctx, len(due), repoReaders, func(ctx context.Context, n int) error {
 		return g.read(ctx, due[n], stocks[due[n].Repo])
 	})
+}
+
+// appoint makes the judges, once the login is known.
+func (g *gitHub) appoint() (err error) {
+	set := g.bench.set
+	if g.public, err = g.bench.judge(set.public(), GitHub, g.login); err != nil {
+		return err
+	}
+	g.closed, err = g.bench.judge(set.closed(set.JudgePrivate), GitHub, g.login)
+	return err
 }
 
 // called is the name the items of a repo without an answer are kept under, which is that of GitHub: it can be in another
@@ -281,10 +287,37 @@ func (g *gitHub) found(ctx context.Context, one stock, cwd string) (res []entry,
 		return nil, "", err
 	}
 	places := classify(open, one.Name, g.login)
+	said, failures, err := g.weighed(ctx, h, one, places, open)
+	if err != nil {
+		return nil, "", err
+	}
+	all := byKey(open)
+	for _, p := range places {
+		own, dropped := p.row(said[p.key()])
+		if dropped {
+			continue
+		}
+		own.Forge, own.Host, own.Repo, own.Cwd = GitHub, githubHost, one.Name, cwd
+		if own.Thread, err = h.thread(p, all); err != nil {
+			return nil, "", err
+		}
+		res = append(res, own)
+	}
+	if len(failures) > 0 {
+		failure = fmt.Sprintf("%d not judged", len(failures))
+		if own, ok := errors.AsType[shownError](failures[0]); ok && own != errJudge {
+			failure += ". " + own.Error()
+		}
+	}
+	return res, failure, nil
+}
+
+// weighed is what the judge of a repo says of the items it has to weigh, by their key, and why it said nothing of some.
+func (g *gitHub) weighed(ctx context.Context, h hub, one stock, places []place, open []item) (map[string]*verdict, []error, error) {
 	judge := g.judge(one)
 	candidates, err := h.candidates(ctx, places, open)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	verdicts := make([]*verdict, len(candidates))
 	failures := make([]error, len(candidates))
@@ -303,32 +336,13 @@ func (g *gitHub) found(ctx context.Context, one stock, cwd string) (res []entry,
 		return err
 	})
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	said := map[string]*verdict{}
 	for n, c := range candidates {
 		said[c.key()] = verdicts[n]
 	}
-	all := byKey(open)
-	for _, p := range places {
-		own, dropped := p.row(said[p.key()])
-		if dropped {
-			continue
-		}
-		own.Forge, own.Host, own.Repo, own.Cwd = GitHub, githubHost, one.Name, cwd
-		if own.Thread, err = h.thread(p, all); err != nil {
-			return nil, "", err
-		}
-		res = append(res, own)
-	}
-	failures = slices.DeleteFunc(failures, func(err error) bool { return err == nil })
-	if len(failures) > 0 {
-		failure = fmt.Sprintf("%d not judged", len(failures))
-		if own, ok := errors.AsType[shownError](failures[0]); ok && own != errJudge {
-			failure += ". " + own.Error()
-		}
-	}
-	return res, failure, nil
+	return said, slices.DeleteFunc(failures, func(err error) bool { return err == nil }), nil
 }
 
 func (c candidate) key() string { return c.Kind + ":" + strconv.Itoa(c.Number) }

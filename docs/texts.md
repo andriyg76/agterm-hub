@@ -117,6 +117,17 @@ An error in one of these texts, such as another placeholder or a `{{` that is me
 built-in one back. Until it is mended the check of that forge fails, and the page says that the text for the judge
 cannot be read. With a wrong placeholder in `judge-jev.yaml` the items are read and stay unjudged.
 
+To see what your own rules make of an item, try them on one:
+
+```sh
+agterm-hub judge https://github.com/owner/app/pull/5
+```
+
+It reads the item as a check does, with your settings and texts, and prints who judged, whether the item needs you, waits
+for others or neither, and why. It takes the link of an open PR, issue or discussion at GitHub, or of an issue assigned
+to you at a host of `gitlab-hosts`. It changes nothing, on the page or at the forge, and the hub need not run. Each try
+asks the judge anew, which an agent answers on your subscription.
+
 ## Parts
 
 Pieces that several of the texts above share, in `texts/parts`. Change one there and it changes in all of them.

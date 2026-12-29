@@ -88,28 +88,13 @@ type lab struct {
 // check reads what changed on the issues and keeps them.
 func (l *lab) check(ctx context.Context) error {
 	began := now()
-	viewer, err := l.viewer(ctx)
-	if err != nil {
-		return err
-	}
-	if l.judge, err = l.bench.judge(l.bench.set.closed(l.bench.set.JudgeGitLab), GitLab, viewer); err != nil {
-		return err
-	}
-	issues, err := pages[glIssue](ctx, l, "issues?scope=assigned_to_me&state=opened")
-	if err != nil {
-		return err
-	}
-	threads := make([]glThread, len(issues))
-	err = parallel(ctx, len(issues), glabReaders, func(ctx context.Context, n int) (err error) {
-		threads[n], err = l.thread(ctx, issues[n])
-		return err
-	})
+	viewer, threads, err := l.threads(ctx)
 	if err != nil {
 		return err
 	}
 	refs := references(threads, l.host)
-	found := make([]entry, len(issues))
-	err = parallel(ctx, len(issues), glabReaders, func(ctx context.Context, n int) (err error) {
+	found := make([]entry, len(threads))
+	err = parallel(ctx, len(threads), glabReaders, func(ctx context.Context, n int) (err error) {
 		found[n], err = l.item(ctx, threads[n], refs[n], viewer)
 		return err
 	})
@@ -123,6 +108,26 @@ func (l *lab) check(ctx context.Context) error {
 		}
 	}
 	return l.items.replace(ctx, report{Forge: GitLab, Repo: l.host, ReadAt: began}, found, unread)
+}
+
+// threads are the issues with what was said on them, and the login of the user, for which it makes the judge.
+func (l *lab) threads(ctx context.Context) (viewer string, res []glThread, err error) {
+	if viewer, err = l.viewer(ctx); err != nil {
+		return "", nil, err
+	}
+	if l.judge, err = l.bench.judge(l.bench.set.closed(l.bench.set.JudgeGitLab), GitLab, viewer); err != nil {
+		return "", nil, err
+	}
+	issues, err := pages[glIssue](ctx, l, "issues?scope=assigned_to_me&state=opened")
+	if err != nil {
+		return "", nil, err
+	}
+	res = make([]glThread, len(issues))
+	err = parallel(ctx, len(issues), glabReaders, func(ctx context.Context, n int) (err error) {
+		res[n], err = l.thread(ctx, issues[n])
+		return err
+	})
+	return viewer, res, err
 }
 
 func (l *lab) viewer(ctx context.Context) (string, error) {
@@ -304,8 +309,8 @@ func (l *lab) version(ctx context.Context, item entry, t glThread, refs []Refere
 	return slices.MaxFunc(stamps, byStamp), nil
 }
 
-// judged is what the judge says of an issue, and the line for its row.
-func (l *lab) judged(ctx context.Context, t glThread, refs []Reference, viewer string) (said ticket, reason string, err error) {
+// text is an issue as its judge gets it.
+func (t glThread) text(refs []Reference, viewer string) ticketText {
 	issue := t.issue
 	text := ticketText{Login: viewer, Ref: issue.References.Full, Title: issue.Title, Author: issue.Author.Username, Labels: append([]string{}, issue.Labels...),
 		Created: issue.CreatedAt, Assignees: []string{}, Description: issue.Description, Events: []ticketEntry{}, References: []ticketEntry{}}
@@ -318,11 +323,17 @@ func (l *lab) judged(ctx context.Context, t glThread, refs []Reference, viewer s
 	for _, one := range refs {
 		text.References = append(text.References, ticketEntry{Source: one.Source, At: one.At, Author: one.Author, Body: one.Body})
 	}
+	return text
+}
+
+// judged is what the judge says of an issue, and the line for its row.
+func (l *lab) judged(ctx context.Context, t glThread, refs []Reference, viewer string) (said ticket, reason string, err error) {
+	text := t.text(refs, viewer)
 	if l.judge.model == nil {
 		said = text.ruled()
 		return said, said.Next, nil
 	}
-	res, err := l.judge.assess(ctx, l.key(issue), text, validTicket)
+	res, err := l.judge.assess(ctx, l.key(t.issue), text, validTicket)
 	if err != nil {
 		return ticket{}, "", err
 	}
