@@ -78,7 +78,10 @@ func (p *page) pickGoes() {
 	}
 }
 
-func (h *hub) failed() int { h.t.Helper(); return len(h.entries(store.Filter{States: []string{store.StateFailed}})) }
+func (h *hub) failed() int {
+	h.t.Helper()
+	return len(h.entries(store.Filter{States: []string{store.StateFailed}}))
+}
 
 const back = "document.getElementById('box').value === 'yes' && !document.getElementById('box').readOnly"
 
