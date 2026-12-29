@@ -222,6 +222,7 @@ func TestStatus_ThePickedTasksAreSnoozedAndBroughtBackTogether(t *testing.T) {
 }
 
 func TestStatus_EveryStateOfATaskIsUnderOne(t *testing.T) {
+	h := newHub(t)
 	kinds := []map[string]any{{"state": "needs", "aside": true}, {"state": "needs", "need": 5, "answered": true}, {"state": "completed", "sending": true},
 		{"state": "completed", "answer": true, "result": 9}}
 	for _, state := range []string{"assigning", "working", "analyzing", "planning", "implementing", "reviewing", "finalizing", "waiting", "needs", "completed", "moved", "stopped", "paused", "unknown"} {
@@ -230,7 +231,6 @@ func TestStatus_EveryStateOfATaskIsUnderOne(t *testing.T) {
 	for _, state := range []string{"running", "sending", "failed"} {
 		kinds = append(kinds, map[string]any{"state": "needs", "clock": map[string]any{"state": state, "choice": "yes", "until": store.Now() + 60}})
 	}
-	h := newHub(t)
 	p, _ := h.byStatus()
 	h.front.edits("/api/state", func(reply map[string]any) {
 		first := reply["tasks"].([]any)[0].(map[string]any)

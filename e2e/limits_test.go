@@ -26,6 +26,11 @@ type account struct {
 // accounts is a hub whose command for the limits prints these.
 func accounts(t *testing.T, settings map[string]string, all ...account) *hub {
 	t.Helper()
+	file := filepath.Join(t.TempDir(), "limits.json")
+	set := map[string]string{"limits-command": "cat '" + file + "'"}
+	maps.Copy(set, settings)
+	h := newHub(t, setup{settings: set})
+	// the hub can have waited for its turn, and the times are from now on
 	rows := []map[string]any{}
 	for _, one := range all {
 		row := map[string]any{"name": one.name}
@@ -37,11 +42,8 @@ func accounts(t *testing.T, settings map[string]string, all ...account) *hub {
 		}
 		rows = append(rows, row)
 	}
-	file := filepath.Join(t.TempDir(), "limits.json")
 	require.NoError(t, os.WriteFile(file, []byte(asJSON(map[string]any{"accounts": rows})), 0o600))
-	set := map[string]string{"limits-command": "cat '" + file + "'"}
-	maps.Copy(set, settings)
-	return newHub(t, setup{settings: set})
+	return h
 }
 
 func TestLimits_SayWhatThePaceOfEachAccountMeans(t *testing.T) {
