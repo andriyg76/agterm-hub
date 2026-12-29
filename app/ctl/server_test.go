@@ -112,7 +112,10 @@ func TestServe_WhatCannotBeReadHoldsUpNothing(t *testing.T) {
 		require.NoError(t, err)
 		_, err = conn.Write([]byte(text))
 		require.NoError(t, err)
-		require.NoError(t, conn.(*net.UnixConn).CloseWrite())
+		// a line that is whole or too long can have its answer already, which ends the connection
+		if err = conn.(*net.UnixConn).CloseWrite(); !errors.Is(err, syscall.ENOTCONN) {
+			require.NoError(t, err)
+		}
 		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 		n, err := conn.Read(make([]byte, 10))
 		require.Error(t, err)

@@ -3,6 +3,7 @@ package agtermtest
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -23,7 +24,10 @@ func raw(t *testing.T, a *App, line string) string {
 	defer conn.Close()
 	_, err = conn.Write([]byte(line))
 	require.NoError(t, err)
-	require.NoError(t, conn.(*net.UnixConn).CloseWrite())
+	// a line that is whole or too long can have its answer already, which ends the connection
+	if err = conn.(*net.UnixConn).CloseWrite(); !errors.Is(err, syscall.ENOTCONN) {
+		require.NoError(t, err)
+	}
 	res, _ := bufio.NewReader(conn).ReadString('\n')
 	return res
 }
