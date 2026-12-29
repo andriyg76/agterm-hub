@@ -1,0 +1,144 @@
+package config
+
+import (
+	"fmt"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Settings are the values of the settings file, with the built-in one for each that it does not have.
+//
+// The tags are all there is to a setting: the file, its template and the settings screen are made from them. `set` is
+// the name in the file, `kind` how the screen asks for it (text, number, switch, list, choice), `of` the choices.
+type Settings struct {
+	UserName  string   `set:"user-name" group:"You" title:"Your name" about:"How the texts for the agents call you. Empty for “the user”."`
+	OwnOwners []string `set:"own-owners" group:"You" title:"Your accounts" about:"Owners left out of the short name of a repo, such as your GitHub account."`
+
+	Claude      []string `set:"claude" group:"Agents" title:"Claude Code" default:"claude" about:"Commands that start Claude Code. The first one is for new tasks. Add COMMAND=FOLDER when one uses another config folder than ~/.claude."`
+	Codex       string   `set:"codex" group:"Agents" title:"Codex" default:"codex" about:"Command that starts Codex."`
+	Agy         string   `set:"agy" group:"Agents" title:"Antigravity" default:"agy" about:"Command that starts the Antigravity CLI."`
+	PeerAgent   bool     `set:"peer-agent" group:"Agents" title:"Second agent" default:"true" about:"A new task gets the agent that runs beside Claude in the project’s own session."`
+	AccountFull int      `set:"account-full" group:"Agents" title:"Switch accounts at" default:"0" min:"0" max:"100" unit:"%" about:"A new task starts on the next Claude command once the week of the first one is used this far. 0 never switches."`
+
+	SupervisorCommand string `set:"supervisor-command" group:"Supervisor" title:"Command" about:"Command that starts the Claude under the page. Empty for the first one of Claude Code."`
+	SupervisorModel   string `set:"supervisor-model" group:"Supervisor" title:"Model" about:"Model of that Claude. Empty for the default of the command."`
+	SupervisorEffort  string `set:"supervisor-effort" group:"Supervisor" title:"Effort" kind:"choice" of:"low,medium,high" default:"low" about:"How much it thinks. Low is enough to sort what you type and to answer from looks."`
+
+	NewProjects    string   `set:"new-projects" group:"Projects" title:"Workspace for new sessions" default:"hub" about:"The workspace in agterm where a project without a session gets one."`
+	SkipWorkspaces []string `set:"skip-workspaces" group:"Projects" title:"Workspaces to leave out" about:"Sessions there get no tasks and give no project its name."`
+	ProjectFolders []string `set:"project-folders" group:"Projects" title:"More folders" about:"Folders whose git checkouts can get tasks too, beside those with an open session."`
+	ShownSources   []string `set:"shown-sources" group:"Projects" title:"Sources shown at once" about:"Tasks other programs add stay out of sight until they need you. Those of these sources show from their start."`
+
+	AutopilotSeconds int `set:"autopilot-seconds" group:"Tasks" title:"Autopilot waits" default:"10" min:"3" max:"600" unit:"s" about:"How long a question of a task on autopilot stays open before it gets the recommended answer."`
+	FileMinutes      int `set:"file-minutes" group:"Tasks" title:"Completed tasks stay" default:"5" min:"1" max:"1440" unit:"min" about:"How long a completed task you have not opened stays in the list of tasks."`
+	CompletedHours   int `set:"completed-hours" group:"Tasks" title:"Completed goes back" default:"24" min:"1" max:"720" unit:"h" about:"How far back Completed lists tasks. A button shows all of them."`
+	ChatAgents       int `set:"chat-agents" group:"Tasks" title:"Chats kept in mind" default:"8" min:"1" max:"30" about:"How many chats keep the agent that answered them, by when you last wrote there."`
+
+	GithubRepos  []string `set:"github-repos" group:"GitHub and GitLab" title:"GitHub repos" about:"Repos to look at, as owner/name. Empty for those of the open sessions."`
+	GitlabHosts  []string `set:"gitlab-hosts" group:"GitHub and GitLab" title:"GitLab hosts" default:"gitlab.com" about:"Hosts that run GitLab."`
+	GiteaHosts   []string `set:"gitea-hosts" group:"GitHub and GitLab" title:"Gitea hosts" about:"Hosts that run Gitea or Forgejo."`
+	ForgeMinutes int      `set:"forge-minutes" group:"GitHub and GitLab" title:"Look every" default:"10" min:"2" max:"1440" unit:"min" about:"How often they are read. A press on the time of the last look reads them at once."`
+	Judge        string   `set:"judge" group:"GitHub and GitLab" title:"Judge" kind:"choice" of:"claude,codex,rules" default:"claude" about:"Who decides whether an item needs you. Claude and Codex read its thread, on your subscription. Rules go by who wrote last and send nothing anywhere."`
+
+	Summaries    bool   `set:"summaries" group:"Reviews" title:"Say what a review is about" default:"true" about:"A Claude without tools writes one or two sentences on the card of a review and of a long command. A draft can only be approved on its card with them."`
+	SummaryModel string `set:"summary-model" group:"Reviews" title:"Model" default:"sonnet" about:"Model that writes them."`
+}
+
+// Option is one setting as the settings screen shows it.
+type Option struct {
+	Name    string   `json:"name"`
+	Group   string   `json:"group"`
+	Title   string   `json:"title"`
+	About   string   `json:"about"`
+	Kind    string   `json:"kind"`
+	Unit    string   `json:"unit"`
+	Choices []string `json:"choices"`
+	Min     int      `json:"min"`
+	Max     int      `json:"max"`
+	Default string   `json:"default"`
+	Value   string   `json:"value"`
+	Own     bool     `json:"own"` // it is in the settings file
+}
+
+// options are all settings in the order of the struct, with their built-in values.
+func options() []Option {
+	t := reflect.TypeFor[Settings]()
+	res := make([]Option, 0, t.NumField())
+	for f := range t.Fields() {
+		o := Option{Name: f.Tag.Get("set"), Group: f.Tag.Get("group"), Title: f.Tag.Get("title"), About: f.Tag.Get("about"),
+			Kind: f.Tag.Get("kind"), Unit: f.Tag.Get("unit"), Default: f.Tag.Get("default"), Choices: split(f.Tag.Get("of"))}
+		if o.Kind == "" {
+			o.Kind = map[reflect.Kind]string{reflect.Int: "number", reflect.Bool: "switch", reflect.Slice: "list"}[f.Type.Kind()]
+		}
+		if o.Kind == "" {
+			o.Kind = "text"
+		}
+		o.Min, _ = strconv.Atoi(f.Tag.Get("min"))
+		o.Max, _ = strconv.Atoi(f.Tag.Get("max"))
+		o.Value = o.Default
+		res = append(res, o)
+	}
+	return res
+}
+
+// clean checks a value and gives it the form the file has.
+func (o Option) clean(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if strings.ContainsFunc(value, func(r rune) bool { return r < ' ' || r == 0x7f }) {
+		return "", fmt.Errorf("%s has to be one line", o.Title)
+	}
+	switch o.Kind {
+	case "number":
+		n, err := strconv.Atoi(value)
+		if err != nil || n < o.Min || n > o.Max {
+			return "", fmt.Errorf("%s has to be a number from %d to %d", o.Title, o.Min, o.Max)
+		}
+		return strconv.Itoa(n), nil
+	case "switch":
+		b, err := strconv.ParseBool(value)
+		if err != nil {
+			return "", fmt.Errorf("%s is either true or false", o.Title)
+		}
+		return strconv.FormatBool(b), nil
+	case "choice":
+		if !slices.Contains(o.Choices, value) {
+			return "", fmt.Errorf("%s is one of %s", o.Title, strings.Join(o.Choices, ", "))
+		}
+	case "list":
+		return strings.Join(split(value), ", "), nil
+	}
+	return value, nil
+}
+
+// settingsOf puts checked values into a Settings.
+func settingsOf(opts []Option) Settings {
+	var res Settings
+	v := reflect.ValueOf(&res).Elem()
+	for i, o := range opts {
+		switch f := v.Field(i); f.Kind() {
+		case reflect.Int:
+			n, _ := strconv.Atoi(o.Value)
+			f.SetInt(int64(n))
+		case reflect.Bool:
+			f.SetBool(o.Value == "true")
+		case reflect.Slice:
+			f.Set(reflect.ValueOf(split(o.Value)))
+		default:
+			f.SetString(o.Value)
+		}
+	}
+	return res
+}
+
+// split takes a comma separated list apart, without empty parts, never nil.
+func split(s string) []string {
+	res := []string{}
+	for part := range strings.SplitSeq(s, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			res = append(res, part)
+		}
+	}
+	return res
+}

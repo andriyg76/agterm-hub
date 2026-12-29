@@ -1,0 +1,27 @@
+TAG=$(shell git describe --tags --abbrev=0 --exact-match 2>/dev/null)
+BRANCH=$(if $(TAG),$(TAG),$(shell git rev-parse --abbrev-ref HEAD 2>/dev/null))
+HASH=$(shell git rev-parse --short=7 HEAD 2>/dev/null)
+TIMESTAMP=$(shell TZ=UTC0 git log -1 --date=format-local:%Y%m%dT%H%M%S --format=%cd HEAD 2>/dev/null)
+GIT_REV=$(shell printf "%s-%s-%s" "$(BRANCH)" "$(HASH)" "$(TIMESTAMP)")
+REV=$(if $(filter --,$(GIT_REV)),latest,$(GIT_REV))
+
+all: test build
+
+# mv gives the new binary an inode of its own: cp would rewrite the one a running server was
+# started from, and macOS then refuses to run that file
+build:
+	go build -ldflags "-X main.revision=$(REV) -s -w" -o .bin/agterm-hub.tmp ./app/agterm-hub
+	mv -f .bin/agterm-hub.tmp .bin/agterm-hub
+
+test:
+	go test -race -coverprofile=.bin/coverage.out ./...
+	grep -v "/mocks/" .bin/coverage.out > .bin/coverage_no_mocks.out
+	go tool cover -func=.bin/coverage_no_mocks.out
+
+e2e:
+	go test -tags e2e -count=1 -timeout 300s ./e2e/...
+
+lint:
+	golangci-lint run --max-issues-per-linter=0 --max-same-issues=0
+
+.PHONY: all build test e2e lint

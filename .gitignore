@@ -1,0 +1,7 @@
+.bin/
+.DS_Store
+*.test
+.claude/worktrees/
+.claude/settings.local.json
+.revmux/
+dist/

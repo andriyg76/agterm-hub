@@ -1,0 +1,1 @@
+Autopilot answers here, {{.User}} has not seen this question. Decide it yourself and say in one sentence what you chose and why. This approves no merge, push, post, delete, release or deploy: when your choice needs one, ask for that alone, in a dialog or on a review page, with the answer you recommend marked.
