@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	log "github.com/go-pkgz/lgr"
@@ -137,10 +138,14 @@ func (w *Window) goes(ctx context.Context, t store.Task, l *look, write func() (
 	if err != nil {
 		return nil //nolint:nilerr // the text is in the record, and the next round delivers it
 	}
+	mail = slices.DeleteFunc(mail, func(m store.Message) bool {
+		return m.Task == nil || *m.Task != t.ID || m.Kind == store.MailNotice || m.Kind == store.MailTell
+	})
+	if slices.ContainsFunc(mail, func(m store.Message) bool { return m.Kind != store.MailUser }) {
+		return nil // the round brings what waited before it first
+	}
 	for _, m := range mail {
-		if m.Task != nil && *m.Task == t.ID && m.Kind == store.MailUser {
-			_ = w.deliverOne(ctx, m, l) // the next round tries again
-		}
+		_ = w.deliverOne(ctx, m, l) // the next round tries again
 	}
 	return nil
 }

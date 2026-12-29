@@ -130,6 +130,26 @@ func TestCenter_RunningSupervisorIsStartedAgainOnlyWithAnotherSetup(t *testing.T
 	assert.Equal(t, 0, r.starts(t, c))
 }
 
+func TestCenter_AStartOfTheServerBringsTheNewRulesToo(t *testing.T) {
+	// only the window where the key was pressed got them
+	r := newRig(t)
+	c := r.center(atShell)
+	require.Equal(t, 1, r.starts(t, c))
+	restore := func(rules, status string) int {
+		r.rules, r.status = rules, status
+		r.app.ChangeSession(c.hub.Session, func(s *agtermtest.Session) { s.Overlays = nil })
+		r.acts()
+		before := len(r.app.Requests("session.restart"))
+		c.Restore(t.Context())
+		assert.Equal(t, []string{pageURL}, r.pages(c))
+		return len(r.app.Requests("session.restart")) - before
+	}
+	assert.Equal(t, 0, restore("the rules", "idle"))
+	assert.Equal(t, 0, restore("new rules", "active"))
+	assert.Equal(t, 1, restore("new rules", "idle"))
+	assert.Equal(t, 0, restore("new rules", "idle"))
+}
+
 func TestCenter_SupervisorOfACommandTheSettingsNoLongerHave(t *testing.T) {
 	// regression: it counted as another program, so it was never replaced, and the page stayed closed over it
 	for _, next := range []string{"", "boss2"} {

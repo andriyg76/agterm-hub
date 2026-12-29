@@ -30,6 +30,21 @@ func TestBroker_ANewServerKnowsWhatTheLastOneDid(t *testing.T) {
 	assert.Zero(t, e.busy())
 }
 
+func TestBroker_ANewServerKnowsThatASubagentWasAllowedBeforeTheLastTurnEnded(t *testing.T) {
+	// regression: the file kept the prompt of a subagent, but not that a turn had ended the same way after it
+	e := newEnv(t)
+	now := store.Now()
+	agent := fields{"agent_id": "a1"}
+	e.tell(event(Stop, now-50, nil))
+	e.tell(bash(Permission, now-30, "make", agent))
+	e.tell(bash(ToolDone, now-20, "make", agent))
+	require.Equal(t, statusActive, e.Status("S1"))
+	e.tell(event(Stop, now, nil))
+	require.Equal(t, statusCompleted, e.Status("S1"))
+	e.restart()
+	assert.Equal(t, statusCompleted, e.Status("S1"))
+}
+
 func TestBroker_TheFileIsForTheOwnerAloneAndReplacedInOneStep(t *testing.T) {
 	e := newEnv(t)
 	path := filepath.Join(e.folder, "panes.json")

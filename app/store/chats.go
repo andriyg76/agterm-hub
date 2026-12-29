@@ -6,9 +6,6 @@ import (
 	"strings"
 )
 
-// agentsMax is how many chats keep the subagent that answers them, by when the user last wrote there.
-const agentsMax = 8
-
 // ChatAgent is the subagent that answers a chat, in one conversation of the supervisor.
 type ChatAgent struct {
 	Window       string
@@ -40,8 +37,9 @@ func (s *Store) AgentOf(ctx context.Context, window string, chat int64, conversa
 	return "", err
 }
 
-// KeepAgent records the subagent of a chat. Only the chats used last keep theirs, and one that still works on a text.
-func (s *Store) KeepAgent(ctx context.Context, a ChatAgent) error {
+// KeepAgent records the subagent of a chat. Only that many chats keep theirs, those the user wrote in last, and one that
+// still works on a text.
+func (s *Store) KeepAgent(ctx context.Context, a ChatAgent, most int) error {
 	return s.tx(ctx, "keep the subagent of a chat", func(c *conn) error {
 		if err := c.listed(a.Window, a.Chat); err != nil {
 			return err
@@ -51,7 +49,7 @@ func (s *Store) KeepAgent(ctx context.Context, a ChatAgent) error {
 			AND id NOT IN (SELECT chat FROM log WHERE author = ? AND state = ?)
 			AND id NOT IN (SELECT c.id FROM chats c JOIN log l ON l.chat = c.id AND l.author = ?
 				WHERE c.window = ? AND instr(c.agent, ?) = 1 GROUP BY c.id ORDER BY max(l.id) DESC LIMIT ?)`,
-			a.Window, AuthorUser, StateOpen, AuthorUser, a.Window, a.Conversation+" ", agentsMax)
+			a.Window, AuthorUser, StateOpen, AuthorUser, a.Window, a.Conversation+" ", most)
 		return nil
 	})
 }

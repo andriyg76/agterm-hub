@@ -208,9 +208,14 @@ func (w *Window) closePrompt(ctx context.Context, req Close) error {
 	}
 	key := req.Key
 	if h := w.heldIn(at); h != nil {
+		if h.ask.Key != req.Key {
+			return errNotClosed
+		}
 		if key, err = w.keyOnScreen(ctx, at, h); err != nil {
 			return err
 		}
+	} else if err = w.notGiven(at); err != nil {
+		return err
 	}
 	// a page that goes away does not lose the question of a prompt that was closed
 	ctx = context.WithoutCancel(ctx)

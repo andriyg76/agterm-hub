@@ -66,7 +66,7 @@ func Open(ctx context.Context, path, machine string) (*Store, error) {
 		return nil, err
 	}
 	res.write.SetMaxOpenConns(1)
-	if err = res.upgrade(ctx); err != nil {
+	if err = res.upgrade(ctx, path, versions); err != nil {
 		return nil, errors.Join(err, res.write.Close())
 	}
 	if res.read, err = connect(path, "_pragma=query_only(1)"); err != nil {
@@ -191,9 +191,12 @@ func (s *Store) conn(ctx context.Context) *conn {
 	return &conn{ctx: ctx, machine: s.machine, now: s.now, claims: s.claims}
 }
 
-func (s *Store) upgrade(ctx context.Context) error {
+func (s *Store) upgrade(ctx context.Context, path string, versions []string) error {
 	if _, err := s.write.ExecContext(ctx, "PRAGMA journal_mode=WAL"); err != nil {
 		return fmt.Errorf("set the journal of the record: %w", err)
+	}
+	if err := s.keepOld(ctx, path, len(versions)); err != nil {
+		return err
 	}
 	return s.tx(ctx, "bring the record up to date", func(c *conn) error {
 		var version int
@@ -207,6 +210,28 @@ func (s *Store) upgrade(ctx context.Context) error {
 		c.exec(fmt.Sprintf("PRAGMA user_version=%d", len(versions)))
 		return nil
 	})
+}
+
+// keepOld copies a record that is about to be upgraded, since an older program cannot read it after that.
+func (s *Store) keepOld(ctx context.Context, path string, newest int) error {
+	var version int
+	if err := s.write.GetContext(ctx, &version, "PRAGMA user_version"); err != nil {
+		return fmt.Errorf("read the version of the record: %w", err)
+	}
+	if version == 0 || version >= newest {
+		return nil
+	}
+	old := fmt.Sprintf("%s.version-%d", path, version)
+	if err := os.Remove(old); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("take away an older copy of the record: %w", err)
+	}
+	if _, err := s.write.ExecContext(ctx, "VACUUM INTO ?", old); err != nil {
+		return fmt.Errorf("copy the record before its upgrade: %w", err)
+	}
+	if err := os.Chmod(old, 0o600); err != nil {
+		return fmt.Errorf("protect the copy of the record: %w", err)
+	}
+	return nil
 }
 
 func connect(path, params string) (*sqlx.DB, error) {

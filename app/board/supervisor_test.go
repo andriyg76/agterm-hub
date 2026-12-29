@@ -192,7 +192,7 @@ func TestWindow_TextInAChatComesWithTheLinesBeforeIt(t *testing.T) {
 		assert.Contains(t, b.bMail(b.hub)[0].Text, "typed by the user in Chat, where the user asks questions, chat 1. Its subagent: none yet.")
 		b.bSaid(store.KindAnswer, "three things", first)
 		require.NoError(t, b.Store.FinishEntry(b.ctx(), b.id, first))
-		require.NoError(t, b.Store.KeepAgent(b.ctx(), store.ChatAgent{Window: b.id, Chat: chat, ID: "a17", Conversation: "boss"}))
+		require.NoError(t, b.Store.KeepAgent(b.ctx(), store.ChatAgent{Window: b.id, Chat: chat, ID: "a17", Conversation: "boss"}, 8))
 		other, _ := b.bAsks("something else", 0)
 		b.bSaid(store.KindAnswer, "well", other)
 		second, _ := b.bAsks("which is first?", chat)
@@ -225,7 +225,7 @@ func TestWindow_QuestionIsNotToldAgainWhileASubagentWorksOnIt(t *testing.T) {
 		b.bBossReads()
 		log := b.logs[b.pane(b.hub)]
 		b.turns[log].State = transcript.Stopped
-		require.NoError(t, b.Store.KeepAgent(b.ctx(), store.ChatAgent{Window: b.id, Chat: chat, ID: "a17", Conversation: "boss"}))
+		require.NoError(t, b.Store.KeepAgent(b.ctx(), store.ChatAgent{Window: b.id, Chat: chat, ID: "a17", Conversation: "boss"}, 8))
 		own := filepath.Join(strings.TrimSuffix(log, ".jsonl"), "subagents", "agent-a17.jsonl")
 		require.NoError(t, os.MkdirAll(filepath.Dir(own), 0o700))
 		require.NoError(t, os.WriteFile(own, []byte("{}\n"), 0o600))

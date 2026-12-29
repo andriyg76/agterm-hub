@@ -203,6 +203,45 @@ func TestWindow_TextNobodyListensForComesBackWithTheReason(t *testing.T) {
 	})
 }
 
+func TestWindow_TextWaitsUntilTheHooksFoundTheNewServer(t *testing.T) {
+	// after a restart an idle session counted as one that cannot get messages
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.ends(task, "ok")
+		b.bForward(task.ID, "make the title shorter")
+		time.Sleep(40 * time.Second)
+		b.deaf[task.Pane], b.Since = true, b.now()
+		b.round()
+		assert.True(t, b.rowAt(task.ID).Sending)
+		b.deaf[task.Pane] = false
+		assert.Len(t, b.takes(task), 1)
+
+		b.ends(task, "ok")
+		b.Since = b.now()
+		back := b.Since + 5
+		b.hooks.TakesFunc = func(string, transcript.Turn) bool { return b.now() > back }
+		require.NoError(t, b.bSend(b.bDraft(task.ID, "and the text too")))
+		b.after(20 * time.Second)
+		back = b.now() + 60
+		require.ErrorIs(t, b.bSend(b.bDraft(task.ID, "and more")), errNotListening)
+	})
+}
+
+func TestWindow_TextOfTheUserComesAfterWhatWasForwardedBefore(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.ends(task, "ok")
+		b.bForward(task.ID, "first")
+		b.rung = nil
+		require.NoError(t, b.bSend(b.bDraft(task.ID, "second")))
+		b.round()
+		got := b.takes(task)
+		require.Len(t, got, 2)
+		assert.Contains(t, got[0], "first")
+		assert.Contains(t, got[1], "second")
+	})
+}
+
 func TestWindow_TextBehindADialogWaitsForIt(t *testing.T) {
 	inWindow(t, func(b *bench) {
 		task := b.task("fix the lexer")

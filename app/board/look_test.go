@@ -3,7 +3,9 @@ package board
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 	"time"
 
@@ -296,6 +298,19 @@ func TestWindow_ASessionTheHubOpenedForAProjectComesAfterTheUsersOwn(t *testing.
 	})
 }
 
+func TestScreenTurn_KnowsWhichCallsHaveTheirResult(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log.jsonl")
+	require.NoError(t, os.WriteFile(log, []byte(`{"type":"user","timestamp":"2026-12-29T10:00:00Z","message":{"role":"user","content":"go"}}
+{"type":"assistant","timestamp":"2026-12-29T10:00:01Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"q1","name":"Read","input":{}}]}}
+{"type":"user","timestamp":"2026-12-29T10:00:02Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"q1","content":"ok"}]}}
+`), 0o600))
+	turn, err := transcript.New(transcript.Labels{}, regexp.MustCompile("^$")).Turn(log, transcript.Look{})
+	require.NoError(t, err)
+	got := screenTurn(log, turn)
+	assert.True(t, got.Answered("q1"))
+	assert.False(t, got.Answered("q2"))
+}
+
 func TestWindow_AQuestionThatIsHeldWaitsAlsoWhenItsScreenCannotBeRead(t *testing.T) {
 	// it had no row until somebody could read its pane
 	inWindow(t, func(b *bench) {
@@ -305,7 +320,7 @@ func TestWindow_AQuestionThatIsHeldWaitsAlsoWhenItsScreenCannotBeRead(t *testing
 		r := b.aRow(task)
 		assert.Equal(t, []any{rowNeeds, left, "Which?"}, []any{r.State, r.Dialog, r.Line})
 		h.Input = json.RawMessage(`{"questions":[{"question":"Another?"}]}`)
-		h.ID = "ask2"
+		h.ID, h.Call = "ask2", "ask2"
 		assert.Equal(t, screen.PermissionLine, b.aRow(task).Line, "a check can still refuse this one")
 	})
 }

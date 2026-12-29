@@ -72,6 +72,9 @@ func (w *Window) BeginAll(ctx context.Context, items []int64, text string, pilot
 	defer w.busy.Unlock()
 	defer w.again(ctx)
 	res := []Refusal{}
+	if len(items) == 0 {
+		return append(res, Refusal{Error: "Nothing is picked"})
+	}
 	for _, id := range items {
 		if err := w.beginOne(ctx, id, 0, text, pilot); err != nil {
 			res = append(res, Refusal{Item: id, Error: err.Error()})
@@ -90,6 +93,9 @@ func (w *Window) beginOne(ctx context.Context, id, box int64, text string, pilot
 	item, err := w.Items.Item(ctx, id)
 	if err != nil {
 		return err //nolint:wrapcheck // words for the user
+	}
+	if item.Cwd == "" {
+		return store.RefusedError("There is no checkout of " + item.Repo + " that the hub knows. Open a session in one, or name its folder under Projects in the settings")
 	}
 	title, prompt, brief := w.workOn(item, text)
 	b := store.Beginning{Task: store.Task{Window: w.id, Project: item.Cwd, Title: title, Pilot: pilot}, Item: box, Words: prompt, Brief: brief}

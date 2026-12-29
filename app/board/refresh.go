@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/umputun/agterm-hub/app/forge"
+	"github.com/umputun/agterm-hub/app/sessions"
 	"github.com/umputun/agterm-hub/app/store"
 )
 
@@ -32,7 +33,7 @@ func (w *Window) refresh(ctx context.Context) error {
 	}
 	// the user can have cleared it in agterm, which forgets it over a restart too
 	w.lit.shown = l.light
-	workspaces := w.settleProjects(ctx, l)
+	workspaces, projects := w.settleProjects(ctx, l)
 
 	now := w.now()
 	sorted := w.sorted(tasks, filed, now)
@@ -48,17 +49,13 @@ func (w *Window) refresh(ctx context.Context) error {
 	if err = w.makeRows(ctx, tasks, filed, lines, l); err != nil {
 		return err
 	}
-	w.watchFiling(ctx, lines, now)
+	w.watchFiling(ctx, lines)
 	w.working = w.holders(ctx, slices.Concat(tasks, sorted.done), lines, now)
 
 	shown := slices.DeleteFunc(slices.Clone(tasks), func(t store.Task) bool { return t.Quiet })
 	next := &snapshot{look: l, rows: w.rows, done: w.filedRows(ctx, sorted.done, lines, l, false), older: sorted.older,
-		events: newestEvents(slices.Concat(shown, sorted.done), lines, now), working: w.working, light: w.lit.lit,
+		events: newestEvents(slices.Concat(shown, sorted.done), lines, now), working: w.working, light: w.lit.lit, projects: projects,
 		name: w.last.Load().name, oldRules: w.Center.OldRules(), style: styleIn(w.AgtermSettings), ready: true}
-	for project := range workspaces {
-		next.projects = append(next.projects, project)
-	}
-	slices.Sort(next.projects)
 	if len(shown) > 0 {
 		w.daySince = 0
 	} else {
@@ -133,25 +130,31 @@ func ids(tasks []store.Task) []int64 {
 	return res
 }
 
-// settleProjects names the workspace of each project, and has the forges of the window found.
-func (w *Window) settleProjects(ctx context.Context, l *look) map[string]string {
-	workspaces := map[string]string{}
+// settleProjects names the workspace of each project and the projects with a session, and has the forges of the window
+// found.
+func (w *Window) settleProjects(ctx context.Context, l *look) (workspaces map[string]string, projects []string) {
+	workspaces = map[string]string{}
+	open := map[string]bool{}
 	var folders []string
 	for _, s := range w.topLevel(l) {
 		// flows open the sessions of every project in such a workspace, which says nothing about the window
 		if slices.Contains(w.Settings().SkipWorkspaces, s.Workspace) {
+			if at := sessions.Checkout(cmp.Or(s.Cwd, "/")); at != "" {
+				open[at] = true
+			}
 			continue
 		}
 		folder := cmp.Or(s.Cwd, "/")
 		folders = append(folders, folder)
 		project := projectOf(folder)
+		open[project] = true
 		if _, ok := workspaces[project]; !ok {
 			workspaces[project] = s.Workspace
 		}
 	}
-	open := slices.Sorted(maps.Keys(workspaces))
-	w.Items.Settle(ctx, w.id, forge.View{Sessions: folders, Projects: w.Sessions.Projects(open)})
-	return workspaces
+	projects = slices.Sorted(maps.Keys(open))
+	w.Items.Settle(ctx, w.id, forge.View{Sessions: folders, Projects: w.Sessions.Projects(projects)})
+	return workspaces, projects
 }
 
 // makeRows makes a row for each task that is not filed. One that cannot be made has the error in its place, and no other
@@ -275,8 +278,8 @@ func (r *Row) rests() bool {
 }
 
 // watchFiling keeps since when each row that leaves by itself has shown that it is over.
-func (w *Window) watchFiling(ctx context.Context, lines map[int64][]store.Entry, now float64) {
-	next := map[filing]float64{}
+func (w *Window) watchFiling(ctx context.Context, lines map[int64][]store.Entry) {
+	now, next := w.awake(), map[filing]float64{}
 	for _, r := range w.rows {
 		var at filing
 		switch {
@@ -313,7 +316,7 @@ func (w *Window) filedRows(ctx context.Context, tasks []store.Task, lines map[in
 func (w *Window) fileOld(ctx context.Context) (bool, error) {
 	some, errs := false, []error(nil)
 	for at, since := range w.filing {
-		if w.now()-since < float64(w.Settings().FileMinutes)*60 {
+		if w.awake()-since < float64(w.Settings().FileMinutes)*60 {
 			continue
 		}
 		done, err := w.Store.Archive(ctx, store.Filing{Window: w.id, Task: at.task, Result: at.result, Unread: true})

@@ -47,8 +47,15 @@ func (p *pane) asks(e Event, in payload, now float64) {
 		return
 	}
 	sum := sumOf(in.Agent, text)
-	if i := slices.IndexFunc(p.ran, func(r ran) bool { return r.sum == sum && before(e.At, r.at, now) }); i >= 0 {
-		p.ran = slices.Delete(p.ran, i, i+1)
+	over := -1
+	for i, r := range p.ran {
+		// of several alike the next one, since the others have permissions of their own
+		if r.sum == sum && before(e.At, r.at, now) && (over < 0 || r.at < p.ran[over].at) {
+			over = i
+		}
+	}
+	if over >= 0 {
+		p.ran = slices.Delete(p.ran, over, over+1)
 		return
 	}
 	p.Commands = slices.DeleteFunc(p.Commands, func(c recorded) bool { return c.At < now-keepSeconds })

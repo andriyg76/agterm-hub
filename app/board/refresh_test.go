@@ -347,11 +347,15 @@ func TestWindow_AProjectIsNamedWithTheWorkspaceOfItsOwnSession(t *testing.T) {
 		b.app.AddSession(agtermtest.Session{Name: "flow", Workspace: "flows", Cwd: plain})
 		b.app.AddSession(agtermtest.Session{Name: "plain", Workspace: "libs", Cwd: plain})
 		b.app.AddSession(agtermtest.Session{Name: "plain too", Workspace: "zoo", Cwd: plain})
+		reviewed := filepath.Join(b.dir, "reviewed")
+		require.NoError(t, os.MkdirAll(filepath.Join(reviewed, ".git"), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(reviewed, ".git", "HEAD"), []byte("ref"), 0o600))
+		b.app.AddSession(agtermtest.Session{Name: "review", Workspace: "flows", Cwd: reviewed})
 		task := b.task("fix the lexer")
 		b.round()
 		place := func(project string) string { return b.rowOf(b.ctx(), store.Task{Project: project}, nil, false).Place }
 		assert.Equal(t, []string{"app", "libs > plain", "bare"}, []string{b.rowAt(task.ID).Place, place(plain), place(bare)})
-		assert.Equal(t, []string{b.project, plain}, b.shows(StateQuery{}).Projects)
+		assert.Equal(t, []string{b.project, plain, reviewed}, b.shows(StateQuery{}).Projects)
 	})
 }
 

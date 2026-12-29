@@ -271,3 +271,16 @@ func TestWindow_ItemsAreReadAndHiddenForThisWindow(t *testing.T) {
 		assert.False(t, ok)
 	})
 }
+
+func TestWindow_AnItemWithNoKnownCheckoutGetsNoTask(t *testing.T) {
+	// its session opened in no folder at all
+	inWindow(t, func(b *bench) {
+		item := b.bPR(5, "5")
+		item.Cwd = ""
+		b.bItems(item)
+		got := b.BeginAll(b.ctx(), []int64{5}, "", 0)
+		require.Len(t, got, 1)
+		assert.Contains(t, got[0].Error, "There is no checkout of")
+		assert.Equal(t, []Refusal{{Error: "Nothing is picked"}}, b.BeginAll(b.ctx(), nil, "", 0))
+	})
+}

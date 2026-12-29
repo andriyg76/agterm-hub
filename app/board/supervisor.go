@@ -76,7 +76,7 @@ func (w *Window) tell(ctx context.Context, e store.Entry, b bossNow, l *look) er
 		return m.Kind != store.MailJob || m.Conversation != b.Conversation
 	})
 	// the supervisor could not take a text for so long that it goes back
-	late := e.Author == store.AuthorUser && b.why != nil && w.now() > e.Created+startSeconds
+	late := e.Author == store.AuthorUser && b.why != nil && !errors.Is(b.why, errReturning) && w.now() > e.Created+startSeconds
 	if len(mail) > 0 {
 		if done, err := w.toldBefore(ctx, e, mail[len(mail)-1], b, late); err != nil || done {
 			return err

@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -16,7 +17,8 @@ var ErrNotHeld = errors.New("the question is not open here any more")
 
 // Held is a question dialog that can be answered from here while it stays usable in its terminal.
 type Held struct {
-	ID    string // that of the call when a hook told of it before, as in Asked
+	ID    string // stays as it is for as long as the question is held
+	Call  string // the id of its call as in Asked and the log, "" until a hook told of it
 	Input json.RawMessage
 	At    float64
 }
@@ -121,10 +123,10 @@ func (b *Broker) hold(ctx context.Context, e Event, in payload) (reply Reply, se
 		b.mu.Unlock()
 		return Reply{}, nil
 	}
-	h.ID = rand.Text()
 	p.letGo()
 	p.held = h
 	p.named()
+	h.ID = cmp.Or(h.Call, rand.Text())
 	b.mu.Unlock()
 
 	select {
@@ -142,10 +144,11 @@ func (b *Broker) hold(ctx context.Context, e Event, in payload) (reply Reply, se
 	return Reply{}, nil
 }
 
-// named gives a held question the id of its call, which only the hook before its dialog knows.
+// named gives a held question the id of its call, which only the hook before its dialog knows. That one can come last,
+// when an answer is on its way already, so the question keeps its own id.
 func (p *pane) named() {
 	if p.held != nil && p.Asked != nil && p.Asked.At <= p.held.At && slices.Equal(questionsOf(p.Asked.Input), p.held.questions()) {
-		p.held.ID = p.Asked.ID
+		p.held.Call = p.Asked.ID
 	}
 }
 

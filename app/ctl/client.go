@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"syscall"
 	"time"
 
 	"github.com/umputun/agterm-hub/app/store"
@@ -20,8 +22,12 @@ var ErrNoServer = errors.New("agterm-hub does not run")
 // error is a store.RefusedError when the server says why it did not.
 func Run(ctx context.Context, socket string, r Request) (string, error) {
 	conn, err := (&net.Dialer{Timeout: dialTime}).DialContext(ctx, "unix", socket)
-	if err != nil {
+	switch {
+	case errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ECONNREFUSED):
 		return "", fmt.Errorf("%w: %w", ErrNoServer, err)
+	case err != nil:
+		// such as a sandbox that lets nothing out
+		return "", fmt.Errorf("cannot reach agterm-hub: %w", err)
 	}
 	defer conn.Close()
 	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()

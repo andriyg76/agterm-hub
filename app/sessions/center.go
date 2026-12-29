@@ -206,8 +206,8 @@ func (c *Center) isLent() bool {
 	return c.lent
 }
 
-// Restore opens the page after a launch of agterm or a start of the server, unless something is open there, and leaves the
-// rest of the session as it is.
+// Restore opens the page after a launch of agterm or a start of the server, unless something is open there, and starts a
+// supervisor anew that has the rules of an earlier version. It leaves the rest of the session as it is.
 func (c *Center) Restore(ctx context.Context) {
 	c.missed(c.restore(ctx))
 }
@@ -231,8 +231,23 @@ func (c *Center) restore(ctx context.Context) error {
 		if err = c.closeStale(ctx, node); err != nil {
 			return err
 		}
+		c.renew(ctx)
 	}
 	return c.reopen(ctx)
+}
+
+// renew starts an outdated supervisor again while nothing lies over it. One that fails keeps its rules until Show.
+func (c *Center) renew(ctx context.Context) {
+	node, ok, err := c.w.find(ctx, c.hub.Session)
+	if err != nil || !ok || !c.vacant(node) || !c.outdated(node) {
+		return
+	}
+	if c.showing.CompareAndSwap(false, true) {
+		defer c.showing.Store(false)
+	}
+	if err = c.replace(ctx, node); err != nil {
+		log.Printf("[WARN] start the supervisor of window %s with its new rules: %v", c.w.window, err)
+	}
 }
 
 // reopen opens the page where nothing is open. It is for the one who has its turn at placing it.

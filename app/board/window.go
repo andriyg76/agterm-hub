@@ -88,6 +88,8 @@ type Hooks interface {
 // Dialogs reads the prompts on the screens of the sessions and answers them.
 type Dialogs interface {
 	Drawn(ctx context.Context, st screen.Status) bool
+	// Fronted tells whether another prompt stands before the question of a pane.
+	Fronted(ctx context.Context, p screen.Pane) bool
 	Unsaid(ctx context.Context, st screen.Status) bool
 	LeftOver(ctx context.Context, st screen.Status) bool
 	Midway(ctx context.Context, panes []screen.Pane) (screen.Pane, bool)
@@ -171,6 +173,7 @@ type Params struct {
 	Words     *words.Words
 	Settings  func() config.Settings
 	Now       func() time.Time
+	Since     float64 // when the server began, which the waiting hooks come back to within seconds
 	// FindLog is the transcript of a conversation, false when it is gone
 	FindLog func(conversation string) (string, bool)
 	// ReadFacts reads what the logs of these conversations say of the work in the spans, false when none is there
@@ -192,6 +195,7 @@ type Window struct {
 	wish  atomic.Pointer[wish] // what a request from outside waits for
 	wake  chan struct{}        // has the next round begin at once
 	jobs  sync.WaitGroup
+	first time.Time // when it was made
 
 	wishes atomic.Int64
 
@@ -268,6 +272,7 @@ type snapshot struct {
 const (
 	startSeconds       = 30.0 // how long a Claude, a waiter or an answer gets to show
 	waiterStartSeconds = 3.0  // from the end of a turn until its Stop hook waits
+	waiterBackSeconds  = 10.0 // from a start of the server until the waiting hooks found it
 	askSeconds         = 3.0  // between a question that was delivered and the turn it began
 	runsSeconds        = 600.0
 	resultMax          = 12000
@@ -279,6 +284,7 @@ const (
 const (
 	errEnded         = store.RefusedError("That conversation ended")
 	errNotListening  = store.RefusedError("This session cannot get messages from here until you type one prompt in it")
+	errReturning     = store.RefusedError("agterm-hub has just started. Try again in a moment")
 	errStarting      = store.RefusedError("Its Claude is still starting")
 	errWaitsThere    = store.RefusedError("It is waiting for your answer there")
 	errUnreadable    = store.RefusedError("Its session is open and cannot be read right now. Try again in a moment. If its Claude has ended, close that session, and the task goes on in a new one")
@@ -297,6 +303,7 @@ func New(p Params) *Window {
 		leaving: map[int64]int64{}, filing: map[filing]float64{}, his: map[filing]bool{}, atWork: map[conversation]bool{},
 		working: map[string]holder{}, forgotten: map[string]holder{}, texts: map[string]*review.Text{}, visits: map[string]string{},
 		opening: map[int64]float64{}, answered: map[int64]int{}, given: map[string]string{}, saving: make(chan struct{}, 1), lit: newLight(), untold: map[int64]bool{}}
+	w.first = time.Now()
 	w.pilot = newPilot(w)
 	w.last.Store(&snapshot{look: &look{sessions: map[string]*agterm.Session{}}, light: lightIdle, style: styleIn(p.AgtermSettings)})
 	w.known.Store(&known{})
@@ -315,6 +322,10 @@ func (w *Window) Wake() {
 func (w *Window) place() sessions.Place { return sessions.Place{Window: w.id, Socket: w.Hub.Socket} }
 
 func (w *Window) now() float64 { return float64(w.Now().UnixNano()) / 1e9 }
+
+// awake is the time since the start without what the Mac slept, never 0. Nobody sees a page meanwhile. Only a time right
+// from time.Now has the clock that stops then.
+func (w *Window) awake() float64 { return 1 + time.Since(w.first).Seconds() }
 
 // task is one of this window. One the user removed at work keeps its session, which nothing may reach from here.
 func (w *Window) task(ctx context.Context, id int64) (store.Task, error) {

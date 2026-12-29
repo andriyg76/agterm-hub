@@ -67,7 +67,7 @@ func TestStore_NothingBringsAClearedChatBack(t *testing.T) {
 	_, err := e.Add(e.ctx(), Entry{Window: "W1", View: ViewChat, Author: AuthorUser, Kind: KindText, Text: "late", Chat: chat}, nil)
 	e.refused(err, "was cleared")
 	e.refused(e.ClearChat(e.ctx(), "W1", chat), "was cleared")
-	e.refused(e.KeepAgent(e.ctx(), ChatAgent{Window: "W1", Chat: chat, Conversation: "C0", ID: "a"}), "was cleared")
+	e.refused(e.KeepAgent(e.ctx(), ChatAgent{Window: "W1", Chat: chat, Conversation: "C0", ID: "a"}, 8), "was cleared")
 
 	e.do(e.AnswerQuestion(e.ctx(), "W1", entry, "Nothing."))
 	for _, line := range []int64{entry, alone} {
@@ -125,15 +125,15 @@ func TestStore_TheChatsUsedLastKeepTheirSubagent(t *testing.T) {
 		require.NoError(t, err)
 		return res
 	}
-	chats := make([]int64, 0, agentsMax+2)
-	for range agentsMax + 2 {
+	chats := make([]int64, 0, 8+2)
+	for range 8 + 2 {
 		chat, entry := e.newChat("what runs?")
 		chats = append(chats, chat)
 		if len(chats) > 1 {
 			_, err := e.SettleEntry(e.ctx(), "W1", entry)
 			require.NoError(t, err)
 		}
-		e.do(e.KeepAgent(e.ctx(), ChatAgent{Window: "W1", Chat: chat, Conversation: "C_", ID: "a"}))
+		e.do(e.KeepAgent(e.ctx(), ChatAgent{Window: "W1", Chat: chat, Conversation: "C_", ID: "a"}, 8))
 	}
 	assert.Equal(t, "a", agent(chats[0], "C_"), "it still works on a text")
 	assert.Empty(t, agent(chats[1], "C_"))
@@ -143,7 +143,7 @@ func TestStore_TheChatsUsedLastKeepTheirSubagent(t *testing.T) {
 	assert.Empty(t, agent(chats[2], "C0"))
 	assert.Empty(t, agent(99, ""))
 
-	e.do(e.KeepAgent(e.ctx(), ChatAgent{Window: "W1", Chat: chats[2], Conversation: "C0", ID: "b"}))
+	e.do(e.KeepAgent(e.ctx(), ChatAgent{Window: "W1", Chat: chats[2], Conversation: "C0", ID: "b"}, 8))
 	assert.Equal(t, "b", agent(chats[2], "C0"))
 	assert.Empty(t, agent(chats[3], "C_"), "another conversation has it no more")
 }

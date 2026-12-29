@@ -96,15 +96,29 @@ func (d *Driver) Drawn(ctx context.Context, st Status) bool {
 		st.Turn.AskID, st.Turn.Questions = "", nil
 		return st.Blocked && !d.LeftOver(ctx, st)
 	}
-	// an agent it started can have a prompt of its own open, and without its top the dialog can be either
+	return !v.otherPrompt()
+}
+
+// Fronted is whether the prompt of an agent stands in a pane before the question that waits there. A question can be
+// open without its dialog, so a screen that does not say so for sure has none.
+func (d *Driver) Fronted(ctx context.Context, p Pane) bool {
+	v, err := d.view(ctx, p)
+	if err != nil {
+		return false
+	}
+	foot := v.steady().foot()
+	return foot != "" && !closesList.MatchString(foot) && v.otherPrompt()
+}
+
+// otherPrompt is whether the dialog on the screen is not a question, false when its top is out of sight.
+func (v view) otherPrompt() bool {
 	rows := v.rows()
-	tops := edges(rows, "─")
-	for _, top := range slices.Backward(tops) {
+	for _, top := range slices.Backward(edges(rows, "─")) {
 		if top+1 < len(rows) {
-			return strings.HasPrefix(rows[top+1], "  Ask ")
+			return !strings.HasPrefix(rows[top+1], "  Ask ")
 		}
 	}
-	return true
+	return false
 }
 
 // Begun is whether the user has begun to answer the question of a turn in the session, so that an answer from here

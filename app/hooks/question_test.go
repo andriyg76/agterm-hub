@@ -70,6 +70,7 @@ func TestBroker_AHeldQuestionIsAnsweredFromThePage(t *testing.T) {
 	defer l.Close()
 	h := e.held()
 	assert.Equal(t, "t1", h.ID)
+	assert.Equal(t, "t1", h.Call)
 	assert.JSONEq(t, string(twoQuestions), string(h.Input))
 	assert.Equal(t, statusBlocked, e.Status("S1"))
 
@@ -92,6 +93,26 @@ func TestBroker_AHeldQuestionIsAnsweredFromThePage(t *testing.T) {
 	l.got()
 	require.NoError(t, <-answered)
 	require.ErrorIs(t, e.Answer("t1", map[string]string{"Which color?": "Red", "Which <toppings>?": "x"}), ErrNotHeld)
+}
+
+func TestBroker_AHeldQuestionKeepsItsIDWhenItsCallBecomesKnown(t *testing.T) {
+	// regression: the hook before the dialog came last and gave the question another id, so its answer was refused
+	e := newEnv(t)
+	now := store.Now()
+	l := e.open(ask(Permission, now, oneQuestion, nil))
+	defer l.Close()
+	h := e.held()
+	assert.NotEmpty(t, h.ID)
+	assert.Empty(t, h.Call)
+	e.tell(ask(Tool, now-1, oneQuestion, nil))
+	assert.Equal(t, h.ID, e.held().ID)
+	assert.Equal(t, "t1", e.held().Call)
+
+	answered := make(chan error, 1)
+	go func() { answered <- e.Answer(h.ID, map[string]string{"Which color?": "Red"}) }()
+	assert.Contains(t, l.reply().Stdout, "Red")
+	l.got()
+	require.NoError(t, <-answered)
 }
 
 func TestBroker_AnAnswerWhoseHookEndedIsNone(t *testing.T) {

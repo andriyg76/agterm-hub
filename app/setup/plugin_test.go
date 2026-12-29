@@ -119,6 +119,8 @@ func TestSetup_FindsClaude(t *testing.T) {
 	assert.Equal(t, "/bin/claude-beta", d.claude())
 	d.settings.Claude, d.programs = []string{"FOO=1 claude2"}, []string{"FOO", "claude2"}
 	assert.Equal(t, "/bin/claude2", d.claude())
+	d.settings.Claude, d.programs = []string{"claude3 --verbose"}, []string{"claude3"}
+	assert.Equal(t, "/bin/claude3", d.claude())
 	d.programs = nil
 	assert.Empty(t, d.claude())
 	path := filepath.Join(d.Home, ".local", "bin", "claude")

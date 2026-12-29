@@ -473,6 +473,14 @@ func TestDriver_AnEarlierCommandIsNotTakenForTheNextDialog(t *testing.T) {
 	})
 }
 
+func TestDriver_LookClearLeavesOutASplitThatIsNotThere(t *testing.T) {
+	inBubble(t, "", func(t *testing.T, f *fake) {
+		f.LookClear(t.Context(), []screen.Pane{{Window: "W1", Session: "S1", Slot: "right"}}, 1)
+		assert.Empty(t, f.term.TailCalls())
+		assert.Empty(t, f.term.TextCalls())
+	})
+}
+
 func TestDriver_LookClearReadsNoPaneTwiceForOneCommand(t *testing.T) {
 	inBubble(t, "", func(t *testing.T, f *fake) {
 		f.shows("Running", 2)

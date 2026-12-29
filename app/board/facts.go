@@ -205,7 +205,7 @@ func lastBefore(lines []store.Entry, at float64) string {
 }
 
 func (w *Window) loggedIn(found transcript.Facts, lines []store.Entry, pauses []store.Pause) *logged {
-	res := &logged{Rounds: found.Rounds, Models: slices.Concat([]string{}, found.Models), Efforts: slices.Concat([]string{}, found.Efforts),
+	res := &logged{Rounds: found.Rounds, Models: append([]string{}, found.Models...), Efforts: append([]string{}, found.Efforts...),
 		Accounts: []string{}, Tokens: found.Tokens, Yours: repliesIn(lines, pauses)}
 	for _, folder := range found.Folders {
 		if name := w.Account(folder); name != "" {

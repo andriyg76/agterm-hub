@@ -69,6 +69,14 @@ func TestSessions_ProjectsAreThoseBesideTheOpenOnes(t *testing.T) {
 	assert.Equal(t, []string{}, r.Projects(nil))
 }
 
+func TestSessions_APlainFolderIsAProjectWithNoneBesideIt(t *testing.T) {
+	r := newRig(t)
+	plain := filepath.Join(r.code, "notes")
+	file(t, filepath.Join(plain, "x"), "")
+	r.repo(t, "app")
+	assert.Equal(t, []string{plain}, r.Projects([]string{plain, r.p.Home, "/"}))
+}
+
 func TestSessions_ProjectsLeaveTheHomeFolderAlone(t *testing.T) {
 	r := newRig(t)
 	open := filepath.Join(r.p.Home, "app")

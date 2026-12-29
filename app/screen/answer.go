@@ -411,7 +411,7 @@ func (d *Driver) replyRows(ctx context.Context, a asking, q Question) ([]string,
 // outcome is whether the session was seen to take an answer. It says that the request is over, not with which answer.
 func (d *Driver) outcome(ctx context.Context, p Pane, call string) Result {
 	for deadline := time.Now().Add(resultWait); time.Now().Before(deadline); time.Sleep(pollResult) {
-		if turn, err := d.turns.Turn(ctx, p); err == nil && slices.Contains(turn.Results, call) {
+		if turn, err := d.turns.Turn(ctx, p); err == nil && turn.Answered != nil && turn.Answered(call) {
 			return Resolved
 		}
 	}

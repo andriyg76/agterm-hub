@@ -149,6 +149,26 @@ func TestBroker_ATextTypedAfterATurnWasCutOffWakesTheSession(t *testing.T) {
 	assert.Greater(t, e.busy(), now-1, "the turn it wakes is marked")
 }
 
+func TestBroker_AWakeEndsWhatTheTurnThatWasCutOffAsked(t *testing.T) {
+	// regression: a question and a command of a turn that was cut off stayed open in the one a text started
+	now := store.Now()
+	e := newEnv(t)
+	e.tell(event(Prompt, now-20, nil))
+	e.tell(bash(Permission, now-10, "make", nil))
+	e.tell(bash(Permission, now-10, "ls", fields{"agent_id": "a1"}))
+	e.tell(ask(Tool, now-10, oneQuestion, nil))
+	asks := e.open(ask(Permission, now-10, oneQuestion, nil))
+	defer asks.Close()
+	e.held()
+	defer e.waits(now - 21).Close()
+	require.True(t, e.CutOff("P1", transcript.Turn{State: transcript.Stopped, Ended: now - 5}, now))
+	e.Deliver("P1", true)
+	assert.Equal(t, Reply{}, asks.reply())
+	assert.Nil(t, e.Asked("C1"))
+	assert.Equal(t, []string{"ls"}, e.commands())
+	assert.Equal(t, Reply{}, e.tell(ask(Permission, now-9, oneQuestion, nil)), "its hook was late")
+}
+
 func TestBroker_AWakeLeavesATurnThatBeganMeanwhile(t *testing.T) {
 	now := store.Now()
 	e := newEnv(t)
@@ -161,7 +181,7 @@ func TestBroker_AWakeLeavesATurnThatBeganMeanwhile(t *testing.T) {
 }
 
 func TestBroker_Status(t *testing.T) {
-	now := store.Now()
+	now := store.Now() - 9
 	bash := func(hook string, more fields) Event { return bash(hook, now, "make", more) }
 	agent := fields{"agent_id": "a1"}
 	tests := []struct {
@@ -186,6 +206,8 @@ func TestBroker_Status(t *testing.T) {
 		{"a subagent works beside its question", []Event{bash(Permission, nil), bash(ToolDone, agent)}, statusBlocked},
 		{"a subagent asks", []Event{event(Stop, now, nil), bash(Permission, agent)}, statusBlocked},
 		{"a subagent was allowed", []Event{event(Stop, now, nil), bash(Permission, agent), bash(ToolDone, agent)}, statusActive},
+		{"a subagent that asked is over with the turn", []Event{bash(Permission, agent), event(Stop, now+1, nil)}, statusCompleted},
+		{"a subagent that asked is interrupted", []Event{bash(Permission, agent), event(Interrupt, now+1, nil)}, statusIdle},
 		{"a subagent wakes an idle one", []Event{event(SessionStart, now, nil), bash(ToolDone, agent)}, statusActive},
 		{"a subagent of a finished turn", []Event{event(Stop, now, nil), bash(ToolDone, agent)}, statusCompleted},
 	}
@@ -231,6 +253,32 @@ func TestBroker_AClockSetBackDoesNotHoldAStatusForGood(t *testing.T) {
 	assert.Equal(t, statusCompleted, e.Status("S1"))
 }
 
+func TestBroker_TheStatusIsThatOfThePaneSeenLast(t *testing.T) {
+	// regression: after the clock was set back, or with two seen at once, the order of a map decided
+	now := store.Now()
+	tests := []struct {
+		name      string
+		old, live float64
+	}{
+		{"later", now - 9, now - 5},
+		{"from before the clock was set back", now + 3600, now - 5},
+		{"both from before it", now + 3600, now + 3700},
+		{"at once", now - 5, now - 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.tell(event(Stop, tt.old, nil))
+			live := event(Prompt, tt.live, fields{"session_id": "C2"})
+			live.PaneID = "P2"
+			e.tell(live)
+			for range 50 {
+				require.Equal(t, statusActive, e.Status("S1"))
+			}
+		})
+	}
+}
+
 func TestBroker_ALateEventDoesNotBringAnOldLogBack(t *testing.T) {
 	e := newEnv(t)
 	now := store.Now()
@@ -254,7 +302,7 @@ func (e *env) told() told {
 		res.Asked = a.ID
 	}
 	if h, ok := e.Held("C1"); ok {
-		res.Held = h.ID
+		res.Held = h.Call
 	}
 	return res
 }
@@ -324,6 +372,18 @@ func TestBroker_TheEventsOfATurnSayTheSameInAnyOrder(t *testing.T) {
 			{bash(Permission, start+3, "ls", a1), asks("[ls make]")},
 			{bash(ToolDone, start+4, "ls", a1), asks("[make]")},
 			{bash(ToolDone, start+5, "make", nil), active},
+		}),
+		"a session goes on beside the prompt of its subagent": slices.Concat(begin, []step{
+			{bash(Permission, start+2, "make", nil), asks("[make]")},
+			{bash(Permission, start+3, "ls", a1), asks("[ls make]")},
+			{bash(ToolDone, start+4, "make", nil), asks("[ls]")},
+			{bash(ToolDone, start+5, "ls", a1), active},
+			{bash(ToolDone, start+6, "pwd", nil), active},
+		}),
+		"a turn ends beside the prompt of a subagent in the background": slices.Concat(begin, []step{
+			{bash(Permission, start+2, "ls", a1), asks("[ls]")},
+			{event(Stop, start+3, fields{"background_tasks": []fields{{"type": "subagent", "status": "running"}}}), told{Status: statusBlocked, Commands: "[ls]"}},
+			{bash(ToolDone, start+4, "ls", a1), told{Status: statusActive, Commands: "[]"}},
 		}),
 		"two subagents ask": slices.Concat(begin, []step{
 			{bash(Permission, start+2, "ls", a1), asks("[ls]")},

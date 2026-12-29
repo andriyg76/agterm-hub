@@ -94,7 +94,7 @@ func (s *Server) start(ctx context.Context, h store.Hub) (*window, error) {
 	w.Window = board.New(board.Params{Hub: h, Store: s.store, Agterm: client, Logs: s.logs, Hooks: s.broker,
 		Dialogs:  screen.New(panes{sessions.Terminal(client), client}, board.Turns{Logs: s.logs, Hooks: s.broker}, s.path("claims")),
 		Sessions: s.sessions, Center: s.sessions.Center(h, h.URL, stale), Items: s.forges, Summaries: s.summaries,
-		Images: images.New(filepath.Join(s.path("images"), h.Window), s.Home), Words: s.words, Settings: s.Config.Settings, Now: now,
+		Images: images.New(filepath.Join(s.path("images"), h.Window), s.Home), Words: s.words, Settings: s.Config.Settings, Now: now, Since: s.began,
 		FindLog: s.findLog, ReadFacts: s.readFacts, Account: s.account, Finder: reveal, AgtermSettings: filepath.Join(s.Home, agtermSettings)})
 	s.mu.Lock()
 	s.windows[h.Window] = w

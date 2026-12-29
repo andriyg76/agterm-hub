@@ -87,6 +87,17 @@ func TestBroker_AClockSetBackDoesNotKeepACommandForGood(t *testing.T) {
 	assert.Empty(t, e.commands())
 }
 
+func TestBroker_APermissionThatComesLateIsThatOfTheNextCallThatRan(t *testing.T) {
+	// regression: the first of two calls alike took the end of the second, whose permission then stayed
+	e := newEnv(t)
+	now := store.Now()
+	e.tell(bash(ToolDone, now-1, "make", nil))
+	e.tell(bash(ToolDone, now-3, "make", nil))
+	e.tell(bash(Permission, now-4, "make", nil))
+	e.tell(bash(Permission, now-2, "make", nil))
+	assert.Empty(t, e.commands())
+}
+
 func TestBroker_ACallThatRanEarlierLeavesALaterPermission(t *testing.T) {
 	e := newEnv(t)
 	now := store.Now()

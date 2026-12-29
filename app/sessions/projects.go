@@ -84,14 +84,20 @@ func (s *Sessions) Projects(open []string) []string {
 		}
 	}
 	for _, at := range open {
+		if s.aboveHome(at) {
+			continue
+		}
 		add(at)
-		folders[filepath.Dir(at)] = true
+		// beside a plain folder, such as one of the downloads, there are no projects to look for
+		if Checkout(at) == at {
+			folders[filepath.Dir(at)] = true
+		}
 	}
 	for _, folder := range s.p.Settings().ProjectFolders {
 		folders[s.path(folder)] = true
 	}
 	for _, folder := range slices.Sorted(maps.Keys(folders)) {
-		if rel, err := filepath.Rel(folder, s.p.Home); err != nil || filepath.IsLocal(rel) {
+		if s.aboveHome(folder) {
 			continue
 		}
 		// one that cannot be read hides no other
@@ -104,6 +110,12 @@ func (s *Sessions) Projects(open []string) []string {
 		}
 	}
 	return res
+}
+
+// aboveHome is whether a folder is the home folder or one that holds it.
+func (s *Sessions) aboveHome(folder string) bool {
+	rel, err := filepath.Rel(folder, s.p.Home)
+	return err != nil || filepath.IsLocal(rel)
 }
 
 // path is a path of the settings with the home folder for ~.

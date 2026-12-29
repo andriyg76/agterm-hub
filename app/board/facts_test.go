@@ -69,6 +69,14 @@ func TestWindow_AFinishedTaskTellsHowItRan(t *testing.T) {
 	})
 }
 
+func TestWindow_LoggedIn_HasNoListWithoutAValue(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		data, err := json.Marshal(b.loggedIn(transcript.Facts{}, nil, nil))
+		require.NoError(t, err)
+		assert.NotContains(t, string(data), "null", "the page goes through each of them")
+	})
+}
+
 func TestWindow_ATaskWhoseFactsCannotBeReadHoldsUpNoOther(t *testing.T) {
 	inWindow(t, func(b *bench) {
 		one, two := b.task("fix the lexer"), b.task("fix the parser")

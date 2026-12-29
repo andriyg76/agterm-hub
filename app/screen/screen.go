@@ -73,9 +73,9 @@ type Turn struct {
 	Ended     float64
 	AskID     string // the call of the open question dialog, "" for none
 	Questions []Question
-	Context   string // what was said before that question
-	Calls     []Call // the other calls with no result yet
-	Results   []string
+	Context   string                 // what was said before that question
+	Calls     []Call                 // the other calls with no result yet
+	Answered  func(call string) bool // whether a call has its result
 }
 
 // Call is a call of a tool. Command is that of a Bash one.

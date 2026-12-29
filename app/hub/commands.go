@@ -70,6 +70,9 @@ func (s *Server) Command(ctx context.Context, r ctl.Request) (string, error) {
 		return w.Asks(ctx, r.Caller) //nolint:wrapcheck // it says what it did
 	}
 	w := s.at(r.Caller.Window)
+	if w == nil && s.serves(r.Caller.Window) {
+		return "", store.RefusedError("agterm does not answer agterm-hub right now, so this is not recorded. Run it again in a minute")
+	}
 	if w == nil {
 		return "", errNoHub
 	}

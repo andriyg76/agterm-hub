@@ -50,6 +50,7 @@ type fake struct {
 	due     time.Time
 	change  func()
 	turn    screen.Turn
+	results []string
 	textErr error
 	turnErr error
 	claims  string
@@ -78,9 +79,9 @@ func newFake(t *testing.T) *fake {
 				f.at = next
 			}
 			if f.at == done {
-				f.turn.Results = append(f.turn.Results, f.turn.AskID)
+				f.results = append(f.results, f.turn.AskID)
 				for _, c := range f.turn.Calls {
-					f.turn.Results = append(f.turn.Results, c.ID)
+					f.results = append(f.results, c.ID)
 				}
 			}
 			if f.typed != nil {
@@ -96,7 +97,9 @@ func newFake(t *testing.T) *fake {
 func turnsOf(f *fake) *mocks.TurnsMock {
 	return &mocks.TurnsMock{TurnFunc: func(context.Context, screen.Pane) (screen.Turn, error) {
 		f.catchUp()
-		return f.turn, f.turnErr
+		turn := f.turn
+		turn.Answered = func(call string) bool { return slices.Contains(f.results, call) }
+		return turn, f.turnErr
 	}}
 }
 

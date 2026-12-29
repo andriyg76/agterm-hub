@@ -76,7 +76,7 @@ type chatSeen struct {
 // lookAround is the tasks, the sessions, the projects, what is open, and the talk so far.
 func (w *Window) lookAround(ctx context.Context, _ Call) (string, error) {
 	// what an earlier command of the same turn changed has to be in it
-	if err := w.round(ctx); err != nil {
+	if err := w.refresh(ctx); err != nil {
 		return "", err
 	}
 	res := overview{Projects: w.Sessions.Projects(w.last.Load().projects)}
@@ -302,7 +302,7 @@ func (w *Window) keepAgent(ctx context.Context, c Call) (string, error) {
 	if !agentID.MatchString(c.Args[1]) {
 		return "", refuse("The id is the agentId that the start of the subagent gave")
 	}
-	return "", w.Store.KeepAgent(ctx, store.ChatAgent{Window: w.id, Chat: n, Conversation: c.Caller.Conversation, ID: c.Args[1]}) //nolint:wrapcheck // Command says it
+	return "", w.Store.KeepAgent(ctx, store.ChatAgent{Window: w.id, Chat: n, Conversation: c.Caller.Conversation, ID: c.Args[1]}, w.Settings().ChatAgents) //nolint:wrapcheck // Command says it
 }
 
 // typedHere is a text the user typed to the supervisor.

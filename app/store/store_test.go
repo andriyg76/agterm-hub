@@ -347,6 +347,25 @@ func TestOpen_KeepsWhatIsThereAndRefusesANewerRecord(t *testing.T) {
 	require.ErrorIs(t, err, ErrNewer)
 }
 
+func TestUpgrade_KeepsACopyThatTheProgramBeforeCanRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	s, err := Open(t.Context(), path, "mac")
+	require.NoError(t, err)
+	assert.NoFileExists(t, path+".version-1")
+	for range 2 {
+		require.NoError(t, s.upgrade(t.Context(), path, []string{schema, "CREATE TABLE more (id INTEGER)"}))
+		_, err = s.write.Exec("PRAGMA user_version=1; DROP TABLE more")
+		require.NoError(t, err)
+	}
+	require.NoError(t, s.Close())
+	info, err := os.Stat(path + ".version-1")
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	old, err := OpenReadOnly(t.Context(), path+".version-1")
+	require.NoError(t, err)
+	require.NoError(t, old.Close())
+}
+
 func TestOpenReadOnly_NeverWrites(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hub.db")
 	_, err := OpenReadOnly(t.Context(), path)

@@ -156,7 +156,7 @@ func (s *Setup) configPath(dir string) string {
 func (s *Setup) claude() string {
 	names := []string{"claude"}
 	for _, a := range s.Settings().Accounts(s.Home) {
-		if words := config.Command(a.Line); len(words) == 1 {
+		if words := config.Command(a.Line); len(words) == 1 || len(words) > 1 && strings.HasPrefix(words[1], "-") {
 			names = append(names, words[0])
 		}
 	}

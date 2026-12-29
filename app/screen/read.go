@@ -323,6 +323,9 @@ func (d *Driver) answered(o *offer) {
 // the one of a later dialog. newest is when the last command was reported, and no pane is read again before a newer one.
 func (d *Driver) LookClear(ctx context.Context, panes []Pane, newest float64) {
 	for _, p := range panes {
+		if p.ID == "" {
+			continue // a session without a split
+		}
 		d.mu.Lock()
 		known := d.clear[p.ID]
 		d.mu.Unlock()

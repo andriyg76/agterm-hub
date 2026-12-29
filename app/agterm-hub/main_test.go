@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/umputun/agterm-hub/app/agterm/agtermtest"
+	"github.com/umputun/agterm-hub/app/ctl"
 	"github.com/umputun/agterm-hub/app/hooks"
 	"github.com/umputun/agterm-hub/app/hub"
 	"github.com/umputun/agterm-hub/app/store"
@@ -70,7 +72,7 @@ func TestRun_WithoutAServer(t *testing.T) {
 		{"version", []string{"--version"}, 0, "agterm-hub unknown\n", ""},
 		{"nothing", nil, 1, "", "agterm-hub: a command is missing, see --help\n"},
 		{"unknown", []string{"stagee"}, 1, "", "agterm-hub: there is no command stagee, see --help\n"},
-		{"report", []string{"stage", "planning", "-x"}, 1, "", "agterm-hub: the hub does not run. Its key in agterm starts it\n"},
+		{"report", []string{"stage", "planning", "-x"}, 1, "", "agterm-hub: the hub does not run, so this is not recorded. Its key in agterm starts it\n"},
 		{"add of a script", []string{"add", "Fix it"}, 0, "", ""},
 		{"add with a flag it does not have", []string{"add", "--form", "x", "Fix it"}, 1, "", "agterm-hub: unknown flag `form'\n"},
 		{"add without quotes", []string{"add", "Fix", "it"}, 1, "", "agterm-hub: the title is one word for a shell, so put it in quotes\n"},
@@ -209,3 +211,29 @@ func TestLoginPath_AsksTheShellOfTheUser(t *testing.T) {
 	assert.Equal(t, []string{"HOME=/h", "AGTERM_HUB_STATE=/s"},
 		ofNoSession([]string{"HOME=/h", "AGTERM_SOCKET=/a", "AGT_WINDOW_ID=W", "AGTERM_HUB_STATE=/s", "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID=C"}))
 }
+
+func TestRun_AReportWaitsForTheNextServer(t *testing.T) {
+	state := clean(t)
+	require.NoError(t, os.MkdirAll(state, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(state, hub.Record), nil, 0o600))
+	ctx, cancel := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	time.AfterFunc(2*awayStep, func() {
+		l, err := ctl.Listen(ctx, hub.Socket(state))
+		if err != nil {
+			served <- err
+			return
+		}
+		served <- ctl.Serve(ctx, l, says{})
+	})
+	code, out, failed := do(t, "", "stage", "planning", "x")
+	assert.Equal(t, []any{0, "stage heard\n", ""}, []any{code, out, failed})
+	cancel()
+	require.NoError(t, <-served)
+}
+
+type says struct{}
+
+func (says) Serve(context.Context, net.Conn, hooks.Event) {}
+
+func (says) Command(_ context.Context, r ctl.Request) (string, error) { return r.Name + " heard", nil }

@@ -25,7 +25,7 @@ func cHeld(b *bench, t store.Task, questions ...transcript.Question) *hooks.Held
 	require.NoError(b.t, err)
 	cDialog(b, t, questions...)
 	b.prompts[t.Pane] = screen.Prompt{Error: "something lies over it"}
-	h := &hooks.Held{ID: "ask1", Input: input, At: b.now()}
+	h := &hooks.Held{ID: "ask1", Call: "ask1", Input: input, At: b.now()}
 	b.hooks.HeldFunc = func(conversation string) (hooks.Held, bool) { return *h, conversation == t.Conversation && h.ID != "" }
 	b.hooks.DropFunc = func(id string) {
 		assert.Equal(b.t, h.ID, id)
@@ -200,7 +200,7 @@ func TestWindow_QuestionItsHookNamesOtherwiseIsKnownByItsWords(t *testing.T) {
 	inWindow(t, func(b *bench) {
 		task := b.task("fix the lexer")
 		h := cHeld(b, task, cQuestion("Which?", "a", "b"))
-		h.ID = "random"
+		h.ID, h.Call = "random", ""
 		require.NotNil(t, cShown(b, task.ID))
 		b.turns[b.logs[task.Pane]].Ask.Questions = []transcript.Question{cQuestion("Another?", "a", "b")}
 		assert.Nil(t, cShown(b, task.ID))
@@ -268,5 +268,42 @@ func TestWindow_HeldQuestionIsClosedOnItsScreen(t *testing.T) {
 		require.Len(t, b.dialogs.CloseCalls(), 1)
 		assert.Equal(t, "dialog1", b.dialogs.CloseCalls()[0].Key)
 		assert.NotZero(t, cTask(b, task.ID).Need)
+	})
+}
+
+func TestWindow_HeldQuestionIsClosedAlsoWhenItsPaneIsTooSmallForIt(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		cHeld(b, task, cQuestion("Which?", "a", "b"))
+		key := cShown(b, task.ID).Key
+		b.prompts[task.Pane] = screen.Prompt{Keys: &screen.Keys{Key: "rows"}}
+		require.ErrorIs(t, b.CloseCard(b.ctx(), Close{Task: task.ID, Key: "another"}), errNotClosed)
+		require.NoError(t, b.CloseCard(b.ctx(), Close{Task: task.ID, Key: key}))
+		require.Len(t, b.dialogs.CloseCalls(), 1)
+		assert.Equal(t, "rows", b.dialogs.CloseCalls()[0].Key)
+	})
+}
+
+func TestWindow_ThePromptOfAnAgentComesBeforeAHeldQuestion(t *testing.T) {
+	// only the question was on the page, and its session stood still
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		cHeld(b, task, cQuestion("Which?", "a", "b"))
+		b.dialogs.FrontedFunc = func(_ context.Context, p screen.Pane) bool { return p.ID == task.Pane }
+		b.drawn = false
+		b.prompts[task.Pane] = screen.Prompt{Keys: &screen.Keys{Key: "agent"}}
+		b.round()
+		d, err := b.Details(b.ctx(), task.ID)
+		require.NoError(t, err)
+		assert.Nil(t, d.(details).Prompt.Ask)
+		require.NotNil(t, d.(details).Prompt.Keys)
+		assert.Equal(t, "agent", d.(details).Prompt.Keys.Key)
+		_, err = b.Press(b.ctx(), task.ID, "agent", 1)
+		require.NoError(t, err)
+		assert.Len(t, b.dialogs.PressCalls(), 1)
+
+		b.dialogs.FrontedFunc, b.drawn = func(context.Context, screen.Pane) bool { return false }, true
+		b.round()
+		assert.NotNil(t, cShown(b, task.ID))
 	})
 }

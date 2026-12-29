@@ -29,7 +29,11 @@ import (
 
 var revision = "unknown"
 
-const asksTime = 5 * time.Second
+const (
+	asksTime = 5 * time.Second
+	awayTime = 15 * time.Second // how long a report waits for a server
+	awayStep = 200 * time.Millisecond
+)
 
 // options are the commands for a person. Those for sessions and scripts are told apart before, since their texts can
 // begin with a dash.
@@ -201,13 +205,21 @@ func (p place) command(ctx context.Context, args []string, stdin io.Reader, stdo
 
 // ask has the server run a command.
 func (p place) ask(ctx context.Context, name string, args ...string) (string, error) {
-	said, err := ctl.Run(ctx, hub.Socket(p.state), ctl.Request{Name: name, Args: args, Caller: p.caller, Entrypoint: p.entrypoint, Socket: p.socket})
+	request := ctl.Request{Name: name, Args: args, Caller: p.caller, Entrypoint: p.entrypoint, Socket: p.socket}
+	said, err := ctl.Run(ctx, hub.Socket(p.state), request)
 	absent := errors.Is(err, ctl.ErrNoServer)
+	if _, bad := os.Stat(filepath.Join(p.state, hub.Record)); bad == nil && name != hub.Asks && name != hub.Add {
+		// a report must not get lost while another version takes over, while a script shall not wait for a hub nobody uses
+		for patience := time.Now().Add(awayTime); absent && time.Now().Before(patience) && ctx.Err() == nil; absent = errors.Is(err, ctl.ErrNoServer) {
+			time.Sleep(awayStep)
+			said, err = ctl.Run(ctx, hub.Socket(p.state), request)
+		}
+	}
 	// scripts run both of them also where nobody uses the hub
 	if name == hub.Asks || name == hub.Add && absent {
 		err = nil
 	} else if absent {
-		err = errors.New("the hub does not run. Its key in agterm starts it")
+		err = errors.New("the hub does not run, so this is not recorded. Its key in agterm starts it")
 	}
 	return said, err
 }

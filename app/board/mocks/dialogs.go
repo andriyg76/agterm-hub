@@ -28,6 +28,9 @@ import (
 //			DrawnFunc: func(ctx context.Context, st screen.Status) bool {
 //				panic("mock out the Drawn method")
 //			},
+//			FrontedFunc: func(ctx context.Context, p screen.Pane) bool {
+//				panic("mock out the Fronted method")
+//			},
 //			KeysFunc: func(ctx context.Context, look screen.Look) *screen.Keys {
 //				panic("mock out the Keys method")
 //			},
@@ -73,6 +76,9 @@ type DialogsMock struct {
 
 	// DrawnFunc mocks the Drawn method.
 	DrawnFunc func(ctx context.Context, st screen.Status) bool
+
+	// FrontedFunc mocks the Fronted method.
+	FrontedFunc func(ctx context.Context, p screen.Pane) bool
 
 	// KeysFunc mocks the Keys method.
 	KeysFunc func(ctx context.Context, look screen.Look) *screen.Keys
@@ -136,6 +142,13 @@ type DialogsMock struct {
 			Ctx context.Context
 			// St is the st argument value.
 			St screen.Status
+		}
+		// Fronted holds details about calls to the Fronted method.
+		Fronted []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// P is the p argument value.
+			P screen.Pane
 		}
 		// Keys holds details about calls to the Keys method.
 		Keys []struct {
@@ -217,6 +230,7 @@ type DialogsMock struct {
 	lockBegun     sync.RWMutex
 	lockClose     sync.RWMutex
 	lockDrawn     sync.RWMutex
+	lockFronted   sync.RWMutex
 	lockKeys      sync.RWMutex
 	lockLeftOver  sync.RWMutex
 	lockLookClear sync.RWMutex
@@ -381,6 +395,42 @@ func (mock *DialogsMock) DrawnCalls() []struct {
 	mock.lockDrawn.RLock()
 	calls = mock.calls.Drawn
 	mock.lockDrawn.RUnlock()
+	return calls
+}
+
+// Fronted calls FrontedFunc.
+func (mock *DialogsMock) Fronted(ctx context.Context, p screen.Pane) bool {
+	if mock.FrontedFunc == nil {
+		panic("DialogsMock.FrontedFunc: method is nil but Dialogs.Fronted was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		P   screen.Pane
+	}{
+		Ctx: ctx,
+		P:   p,
+	}
+	mock.lockFronted.Lock()
+	mock.calls.Fronted = append(mock.calls.Fronted, callInfo)
+	mock.lockFronted.Unlock()
+	return mock.FrontedFunc(ctx, p)
+}
+
+// FrontedCalls gets all the calls that were made to Fronted.
+// Check the length with:
+//
+//	len(mockedDialogs.FrontedCalls())
+func (mock *DialogsMock) FrontedCalls() []struct {
+	Ctx context.Context
+	P   screen.Pane
+} {
+	var calls []struct {
+		Ctx context.Context
+		P   screen.Pane
+	}
+	mock.lockFronted.RLock()
+	calls = mock.calls.Fronted
+	mock.lockFronted.RUnlock()
 	return calls
 }
 

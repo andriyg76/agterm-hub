@@ -79,8 +79,9 @@ type Server struct {
 	base      string          // address of the page, without a token
 	life      context.Context // ends with the server
 	running   sync.WaitGroup  // the windows
-	taken     chan struct{}   // closed once the recorded hubs were looked for
-	stop      func()          // has the server end
+	began     float64
+	taken     chan struct{} // closed once the recorded hubs were looked for
+	stop      func()        // has the server end
 
 	opening sync.Mutex // held while a hub is looked for or made, so that two presses make one
 
@@ -117,7 +118,7 @@ func Run(ctx context.Context, p Params) (err error) {
 		return err
 	}
 	defer unlock()
-	s := &Server{Params: p, life: ctx, stop: cancel, windows: map[string]*window{}, waiting: map[string]store.Hub{}, taken: make(chan struct{}), since: time.Now()}
+	s := &Server{Params: p, life: ctx, stop: cancel, windows: map[string]*window{}, waiting: map[string]store.Hub{}, taken: make(chan struct{}), since: time.Now(), began: store.Now()}
 	if err = s.open(ctx); err != nil {
 		return err
 	}

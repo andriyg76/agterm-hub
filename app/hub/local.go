@@ -38,11 +38,36 @@ const (
 var labels = transcript.Labels{User: words.LabelTyped, Forward: words.LabelForwarded, Brief: words.LabelAdded, Notice: words.LabelNotice,
 	Other: []string{words.LabelHub, words.LabelAsk}}
 
-func now() time.Time { return time.Now() }
+// zone is the one of this Mac, which changes on a journey while Go keeps that of the start of the program.
+var zone struct {
+	sync.Mutex
+	name string
+	at   *time.Location
+}
 
-// reported matches a command by which a session reports. history only reads.
+func now() time.Time {
+	at := time.Now()
+	link, err := os.Readlink("/etc/localtime")
+	_, name, ok := strings.Cut(link, "/zoneinfo/")
+	if err != nil || !ok || os.Getenv("TZ") != "" {
+		return at
+	}
+	zone.Lock()
+	defer zone.Unlock()
+	if zone.name != name {
+		place, err := time.LoadLocation(name)
+		if err != nil {
+			return at
+		}
+		zone.name, zone.at = name, place
+	}
+	return at.In(zone.at)
+}
+
+// reported matches a command by which a session reports. history only reads, and what goes to another session says
+// nothing about its own task.
 func reported(program string) *regexp.Regexp {
-	names := slices.DeleteFunc(board.Commands(false), func(name string) bool { return name == "history" })
+	names := slices.DeleteFunc(board.Commands(false), func(name string) bool { return slices.Contains([]string{"history", "tell", "new"}, name) })
 	return regexp.MustCompile(regexp.QuoteMeta(filepath.Base(program)) + `['"]? (` + strings.Join(names, "|") + `)\b`)
 }
 

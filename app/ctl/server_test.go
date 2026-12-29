@@ -76,6 +76,16 @@ func TestRun_ACommandAndItsAnswer(t *testing.T) {
 	require.ErrorIs(t, err, ctl.ErrNoServer)
 }
 
+func TestRun_ASocketOutOfReachIsNoMissingServer(t *testing.T) {
+	// add from a sandbox said nothing, as where nobody uses the hub
+	folder := filepath.Join(t.TempDir(), "shut")
+	require.NoError(t, os.Mkdir(folder, 0))
+	t.Cleanup(func() { _ = os.Chmod(folder, 0o700) }) //nolint:gosec // the folder has to be removed
+	_, err := ctl.Run(t.Context(), filepath.Join(folder, "s"), ctl.Request{Name: "add"})
+	require.ErrorContains(t, err, "cannot reach agterm-hub")
+	assert.NotErrorIs(t, err, ctl.ErrNoServer)
+}
+
 func TestServe_AHookGetsItsConnection(t *testing.T) {
 	h := &mocks.HandlerMock{ServeFunc: func(_ context.Context, conn net.Conn, e hooks.Event) {
 		defer conn.Close()

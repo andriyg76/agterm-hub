@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"cmp"
 	"maps"
 	"math"
 	"slices"
@@ -184,28 +185,39 @@ func ended(e Event, in payload) string {
 	return statusCompleted
 }
 
-// says takes the status the Claude itself has at a time, which hides the prompts from before it.
+// says takes the status the Claude itself has at a time, which hides its prompts from before it. While it is at work the
+// prompt of a subagent can still be open.
 func (p *pane) says(status string, at, now float64) {
-	maps.DeleteFunc(p.Blocks, func(_ string, asked float64) bool { return asked <= at || asked > now })
+	maps.DeleteFunc(p.Blocks, func(agent string, asked float64) bool {
+		return asked > now || asked <= at && (agent == "" || status != statusActive)
+	})
 	if before(at, max(p.Stated, p.told), now) {
 		return
 	}
 	p.told = at
-	if p.Allowed > now {
+	if p.Allowed <= at || p.Allowed > now {
 		p.Allowed = 0
 	}
 	if p.worked > now {
 		p.worked = 0
 	}
-	maps.DeleteFunc(p.went, func(_ string, went float64) bool { return went <= at })
 	if p.Status != status || p.Stated > at {
 		p.Status, p.Stated = status, at
 	}
+	maps.DeleteFunc(p.went, func(agent string, went float64) bool { return went <= p.hides(agent) })
+}
+
+// hides is the time before which every prompt of a subagent, or with "" of the Claude itself, is over.
+func (p *pane) hides(agent string) float64 {
+	if agent != "" && p.Status == statusActive {
+		return p.Stated
+	}
+	return max(p.Stated, p.told)
 }
 
 // blocked says that a prompt of the Claude itself or of a subagent opened.
 func (p *pane) blocked(agent string, at, now float64) {
-	if before(at, max(p.Stated, p.told), now) {
+	if before(at, p.hides(agent), now) {
 		return
 	}
 	if before(at, p.went[agent], now) {
@@ -339,7 +351,8 @@ func (b *Broker) Deliver(paneID string, wake bool) {
 		return
 	}
 	if wake && p.cut != 0 && p.Busy == p.cut {
-		p.turn(0, b.now())
+		now := b.now()
+		p.bounds(0, now, now)
 	}
 	p.news()
 	b.mu.Unlock()
@@ -352,10 +365,16 @@ func (b *Broker) Status(session string) string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := b.now()
+	// a pane can be gone without a word, also before the clock was set back
+	later := func(x, y *pane) bool {
+		if (x.seen > now) != (y.seen > now) {
+			return y.seen > now
+		}
+		return cmp.Or(cmp.Compare(x.seen, y.seen), cmp.Compare(x.ID, y.ID)) > 0
+	}
 	var last *pane
 	for _, p := range b.panes {
-		// a pane can be gone without a word
-		if p.Session == session && p.Slot == left && (last == nil || !before(p.seen, last.seen, now)) {
+		if p.Session == session && p.Slot == left && (last == nil || later(p, last)) {
 			last = p
 		}
 	}

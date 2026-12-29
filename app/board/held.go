@@ -54,7 +54,7 @@ func (w *Window) heldIn(at screen.Look) *held {
 		return nil
 	}
 	questions, ok := openIn(h, turn)
-	if !ok {
+	if !ok || w.Dialogs.Fronted(context.Background(), at.Pane) {
 		return nil
 	}
 	res := &held{id: h.ID, call: turn.Ask.ID, ask: screen.Ask{Kind: "ask", Context: turn.Ask.Context}}
@@ -74,7 +74,7 @@ func (w *Window) heldIn(at screen.Look) *held {
 
 // isOver tells whether a turn knows that a held question was answered, or closed with the turn it was asked in.
 func isOver(h hooks.Held, turn transcript.Turn) bool {
-	return turn.Answered(h.ID) || max(turn.Started, turn.Ended) > h.At
+	return turn.Answered(h.Call) || max(turn.Started, turn.Ended) > h.At
 }
 
 // openIn gives the questions of a dialog that a hook holds, false when it is not the one the turn waits with.
@@ -85,20 +85,25 @@ func openIn(h hooks.Held, turn transcript.Turn) ([]transcript.Question, bool) {
 	if json.Unmarshal(h.Input, &in) != nil || turn.Ask == nil {
 		return nil, false
 	}
-	return in.Questions, turn.Ask.ID == h.ID || sameWords(turn.Ask.Questions, in.Questions)
+	return in.Questions, turn.Ask.ID == h.Call || sameWords(turn.Ask.Questions, in.Questions)
 }
 
-// keyOnScreen is the key of a held question as its dialog has it, which is closed there.
+// keyOnScreen is the key of a held question as its dialog has it, which is closed there. One that the pane does not show
+// in full has the key of what is on the screen.
 func (w *Window) keyOnScreen(ctx context.Context, at screen.Look, h *held) (string, error) {
 	now, err := w.Dialogs.Read(ctx, at)
 	if err != nil {
 		return "", err //nolint:wrapcheck // words for the user
 	}
 	same := func(x, y screen.Question) bool { return x.Text == y.Text }
-	if now.Ask == nil || !slices.EqualFunc(now.Ask.Questions, h.ask.Questions, same) {
-		return "", errNotClosed
+	switch {
+	case now.Ask != nil && slices.EqualFunc(now.Ask.Questions, h.ask.Questions, same):
+		return now.Ask.Key, nil
+	// the prompt of an agent can have come before it meanwhile
+	case now.Keys != nil && !w.Dialogs.Fronted(ctx, at.Pane):
+		return now.Keys.Key, nil
 	}
-	return now.Ask.Key, nil
+	return "", errNotClosed
 }
 
 func sameWords(a, b []transcript.Question) bool {

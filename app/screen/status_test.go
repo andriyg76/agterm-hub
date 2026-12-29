@@ -144,6 +144,7 @@ func TestDriver_Drawn(t *testing.T) {
 				tt.change(f, &st)
 			}
 			assert.Equal(t, tt.want, f.Drawn(t.Context(), st))
+			assert.Equal(t, tt.name == "the prompt of an agent", f.Fronted(t.Context(), leftPane))
 		})
 	}
 }

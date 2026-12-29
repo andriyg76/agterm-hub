@@ -247,6 +247,7 @@ func screenTurn(log string, t transcript.Turn) screen.Turn {
 	for _, c := range t.Calls {
 		res.Calls = append(res.Calls, screen.Call{ID: c.ID, Name: c.Name, Command: c.Command()})
 	}
+	res.Answered = t.Answered
 	return res
 }
 
@@ -267,7 +268,7 @@ func (w *Window) hold(ctx context.Context, id string, l *look) (midway string) {
 // drawn is the turn without a question that is only in the log so far, which a check before its dialog can still refuse.
 // The words before it wait with it, since its card shows them.
 func (w *Window) drawn(ctx context.Context, t store.Task, s found, turn transcript.Turn) transcript.Turn {
-	held := w.holds(s.log, turn)
+	held := w.holds(s.log, turn) && !w.Dialogs.Fronted(ctx, pane(w.id, s.Session, left))
 	if turn.Ask == nil || held || w.Dialogs.Drawn(ctx, w.dialog(t, s, turn)) {
 		return turn
 	}
@@ -326,6 +327,9 @@ func (w *Window) obstacle(ctx context.Context, t store.Task, l *look) error {
 		return errWaitsThere
 	}
 	if !w.Hooks.Takes(t.Pane, turn) {
+		if w.now() < w.Since+waiterBackSeconds {
+			return errReturning
+		}
 		return errNotListening
 	}
 	return nil
@@ -340,7 +344,7 @@ func (w *Window) accept(ctx context.Context, t store.Task, l *look, his bool) er
 			return nil
 		}
 		s, ok := w.live(t, l)
-		if !ok || !errors.Is(why, errNotListening) {
+		if !ok || !errors.Is(why, errNotListening) && !errors.Is(why, errReturning) {
 			return why
 		}
 		turn, err := w.turn(s.log, false)
@@ -351,7 +355,7 @@ func (w *Window) accept(ctx context.Context, t store.Task, l *look, his bool) er
 			// deliver clears the mark once the text is in the record, which can still refuse it
 			return nil
 		}
-		if w.now() > turn.Ended+waiterStartSeconds {
+		if errors.Is(why, errNotListening) && w.now() > turn.Ended+waiterStartSeconds {
 			return why
 		}
 		if err := sleep(ctx, 200*time.Millisecond); err != nil {
