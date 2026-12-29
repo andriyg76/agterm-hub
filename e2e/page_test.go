@@ -43,15 +43,17 @@ const spot = `(own) => {
   const spot = seen() || (own.scrollIntoViewIfNeeded?.(), seen());
   if (!spot) return null;
   const types = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'contextmenu'];
-  let hit = false, clicked = false;
+  let hit = false, clicked = false, gone = false;
+  // webkit gives a press in the moment of a redraw to the old element, the new one or both, and then often no click
+  const inPlace = (n) => at.contains(n) || !at.isConnected && n.closest(at.tagName)?.textContent === at.textContent;
   window.landed?.();
   const look = (e) => {
-    hit ||= e.type === types[0] && at.contains(e.target);
+    if (e.type === types[0] && inPlace(e.target)) { hit = true; gone = !e.target.isConnected; }
     if (!hit) { e.preventDefault(); e.stopImmediatePropagation(); }
-    clicked ||= ['click', 'contextmenu'].includes(e.type) && at.contains(e.target);
+    clicked ||= hit && ['click', 'contextmenu'].includes(e.type) && inPlace(e.target);
   };
   for (const type of types) window.addEventListener(type, look, true);
-  window.landed = () => { for (const type of types) window.removeEventListener(type, look, true); return hit && !clicked ? 'lost' : clicked; };
+  window.landed = () => { for (const type of types) window.removeEventListener(type, look, true); return hit && !clicked && !gone ? 'lost' : clicked; };
   return spot;
 }`
 
