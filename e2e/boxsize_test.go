@@ -126,7 +126,6 @@ func TestBox_AnOpenChatStaysAtItsEndAsTheBoxGrowsOrTheWindowGetsShorter(t *testi
 	require.True(t, p.is(chatAtEnd))
 	for less := 10; less < 60; less += 10 {
 		p.size(1100, 760-less)
-		p.frames()
 	}
 	p.until(chatAtEnd)
 }
