@@ -22,6 +22,7 @@ const keptPages = 20
 // apart keeps a page from the user's screen and clipboard: a headless WebKit opens the real menu of the Mac for a right
 // click the page leaves alone, and copies to the real clipboard. Tests read them as window.native and window.copied.
 const apart = `
+  addEventListener('contextmenu', () => { window.asked = true; }, true);
   addEventListener('contextmenu', (e) => { window.native = !e.defaultPrevented; e.preventDefault(); });
   if (navigator.clipboard) {
     navigator.clipboard.writeText = async (text) => { window.copied = text; };

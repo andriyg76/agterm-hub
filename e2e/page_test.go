@@ -31,7 +31,8 @@ const (
 )
 
 // spot is where a click hits the element, null while it cannot be hit. A press that hits something else does nothing and is
-// made again. One that hit it and gives no click is lost, as a press of the user would be.
+// made again. One that hit it and gives no click is lost, as a press of the user would be. A right click selects the word
+// under it whatever it hits, which would be the text the next one is about.
 const spot = `(own) => {
   const at = own.closest('button, [role=button], a, [role=link]') ?? own;
   if (!own.checkVisibility({ visibilityProperty: true }) || at.matches(':disabled') || own.closest('[inert]')) return null;
@@ -43,13 +44,19 @@ const spot = `(own) => {
   const spot = seen() || (own.scrollIntoViewIfNeeded?.(), seen());
   if (!spot) return null;
   const types = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'contextmenu'];
-  let hit = false, clicked = false, gone = false;
+  let hit = false, clicked = false, gone = false, marked = null;
   // webkit gives a press in the moment of a redraw to the old element, the new one or both, and then often no click
   const inPlace = (n) => at.contains(n) || !at.isConnected && n.closest(at.tagName)?.textContent === at.textContent;
   window.landed?.();
   const look = (e) => {
     if (e.type === types[0] && inPlace(e.target)) { hit = true; gone = !e.target.isConnected; }
-    if (!hit) { e.preventDefault(); e.stopImmediatePropagation(); }
+    if (!hit) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const own = getSelection();
+      if (e.type === types[0]) marked = own.rangeCount ? own.getRangeAt(0).cloneRange() : null;
+      if (e.type === 'contextmenu') { own.removeAllRanges(); if (marked) own.addRange(marked); }
+    }
     clicked ||= hit && ['click', 'contextmenu'].includes(e.type) && inPlace(e.target);
   };
   for (const type of types) window.addEventListener(type, look, true);
@@ -465,16 +472,17 @@ func (p *page) menu(selector string) []string {
 	p.waitFor(selector)
 	// a row that a change before this still moves would leave the click beside it
 	p.rounds()
-	p.eval(`() => {
-  window.asked = false;
-  addEventListener('contextmenu', () => { window.asked = true; }, { once: true });
-}`)
-	p.hit(selector, func(x, y float64) error {
-		return p.Mouse().Click(x, y, playwright.MouseClickOptions{Button: playwright.MouseButtonRight})
-	})
-	// webkit can tell the page of a right click after the call has returned
-	p.until("window.asked")
+	p.hit(selector, p.rightClick)
 	return p.texts("#menu:not([hidden]) button span")
+}
+
+// rightClick waits for its end: webkit can tell the page of one after the call has returned.
+func (p *page) rightClick(x, y float64) error {
+	p.t.Helper()
+	p.eval("() => { window.asked = false; }")
+	err := p.Mouse().Click(x, y, playwright.MouseClickOptions{Button: playwright.MouseButtonRight})
+	p.until("window.asked")
+	return err
 }
 
 // choose presses an entry of the open menu.
