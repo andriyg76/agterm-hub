@@ -206,11 +206,7 @@ func (w *Window) fullRow(ctx context.Context, t store.Task, l *look, lines []sto
 		return nil, err
 	}
 	if r.State == rowCompleted {
-		why, ours, e := w.kept(ctx, t, l)
-		if e != nil {
-			return nil, e
-		}
-		if ours {
+		if why, ours := w.kept(ctx, t, l); ours {
 			r.State, r.Kept = store.StageFinalizing, cmp.Or(why, w.leftOpen[t.ID])
 		}
 	}
@@ -315,18 +311,18 @@ func (w *Window) filedRows(ctx context.Context, tasks []store.Task, lines map[in
 
 // fileOld files each task whose row has long shown that it is over, read or not.
 func (w *Window) fileOld(ctx context.Context) (bool, error) {
-	some := false
+	some, errs := false, []error(nil)
 	for at, since := range w.filing {
 		if w.now()-since < float64(w.Settings().FileMinutes)*60 {
 			continue
 		}
 		done, err := w.Store.Archive(ctx, store.Filing{Window: w.id, Task: at.task, Result: at.result, Unread: true})
 		if err != nil {
-			return some, fmt.Errorf("file task %d: %w", at.task, err)
+			errs = append(errs, fmt.Errorf("file task %d: %w", at.task, err))
 		}
 		some = some || done
 	}
-	return some, nil
+	return some, errors.Join(errs...)
 }
 
 // canLeave tells whether a task the user read and left can be filed now. One that went on is not looked at again.
@@ -344,36 +340,37 @@ func (w *Window) canLeave(ctx context.Context, id, result int64, l *look) (bool,
 	if r := w.rows[i]; r.State == rowNeeds || r.State == rowUnknown || r.Held || r.Snoozed > 0 {
 		return false, nil
 	}
-	_, ours, err := w.kept(ctx, t, l)
-	return !ours, err
+	_, ours := w.kept(ctx, t, l)
+	return !ours, nil
 }
 
 // fileLeft files each task the user has read and left. One whose session waits, or could not be read, stays, since a filed
 // row shows no dialog, and so does a snoozed one until its time.
 func (w *Window) fileLeft(ctx context.Context, l *look) (bool, error) {
-	some := false
+	some, errs := false, make([]error, 0, len(w.leaving))
 	for id, result := range w.leaving {
-		leaves, err := w.canLeave(ctx, id, result, l)
-		if err != nil {
-			return some, err
-		}
-		if !leaves {
-			continue
-		}
-		if result > 0 {
-			// one whose companion closed in this round had no completed row yet, and a filed one gets none
-			if err = w.Store.KeepDone(ctx, id, result); err != nil {
-				return some, fmt.Errorf("complete task %d: %w", id, err)
-			}
-		}
-		done, err := w.Store.Archive(ctx, store.Filing{Window: w.id, Task: id, Result: result})
-		if err != nil {
-			return some, fmt.Errorf("file task %d: %w", id, err)
-		}
-		some = some || done
-		if done || result == 0 {
-			delete(w.leaving, id)
+		done, err := w.fileOne(ctx, id, result, l)
+		some, errs = some || done, append(errs, err)
+	}
+	return some, errors.Join(errs...)
+}
+
+func (w *Window) fileOne(ctx context.Context, id, result int64, l *look) (bool, error) {
+	if leaves, err := w.canLeave(ctx, id, result, l); err != nil || !leaves {
+		return false, err
+	}
+	if result > 0 {
+		// one whose companion closed in this round had no completed row yet, and a filed one gets none
+		if err := w.Store.KeepDone(ctx, id, result); err != nil {
+			return false, fmt.Errorf("complete task %d: %w", id, err)
 		}
 	}
-	return some, nil
+	done, err := w.Store.Archive(ctx, store.Filing{Window: w.id, Task: id, Result: result})
+	if err != nil {
+		return false, fmt.Errorf("file task %d: %w", id, err)
+	}
+	if done || result == 0 {
+		delete(w.leaving, id)
+	}
+	return done, nil
 }

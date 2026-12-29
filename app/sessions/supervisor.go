@@ -13,6 +13,7 @@ import (
 	log "github.com/go-pkgz/lgr"
 
 	"github.com/umputun/agterm-hub/app/agterm"
+	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/store"
 )
 
@@ -54,8 +55,8 @@ func (c *Center) setup(own launchers) (setup, error) {
 
 // command starts the supervisor: with its own command, else on the account it had, else with the first one.
 func (c *Center) command(own launchers) string {
-	set, line := c.sessions.p.Settings(), own.claude[0].line
-	if slices.ContainsFunc(own.claude, func(l launcher) bool { return l.line == c.hub.Launcher }) {
+	set, line := c.sessions.p.Settings(), own.claude[0].Line
+	if slices.ContainsFunc(own.claude, func(l config.Account) bool { return l.Line == c.hub.Launcher }) {
 		line = c.hub.Launcher
 	}
 	line = cmp.Or(set.SupervisorCommand, line)
@@ -75,16 +76,31 @@ func (c *Center) outdated(node agterm.Session) bool {
 		return false
 	}
 	own, err := c.sessions.launchers()
-	if err != nil || !own.isClaude(program(node.Program(agterm.Left))) {
-		return false
-	}
-	want, err := c.setup(own)
 	if err != nil {
 		return false
 	}
-	var had setup
+	had, known := c.had()
+	if !runsClaude(own, had, node) {
+		return false
+	}
+	want, err := c.setup(own)
+	return err == nil && (!known || had != want)
+}
+
+// had is what the present supervisor was started with, false when nobody knows.
+func (c *Center) had() (setup, bool) {
+	var res setup
 	text, err := os.ReadFile(c.startedWith())
-	return err != nil || json.Unmarshal(text, &had) != nil || had != want
+	if err != nil || json.Unmarshal(text, &res) != nil {
+		return setup{}, false
+	}
+	return res, true
+}
+
+// runsClaude tells whether the left pane has a Claude, also one whose command the settings no longer have.
+func runsClaude(own launchers, had setup, node agterm.Session) bool {
+	name := program(node.Program(agterm.Left))
+	return own.isClaude(name) || name != "" && name == nameOf(had.Command)
 }
 
 // replace starts the supervisor. Without an error the pane has a new one that is ready, or still the old one.
@@ -117,7 +133,7 @@ func (c *Center) keep(ctx context.Context, own launchers, why error) error {
 		return why
 	}
 	node, _, err := c.w.find(ctx, c.hub.Session)
-	if err != nil || !own.isClaude(program(node.Program(agterm.Left))) {
+	if had, _ := c.had(); err != nil || !runsClaude(own, had, node) {
 		return why
 	}
 	c.mu.Lock()
@@ -192,5 +208,5 @@ func (s *Sessions) NewCenter(ctx context.Context, window, socket string, pressed
 	if err := w.MoveSession(ctx, window, id, "top"); err != nil {
 		log.Printf("[WARN] move the session of the hub to the top: %v", err)
 	}
-	return store.Hub{Window: window, Socket: socket, Session: id, Pane: node.PaneID(agterm.Left), Launcher: own.fresh(pressed).line}, nil
+	return store.Hub{Window: window, Socket: socket, Session: id, Pane: node.PaneID(agterm.Left), Launcher: own.fresh(pressed).Line}, nil
 }

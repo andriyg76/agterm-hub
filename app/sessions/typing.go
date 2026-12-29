@@ -16,7 +16,7 @@ const trusts = "Yes, I trust this folder"
 // Typing tells whether the input box of an agent in the session holds a text of the user that he did not send.
 func (s *Sessions) Typing(ctx context.Context, at Place, node agterm.Session) (bool, error) {
 	w, agy := s.at(at), nameOf(s.p.Settings().Agy)
-	box := screen.New(terminal{w}, nil, "")
+	box := screen.New(Terminal(w), nil, "")
 	for _, slot := range []string{agterm.Left, agterm.Right} {
 		name := program(node.Program(slot))
 		if name == "" {
@@ -46,8 +46,10 @@ func (s *Sessions) Trust(ctx context.Context, at Place, session string) (bool, e
 	return strings.Contains(text, trusts), nil
 }
 
-// terminal is the panes of a window as the screen package reads them.
-type terminal struct{ site }
+// Terminal reads the panes of an agterm as the screen package does. It types nothing.
+func Terminal(a Agterm) screen.Terminal { return terminal{a} }
+
+type terminal struct{ Agterm }
 
 // Text is what is on the screen of a pane.
 func (t terminal) Text(ctx context.Context, p screen.Pane) (string, error) { return t.read(ctx, p, 0) }

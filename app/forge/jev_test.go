@@ -117,6 +117,13 @@ func TestSheet_Owner(t *testing.T) {
 
 func TestSheet_AVerdictIsOneTheCheckTakes(t *testing.T) {
 	s := testSheet(t)
+	landed := func(c candidate) candidate {
+		c.AllowedDrops = append(slices.Clone(ordinaryDrops), dropHandoff)
+		c.References = map[string]state{"#10": {Kind: kindPR, Status: statusLanded}}
+		return c
+	}
+	handedOn, handedOnAtOnce := landed(thread(issueUpdates, "me", "alice", "me")), landed(thread(issueUpdates, "me"))
+	handedOn.Events[1].Body, handedOnAtOnce.Body = "Fixed in #10", "Fixed in #10"
 	for _, tc := range []struct {
 		name string
 		c    candidate
@@ -124,6 +131,10 @@ func TestSheet_AVerdictIsOneTheCheckTakes(t *testing.T) {
 		want verdict
 	}{
 		{"drop", thread(issueUpdates, "me", "alice"), nil, verdict{Verdict: "drop", Reason: "no_request", DropBasis: "no_request", Evidence: "e2"}},
+		{"handoff the user answered", handedOn, replies{"basis": choose(dropHandoff)},
+			verdict{Verdict: "drop", Reason: dropHandoff, DropBasis: dropHandoff, Evidence: "e2"}},
+		{"handoff in the opening", handedOnAtOnce, replies{"basis": choose(dropHandoff)},
+			verdict{Verdict: "drop", Reason: dropHandoff, DropBasis: dropHandoff, Evidence: openingID}},
 		{"no basis fits", thread(issueUpdates, "me", "alice"), replies{"basis": choose(noneOfThem)}, verdict{Verdict: "uncertain", Reason: cannotTell, Unsettled: cannotTell}},
 		{"cut off", thread(issueUpdates), replies{"owner": choose("cannot_tell"), "missing": choose("cut_off")},
 			verdict{Verdict: "uncertain", Reason: lacking["cut_off"], Unsettled: lacking["cut_off"]}},

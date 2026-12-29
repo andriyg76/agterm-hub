@@ -10,6 +10,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/umputun/agterm-hub/app/forge/program"
 )
 
 const callTime = 20 * time.Second
@@ -20,18 +22,9 @@ var errOff = errors.New("turned off")
 //go:generate moq -out mocks/runner.go -pkg mocks -skip-ensure -fmt goimports . Runner
 //go:generate moq -out mocks/texts.go -pkg mocks -skip-ensure -fmt goimports . Texts
 
-// Runner runs a program to its end and gives what it wrote to stdout. One that ends with another code than 0 is an
-// error, and so is one the context stops.
-//
-// It has to start the program in a new, empty folder: Claude Code lists all files of the folder it starts in, which for
-// a shared temporary one takes seconds of several cores. It leaves out the variables for which Stray is true.
+// Runner runs a headless Claude to its end and gives what it wrote to stdout. A program.Exec is one.
 type Runner interface {
-	Run(ctx context.Context, program string, args []string, stdin []byte) ([]byte, error)
-}
-
-// Stray tells whether a variable would send a headless Claude to another account than that of its command.
-func Stray(name string) bool {
-	return strings.HasPrefix(name, "ANTHROPIC_") || name == "CLAUDE_CONFIG_DIR"
+	Run(ctx context.Context, cmd program.Command) ([]byte, error)
 }
 
 // claude is a headless Claude that answers one prompt about a payload.
@@ -44,6 +37,9 @@ type claude struct {
 func (c claude) ask(ctx context.Context, s Settings, name string, input any, size int) (string, error) {
 	if !s.On {
 		return "", errOff
+	}
+	if s.Claude.Line == "" {
+		return "", errors.New("no command for claude is set")
 	}
 	prompt, err := c.texts.Text(name)
 	if err != nil {
@@ -58,9 +54,7 @@ func (c claude) ask(ctx context.Context, s Settings, name string, input any, siz
 	if err = enc.Encode(input); err != nil {
 		return "", fmt.Errorf("encode the input: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, callTime)
-	defer cancel()
-	out, err := c.runner.Run(ctx, s.Program, headless(prompt, s.Model), data.Bytes())
+	out, err := c.runner.Run(ctx, program.Command{Model: s.Claude, Args: headless(prompt, s.Model), Input: data.Bytes(), Limit: callTime})
 	if err != nil {
 		return "", fmt.Errorf("run claude: %w", err)
 	}

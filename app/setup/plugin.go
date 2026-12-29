@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+
+	"github.com/umputun/agterm-hub/app/config"
 )
 
 // name is that of the plugin, its marketplace, the skill and the command in agterm's palette.
@@ -103,7 +105,12 @@ func (s *Setup) pluginFiles() ([]Change, string, error) {
 	if same {
 		return nil, version, nil
 	}
-	version = fmt.Sprintf("1.0.%d", s.Now().Unix())
+	patch := s.Now().Unix()
+	if old := numbers(version); len(old) == 3 {
+		// two changes can come in one second, and a clock can go back
+		patch = max(patch, int64(old[2])+1)
+	}
+	version = fmt.Sprintf("1.0.%d", patch)
 	res := make([]Change, 0, len(s.pluginPaths()))
 	for _, p := range s.pluginPaths() {
 		text, err := s.fill(p[1], version)
@@ -119,6 +126,7 @@ func (s *Setup) pluginFiles() ([]Change, string, error) {
 type installed struct {
 	market  bool
 	folder  string // of the marketplace, "" when Claude does not say
+	source  string // its kind, "directory" for one like that of the hub, "" when Claude does not say
 	version string // of the plugin, "" without one
 	off     bool   // the user turned it off
 }
@@ -126,15 +134,10 @@ type installed struct {
 // configs are the config folders of the settings, each once, "" for the one Claude Code takes by itself.
 func (s *Setup) configs() []string {
 	var res []string
-	for _, entry := range s.Settings().Claude {
-		_, dir, _ := strings.Cut(entry, "=")
-		if dir = strings.TrimSpace(dir); dir != "" {
-			if rest, ok := strings.CutPrefix(dir, "~/"); ok {
-				dir = filepath.Join(s.Home, rest)
-			}
-			if dir = filepath.Clean(dir); dir == s.configPath("") {
-				dir = ""
-			}
+	for _, a := range s.Settings().Accounts(s.Home) {
+		dir := a.Folder
+		if dir == s.configPath("") {
+			dir = ""
 		}
 		if !slices.Contains(res, dir) {
 			res = append(res, dir)
@@ -144,17 +147,16 @@ func (s *Setup) configs() []string {
 }
 
 // configPath is where a config folder is.
-func (s *Setup) configPath(config string) string {
-	return cmp.Or(config, filepath.Join(s.Home, ".claude"))
+func (s *Setup) configPath(dir string) string {
+	return cmp.Or(dir, filepath.Join(s.Home, ".claude"))
 }
 
 // claude is the program of Claude Code, "" when there is none. A command of the settings can be a script or an alias
 // with a folder of its own, so the plain program goes first.
 func (s *Setup) claude() string {
 	names := []string{"claude"}
-	for _, entry := range s.Settings().Claude {
-		command, _, _ := strings.Cut(entry, "=")
-		if words := strings.Fields(command); len(words) == 1 {
+	for _, a := range s.Settings().Accounts(s.Home) {
+		if words := config.Command(a.Line); len(words) == 1 {
 			names = append(names, words[0])
 		}
 	}
@@ -179,16 +181,19 @@ func (s *Setup) find(program string, more ...string) string {
 	return ""
 }
 
-// ask reads what a config folder has.
-func (s *Setup) ask(ctx context.Context, claude, config string) (installed, error) {
+// ask reads what a config folder has. One that is not there has nothing, and Claude Code would make it to say so.
+func (s *Setup) ask(ctx context.Context, claude, dir string) (installed, error) {
 	var res installed
+	if !isFolder(s.configPath(dir)) {
+		return res, nil
+	}
 	var plugins []struct {
 		ID      string `json:"id"`
 		Version string `json:"version"`
 		Scope   string `json:"scope"`
 		Enabled *bool  `json:"enabled"`
 	}
-	if err := s.read(ctx, Command{Program: claude, ConfigDir: config, Args: []string{"plugin", "list", "--json"}}, &plugins); err != nil {
+	if err := s.read(ctx, Command{Program: claude, ConfigDir: dir, Args: []string{"plugin", "list", "--json"}}, &plugins); err != nil {
 		return res, err
 	}
 	for _, p := range plugins {
@@ -198,16 +203,17 @@ func (s *Setup) ask(ctx context.Context, claude, config string) (installed, erro
 		}
 	}
 	var markets []struct {
-		Name string `json:"name"`
-		Path string `json:"path"`
+		Name   string `json:"name"`
+		Path   string `json:"path"`
+		Source string `json:"source"`
 	}
-	cmd := Command{Program: claude, ConfigDir: config, Args: []string{"plugin", "marketplace", "list", "--json"}}
+	cmd := Command{Program: claude, ConfigDir: dir, Args: []string{"plugin", "marketplace", "list", "--json"}}
 	if err := s.read(ctx, cmd, &markets); err != nil {
 		return res, err
 	}
 	for _, m := range markets {
 		if m.Name == name {
-			res.market, res.folder = true, m.Path
+			res.market, res.folder, res.source = true, m.Path, m.Source
 		}
 	}
 	return res, nil
@@ -224,9 +230,13 @@ func (s *Setup) read(ctx context.Context, cmd Command, into any) error {
 	return nil
 }
 
-// foreign tells whether the marketplace of that name is somebody else's.
+// foreign tells whether the marketplace of that name is somebody else's. Claude Code names no folder for one that it
+// takes from a repo or an address.
 func (s *Setup) foreign(in installed) bool {
-	return in.market && in.folder != "" && realPath(in.folder) != realPath(s.pluginFolder())
+	if !in.market {
+		return false
+	}
+	return in.source != "" && in.source != "directory" || in.folder != "" && realPath(in.folder) != realPath(s.pluginFolder())
 }
 
 // realPath is the path without links, which Claude Code can have followed.
@@ -260,7 +270,7 @@ func (s *Setup) planPlugin(ctx context.Context, r *receipt) ([]Change, error) {
 			continue
 		}
 		if s.foreign(in) {
-			skip("Another plugin marketplace named " + name + " is there, from " + in.folder + ".")
+			skip("Another plugin marketplace named " + name + " is there, from " + cmp.Or(in.folder, in.source) + ".")
 			continue
 		}
 		r.config(config)

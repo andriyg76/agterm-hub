@@ -31,6 +31,8 @@ func TestLabMonth_CountsWhatEndedInIt(t *testing.T) {
 	assert.True(t, slices.ContainsFunc(f.asked, func(path string) bool {
 		return strings.Contains(path, "state=merged&updated_after="+utc(lastDays(monthNow)[0]))
 	}))
+	_, err = labMonth{}.read(t.Context(), monthNow, got.Year)
+	require.Error(t, err)
 	f.broken = []string{"state=opened"}
 	_, err = labMonth{labs: []*lab{f.lab()}}.read(t.Context(), monthNow, nil)
 	require.ErrorIs(t, err, errGitLab)

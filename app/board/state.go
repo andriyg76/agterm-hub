@@ -244,15 +244,16 @@ func (w *Window) boxes(ctx context.Context, res *state, kept map[int64]bool) (dr
 // lose the text in their box, else all of them.
 func (w *Window) completed(ctx context.Context, res *state, last *snapshot, every bool, kept map[int64]bool) error {
 	shown := last.older
+	res.Older = len(last.older)
 	if !every {
 		shown = slices.DeleteFunc(slices.Clone(last.older), func(t store.Task) bool { return !kept[t.ID] })
+		res.Older -= len(shown)
 	}
 	older, err := w.olderRows(ctx, last, shown)
 	if err != nil {
 		return err
 	}
 	res.Completed = append(append([]*Row{}, last.done...), older...)
-	res.Older = len(last.older) - len(shown)
 	return nil
 }
 

@@ -6,6 +6,8 @@ package mocks
 import (
 	"context"
 	"sync"
+
+	"github.com/umputun/agterm-hub/app/forge/program"
 )
 
 // RunnerMock is a mock implementation of summary.Runner.
@@ -14,7 +16,7 @@ import (
 //
 //		// make and configure a mocked summary.Runner
 //		mockedRunner := &RunnerMock{
-//			RunFunc: func(ctx context.Context, program string, args []string, stdin []byte) ([]byte, error) {
+//			RunFunc: func(ctx context.Context, cmd program.Command) ([]byte, error) {
 //				panic("mock out the Run method")
 //			},
 //		}
@@ -25,7 +27,7 @@ import (
 //	}
 type RunnerMock struct {
 	// RunFunc mocks the Run method.
-	RunFunc func(ctx context.Context, program string, args []string, stdin []byte) ([]byte, error)
+	RunFunc func(ctx context.Context, cmd program.Command) ([]byte, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -33,37 +35,29 @@ type RunnerMock struct {
 		Run []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
-			// Program is the program argument value.
-			Program string
-			// Args is the args argument value.
-			Args []string
-			// Stdin is the stdin argument value.
-			Stdin []byte
+			// Cmd is the cmd argument value.
+			Cmd program.Command
 		}
 	}
 	lockRun sync.RWMutex
 }
 
 // Run calls RunFunc.
-func (mock *RunnerMock) Run(ctx context.Context, program string, args []string, stdin []byte) ([]byte, error) {
+func (mock *RunnerMock) Run(ctx context.Context, cmd program.Command) ([]byte, error) {
 	if mock.RunFunc == nil {
 		panic("RunnerMock.RunFunc: method is nil but Runner.Run was just called")
 	}
 	callInfo := struct {
-		Ctx     context.Context
-		Program string
-		Args    []string
-		Stdin   []byte
+		Ctx context.Context
+		Cmd program.Command
 	}{
-		Ctx:     ctx,
-		Program: program,
-		Args:    args,
-		Stdin:   stdin,
+		Ctx: ctx,
+		Cmd: cmd,
 	}
 	mock.lockRun.Lock()
 	mock.calls.Run = append(mock.calls.Run, callInfo)
 	mock.lockRun.Unlock()
-	return mock.RunFunc(ctx, program, args, stdin)
+	return mock.RunFunc(ctx, cmd)
 }
 
 // RunCalls gets all the calls that were made to Run.
@@ -71,16 +65,12 @@ func (mock *RunnerMock) Run(ctx context.Context, program string, args []string, 
 //
 //	len(mockedRunner.RunCalls())
 func (mock *RunnerMock) RunCalls() []struct {
-	Ctx     context.Context
-	Program string
-	Args    []string
-	Stdin   []byte
+	Ctx context.Context
+	Cmd program.Command
 } {
 	var calls []struct {
-		Ctx     context.Context
-		Program string
-		Args    []string
-		Stdin   []byte
+		Ctx context.Context
+		Cmd program.Command
 	}
 	mock.lockRun.RLock()
 	calls = mock.calls.Run

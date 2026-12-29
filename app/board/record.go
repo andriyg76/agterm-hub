@@ -13,6 +13,7 @@ import (
 
 	"github.com/umputun/agterm-hub/app/forge"
 	"github.com/umputun/agterm-hub/app/store"
+	"github.com/umputun/agterm-hub/app/words"
 )
 
 const (
@@ -52,7 +53,7 @@ func (w *Window) toldIn(lines []store.Entry, remarks bool) []string {
 		if who == "" || e.State == store.StateFailed || e.State == store.StateDropped || e.Text == store.TextRestarted {
 			continue
 		}
-		res = append(res, fmt.Sprintf("%s, %s:\n%s", who, w.stamp(e.Created), quoted(e.WithChoices())))
+		res = append(res, fmt.Sprintf("%s, %s:\n%s", who, w.stamp(e.Created), words.Quoted(e.WithChoices())))
 	}
 	return res
 }

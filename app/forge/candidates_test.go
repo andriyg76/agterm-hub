@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/umputun/agterm-hub/app/forge/mocks"
 	"github.com/umputun/agterm-hub/app/forge/program"
 )
 
@@ -16,7 +17,15 @@ func TestCandidate_RefersTo(t *testing.T) {
 		"see #5 and (#6).": {"#5", "#6"}, "moved to other/lib#7": nil, "same as https://github.com/Owner/App/issues/5": {"#5"},
 		"https://github.com/owner/app/pull/5 and #5":     {"#5"},
 		"https://github.com/other/lib/issues/9#comment1": {"other/lib#9"},
-		"abc#5 x/#6": nil,
+		"abc#5 x/#6":                                    nil,
+		"https://github.com/../user?x=/issues/1":        nil,
+		"https://github.com/owner/repo?x=/issues/1":     nil,
+		"https://github.com/%s/%s/issues/1":             nil,
+		"https://github.com/a/b%zz/pull/1":              nil,
+		"https://github.com/../../issues/1":             nil,
+		"https://github.com/a/../issues/1":              nil,
+		"https://github.com/other/.github/issues/1":     {"other/.github#1"},
+		"https://github.com/%s/%s/issues/5 is about #5": {"#5"},
 	} {
 		assert.Equal(t, want, candidate{Login: "me", Body: text}.refersTo("owner/app"), text)
 	}
@@ -109,4 +118,14 @@ func TestHub_AReferenceThatCannotBeReadFailsTheRepo(t *testing.T) {
 	fake.fails["gh api repos/owner/app/issues/1"] = &program.ExitError{Code: 1, Errors: "HTTP 502"}
 	_, err = h.candidates(t.Context(), classify(open, "owner/app", "me"), open)
 	require.Error(t, err)
+}
+
+// regression: a stranger who wrote a number GitHub does not take kept the whole repo from being read
+func TestHub_ANumberNoItemCanHaveIsNotAskedFor(t *testing.T) {
+	h := hub{run: &mocks.RunnerMock{}, repo: "owner/app"}
+	for _, token := range []string{"#2147483648", "#99999999999999999999"} {
+		got, err := h.reference(t.Context(), token, nil)
+		require.NoError(t, err)
+		assert.Equal(t, state{Kind: statusUnknown, Repo: "owner/app", Status: statusUnknown}, got)
+	}
 }

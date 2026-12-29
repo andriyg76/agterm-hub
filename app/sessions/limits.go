@@ -9,6 +9,8 @@ import (
 	"time"
 
 	log "github.com/go-pkgz/lgr"
+
+	"github.com/umputun/agterm-hub/app/config"
 )
 
 const (
@@ -35,11 +37,11 @@ type Limit struct {
 func (s *Sessions) Limits(ctx context.Context) (Limits, error) {
 	set := s.p.Settings()
 	if set.LimitsCommand == "" {
-		return Limits{}, refused("The limits cannot be read: the settings have no command for them")
+		return Limits{}, refused("the settings have no command for them")
 	}
 	rows, err := s.readLimits(ctx, set.LimitsCommand)
 	if err != nil {
-		return Limits{}, refused("The limits cannot be read: " + err.Error())
+		return Limits{}, err
 	}
 	res := Limits{Rows: rows, Full: allUsed, Instead: map[string]string{}}
 	if set.AccountFull == 0 {
@@ -52,8 +54,8 @@ func (s *Sessions) Limits(ctx context.Context) (Limits, error) {
 	}
 	used := usedNow(rows)
 	for _, l := range own.claude {
-		if other := own.withRoom(l, used, res.Full); other.name != l.name {
-			res.Instead[l.name] = other.name
+		if other := own.withRoom(l, used, res.Full); other.Name != l.Name {
+			res.Instead[l.Name] = other.Name
 		}
 	}
 	return res, nil
@@ -96,26 +98,26 @@ func (s *Sessions) readLimits(ctx context.Context, command string) ([]Limit, err
 
 // withRoom is the command a new session starts with: that of its project, or the first one with room once the week of
 // that account is full.
-func (s *Sessions) withRoom(ctx context.Context, all launchers, own launcher) launcher {
+func (s *Sessions) withRoom(ctx context.Context, all launchers, own config.Account) config.Account {
 	set := s.p.Settings()
 	if set.AccountFull == 0 || set.LimitsCommand == "" || len(all.claude) == 1 {
 		return own
 	}
 	rows, err := s.readLimits(ctx, set.LimitsCommand)
 	if err != nil {
-		log.Printf("[WARN] the limits cannot be read, a new session stays on %s: %v", own.name, err)
+		log.Printf("[WARN] the limits cannot be read, a new session stays on %s: %v", own.Name, err)
 		return own
 	}
 	return all.withRoom(own, usedNow(rows), float64(set.AccountFull))
 }
 
 // withRoom goes by what is known. An account without a number counts as one with room, and is never switched to.
-func (l launchers) withRoom(own launcher, used map[string]float64, full float64) launcher {
-	if used[own.name] < full {
+func (l launchers) withRoom(own config.Account, used map[string]float64, full float64) config.Account {
+	if used[own.Name] < full {
 		return own
 	}
 	for _, other := range l.claude {
-		if percent, ok := used[other.name]; ok && percent < full {
+		if percent, ok := used[other.Name]; ok && percent < full {
 			return other
 		}
 	}

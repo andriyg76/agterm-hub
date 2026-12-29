@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/umputun/agterm-hub/app/store"
+	"github.com/umputun/agterm-hub/app/words"
 )
 
 func TestBroker_AnIdleClaudeWakesWithTheStoredText(t *testing.T) {
@@ -84,10 +85,61 @@ func TestBroker_ALateStopDoesNotEndTheTurnItsWaiterWoke(t *testing.T) {
 	assert.NotZero(t, e.busy())
 }
 
+func TestBroker_TheOtherHookOfAnEndDoesNotEndTheTurnThatMailStarted(t *testing.T) {
+	// regression: the processes for one event begin some milliseconds apart, and the second one ended the new turn
+	now := store.Now()
+	stopped, started := fields{"hook_event_name": "Stop"}, fields{"hook_event_name": "SessionStart", "source": "startup"}
+	tests := []struct {
+		name         string
+		before       Event // the waiter that wakes
+		first, after Event
+	}{
+		{"a stop after its waiter", event(Wait, now-1, stopped), Event{}, event(Stop, now+0.5, nil)},
+		{"a start after its waiter", event(Wait, now-1, started), Event{}, event(SessionStart, now+0.5, fields{"source": "startup"})},
+		{"a waiter after its stop", event(Wait, now-9, fields{"hook_event_name": "UserPromptSubmit"}), event(Stop, now-1, nil), event(Wait, now+0.5, stopped)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.post("one")
+			l := e.open(tt.before)
+			defer l.Close()
+			if tt.first.Hook != "" {
+				e.listens(true)
+				e.tell(tt.first)
+			}
+			assert.Contains(t, l.reply().Stderr, "one")
+			l.got()
+			late := e.open(tt.after)
+			defer late.Close()
+			if tt.after.Hook == Wait {
+				e.listens(true)
+			} else {
+				late.reply()
+			}
+			assert.NotZero(t, e.busy())
+			assert.Equal(t, statusActive, e.Status("S1"))
+
+			e.tell(event(Stop, now+10, nil))
+			assert.Zero(t, e.busy(), "the end of the new turn")
+			assert.Equal(t, statusCompleted, e.Status("S1"))
+		})
+	}
+}
+
+func TestBroker_AClockSetBackDoesNotKeepAWaiterInItsPlace(t *testing.T) {
+	e := newEnv(t)
+	old := e.waits(store.Now() + 3600)
+	defer old.Close()
+	fresh := e.open(event(Wait, 0, fields{"hook_event_name": "Stop"}))
+	defer fresh.Close()
+	assert.Equal(t, Reply{}, old.reply())
+}
+
 func TestBroker_MailReachesOnlyItsPaneAndConversation(t *testing.T) {
 	e := newEnv(t)
 	for _, to := range []store.Address{{Session: "S1", Pane: "P9", Conversation: "C1"}, {Session: "S9", Pane: "P1", Conversation: "C1"}, {Session: "S1", Pane: "P1", Conversation: "C0"}} {
-		_, err := e.record.Post(t.Context(), store.Message{Kind: store.MailJob, Text: "no", Session: to.Session, Pane: to.Pane, Conversation: to.Conversation})
+		_, err := e.record.Post(t.Context(), store.Message{Kind: store.MailJob, Text: "no", Session: to.Session, Pane: to.Pane, Conversation: to.Conversation, Out: true})
 		require.NoError(t, err)
 	}
 	assert.Equal(t, Reply{}, e.tell(event(ToolDone, 0, nil)))
@@ -194,12 +246,15 @@ func TestBroker_ATextOfTheUserComesWithTheFirstOneItsSessionNeverGot(t *testing.
 	require.NoError(t, e.record.FailMessage(ctx, mail[0].ID, "no"))
 	_, err = e.record.Reply(ctx, store.Draft{Window: "W1", View: store.ViewTasks, Text: "and the docs", Task: task.ID, Conversation: "C1"}, "")
 	require.NoError(t, err)
+	mail, err = e.record.Undelivered(ctx, "W1")
+	require.NoError(t, err)
+	require.NoError(t, e.record.LetOut(ctx, mail[0].ID))
 
 	got := added(t, e.tell(event(ToolDone, 0, nil)))
 	head, brief, found := strings.Cut(got, "\n\n")
 	require.True(t, found)
 	assert.Equal(t, "From the user, typed in agterm-hub: and the docs", head)
-	order := []string{"> " + missedText, "> > /fix it", "> > soon", e.words.SkillUse("/fix it"), "> the brief"}
+	order := []string{"> " + words.Missed, "> > /fix it", "> > soon", e.words.SkillUse("/fix it"), "> the brief"}
 	for _, part := range order {
 		_, rest, ok := strings.Cut(brief, part)
 		require.True(t, ok, part)
@@ -212,7 +267,7 @@ func TestBroker_AMissedTextSaysWhatAnEarlierSessionGot(t *testing.T) {
 	e := newEnv(t)
 	got := e.shown(store.Letter{Kind: store.MailUser, Text: "go on", Brief: "its own",
 		Missed: &store.Missed{Text: "fix it", Again: true, Later: []string{"yes", "push it"}}})
-	assert.Contains(t, got, strings.Join([]string{"> " + missedText, "> ", "> > fix it", "> ", "> " + againText, "> ", "> " + laterText, "> - yes", "> - push it"}, "\n"))
+	assert.Contains(t, got, strings.Join([]string{"> " + words.Missed, "> ", "> > fix it", "> ", "> " + words.Again, "> ", "> " + words.Later, "> - yes", "> - push it"}, "\n"))
 	assert.NotContains(t, got, "its own")
 }
 

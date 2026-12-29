@@ -11,6 +11,7 @@ import (
 
 func (e *env) claim(to Address) *Delivery {
 	e.t.Helper()
+	e.letOut()
 	res, err := e.Claim(e.ctx(), to)
 	require.NoError(e.t, err)
 	return res
@@ -32,6 +33,32 @@ func TestStore_AMessageGoesOnceAndOnlyToItsPaneAndConversation(t *testing.T) {
 	}
 	e.mustDeliver(mid)
 	assert.Empty(t, e.claim(address).Letters)
+}
+
+func TestStore_AMessageGoesOnceItWasLetOutAndStaysSoOverARestart(t *testing.T) {
+	e := newEnv(t)
+	claimed := func() []string {
+		d, err := e.Claim(e.ctx(), address)
+		require.NoError(t, err)
+		defer d.Release()
+		return letterTexts(d)
+	}
+	first := e.post(Message{Kind: MailJob, Text: "one"})
+	e.post(Message{Kind: MailJob, Text: "two"})
+	assert.Empty(t, claimed())
+	e.do(e.LetOut(e.ctx(), first))
+	assert.Equal(t, []string{"one"}, claimed())
+	e.post(Message{Kind: MailJob, Text: "three", Out: true})
+	require.NoError(t, e.LetOut(e.ctx(), "gone"))
+
+	var path string
+	require.NoError(t, e.read.Get(&path, "SELECT file FROM pragma_database_list WHERE name = 'main'"))
+	again, err := Open(e.ctx(), path, "mac")
+	require.NoError(t, err)
+	defer again.Close()
+	d, err := again.Claim(e.ctx(), address)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"one", "three"}, letterTexts(d))
 }
 
 func TestDelivery_WhatWasNotShownComesAgainAndNothingComesTwice(t *testing.T) {

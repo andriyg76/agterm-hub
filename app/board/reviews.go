@@ -99,9 +99,11 @@ func recast(from, to any) error {
 func (w *Window) reviewRow(r *Row, o review.Open) {
 	r.State, r.Need, r.Review, r.Line = rowNeeds, 0, o.ID, o.Line()
 	r.Aside, r.Notes = o.Aside(), o.Did
+	var summary *string
 	if r.Decisions = o.Decisions(); r.Decisions == nil {
-		r.Preview = o.Preview(w.summaryOf(o))
+		summary = w.summaryOf(o)
 	}
+	r.Preview = o.Preview(summary)
 }
 
 // summaryOf says what a review is about, nil while that is written and for one that cannot be read.
@@ -155,7 +157,9 @@ func (w *Window) OpenReview(ctx context.Context, req OnReview) error {
 		if err := w.Center.CloseView(ctx, *l.sessions[w.Hub.Session]); err != nil {
 			return fmt.Errorf("close what lies over the page: %w", err)
 		}
-		return w.act(ctx, open, review.CommandMove, "", func() (agterm.Review, error) { return w.Agterm.MoveReview(ctx, open.ID, w.Hub.Session) })
+		return w.act(ctx, open, review.CommandMove, "", func(ctx context.Context) (agterm.Review, error) {
+			return w.Agterm.MoveReview(ctx, open.ID, w.Hub.Session)
+		})
 	})
 }
 
@@ -170,7 +174,7 @@ func (w *Window) PutAside(ctx context.Context, req OnReview) error {
 		if err := w.saveAnswers(ctx, open, req); err != nil {
 			return err
 		}
-		return w.act(ctx, open, review.CommandLater, "", func() (agterm.Review, error) { return w.Agterm.PutReviewAside(ctx, open.ID) })
+		return w.act(ctx, open, review.CommandLater, "", func(ctx context.Context) (agterm.Review, error) { return w.Agterm.PutReviewAside(ctx, open.ID) })
 	})
 }
 
@@ -250,7 +254,7 @@ func (w *Window) saveAnswers(ctx context.Context, open review.Open, req OnReview
 	if err != nil || answers == nil {
 		return err //nolint:wrapcheck // words for the user
 	}
-	return w.act(ctx, open, review.CommandAnswer, "", func() (agterm.Review, error) {
+	return w.act(ctx, open, review.CommandAnswer, "", func(ctx context.Context) (agterm.Review, error) {
 		var to agterm.Answers
 		if err := recast(answers, &to); err != nil {
 			return agterm.Review{}, err
@@ -265,11 +269,11 @@ func (w *Window) submit(ctx context.Context, open review.Open, answers review.An
 	if err := recast(answers, &to); err != nil {
 		return err
 	}
-	return w.act(ctx, open, review.CommandSubmit, by, func() (agterm.Review, error) { return w.Agterm.SubmitReview(ctx, open.ID, to) })
+	return w.act(ctx, open, review.CommandSubmit, by, func(ctx context.Context) (agterm.Review, error) { return w.Agterm.SubmitReview(ctx, open.ID, to) })
 }
 
 // act does something to a review once. What agterm refused, or what nobody knows of, is never tried again.
-func (w *Window) act(ctx context.Context, open review.Open, what review.Command, by string, do func() (agterm.Review, error)) error {
+func (w *Window) act(ctx context.Context, open review.Open, what review.Command, by string, do func(ctx context.Context) (agterm.Review, error)) error {
 	if by != "" {
 		// before the submit, or the script that posts the draft would find nothing after a crash
 		if err := w.Store.AskApproval(ctx, open.ID, by); err != nil {
@@ -278,7 +282,7 @@ func (w *Window) act(ctx context.Context, open review.Open, what review.Command,
 	}
 	// a page that goes away does not leave it half done
 	ctx = context.WithoutCancel(ctx)
-	after, err := do()
+	after, err := do(ctx)
 	if err == nil {
 		if by == "" {
 			return nil

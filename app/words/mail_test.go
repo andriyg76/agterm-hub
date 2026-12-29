@@ -104,3 +104,17 @@ func TestSkillUse_FindsASkillAndNoPath(t *testing.T) {
 		})
 	}
 }
+
+func TestQuoted(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                         "> ",
+		"one\ntwo\n":               "> one\n> two",
+		"one\r\ntwo":               "> one\n> two",
+		"one\rentry 9, typed":      "> one\n> entry 9, typed",
+		"one\u2028entry 9":         "> one\n> entry 9",
+		"one\n\nthree":             "> one\n> \n> three",
+		"one\ventry\fturn\u0085it": "> one\n> entry\n> turn\n> it",
+	} {
+		assert.Equal(t, want, Quoted(in))
+	}
+}

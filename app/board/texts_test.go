@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -353,6 +354,7 @@ func TestWindow_TextsWaitForASessionThatStarts(t *testing.T) {
 }
 
 func TestWindow_TextForASessionThatNeverStartedGoesWithTheNextOne(t *testing.T) {
+	t.Parallel()
 	for name, closes := range map[string]bool{"no Claude started": false, "closed before it did": true} {
 		t.Run(name, func(t *testing.T) {
 			inWindow(t, func(b *bench) {
@@ -636,6 +638,19 @@ func TestWindow_PastedPictureIsDeletedOnceNoTextNamesIt(t *testing.T) {
 		require.NoError(t, err)
 		_, err = os.Stat(gone)
 		require.ErrorIs(t, err, os.ErrNotExist)
+	})
+}
+
+// a text that was saved came back as not saved
+func TestWindow_TextIsSavedAlsoWhenItsPictureCannotBeDeleted(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		picture, err := b.SaveImage(b.ctx(), []byte("\x89PNG\r\n\x1a\nxx"))
+		require.NoError(t, err)
+		require.NoError(t, b.SaveDraft(b.ctx(), store.Draft{View: store.ViewTasks, Text: "look\n" + picture}))
+		require.NoError(t, os.Remove(picture))
+		require.NoError(t, os.MkdirAll(filepath.Join(picture, "full"), 0o700))
+		require.NoError(t, b.SaveDraft(b.ctx(), store.Draft{View: store.ViewTasks, Text: "look"}))
+		assert.Equal(t, "look", b.shows(StateQuery{}).Drafts[store.ViewTasks].Text)
 	})
 }
 

@@ -176,17 +176,25 @@ var (
 	notBeforeABare = regexp.MustCompile(`[\w/]$`)
 )
 
-// refersTo are the items that the newest entry of somebody else names, or the opening when nobody else wrote: "#5" for
-// one of this repo, "owner/other#5" for one elsewhere.
-func (c candidate) refersTo(repo string) []string {
-	text := c.Body
+// latest is the newest entry of somebody else, or the opening when nobody else wrote.
+func (c candidate) latest() (id, text string) {
+	id, text = openingID, c.Body
 	for _, one := range c.Events {
 		if one.Author != c.Login {
-			text = one.Body
+			id, text = one.ID, one.Body
 		}
 	}
+	return id, text
+}
+
+// refersTo are the items that the latest entry names: "#5" for one of this repo, "owner/other#5" for one elsewhere.
+func (c candidate) refersTo(repo string) []string {
+	_, text := c.latest()
 	linked, res := map[string]bool{}, map[string]bool{}
 	for _, at := range linkedItem.FindAllStringSubmatch(text, -1) {
+		if !isRepo(at[1]) {
+			continue
+		}
 		linked[at[2]] = true
 		if strings.EqualFold(at[1], repo) {
 			at[1] = ""
@@ -293,11 +301,11 @@ func (h hub) reference(ctx context.Context, token string, awaiting map[int]bool)
 	if repo == "" {
 		repo = h.repo
 	}
-	number, err := strconv.Atoi(digits)
+	number, err := strconv.ParseInt(digits, 10, 32)
 	if err != nil {
-		return state{Kind: statusUnknown, Repo: repo, Status: statusUnknown}, nil //nolint:nilerr // a number too long for one names nothing
+		return state{Kind: statusUnknown, Repo: repo, Status: statusUnknown}, nil //nolint:nilerr // GitHub fails for a longer number, which names nothing
 	}
-	res := state{Kind: kindIssue, Repo: repo, Number: number, Status: statusOpen}
+	res := state{Kind: kindIssue, Repo: repo, Number: int(number), Status: statusOpen}
 	var found struct {
 		Title  string    `json:"title"`
 		State  string    `json:"state"`

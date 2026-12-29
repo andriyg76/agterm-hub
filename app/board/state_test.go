@@ -409,7 +409,7 @@ func TestWindow_OlderCompletedTasksComeOnlyWhenTheyAreNeeded(t *testing.T) {
 		assert.Equal(t, []int64{ids[2]}, all)
 		all, left = got(StateQuery{Every: true})
 		assert.ElementsMatch(t, ids, all)
-		assert.Zero(t, left)
+		assert.Equal(t, 3, left, "the page hides its button at none")
 		assert.True(t, *b.shows(StateQuery{Every: true}).Completed[0].Older)
 	})
 }

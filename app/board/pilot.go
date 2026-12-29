@@ -58,7 +58,6 @@ type question struct {
 type pilot struct {
 	w      *Window
 	clocks *autopilot.Clocks
-	jobs   sync.WaitGroup
 
 	mu      sync.Mutex
 	going   map[int64]question // what is being answered, by task
@@ -149,7 +148,7 @@ func (p *pilot) start(ctx context.Context, task int64, key string, q question) {
 		return
 	}
 	p.going[task] = q
-	p.jobs.Go(func() { p.answer(context.WithoutCancel(ctx), task, key, q) })
+	p.w.job(func() { p.answer(context.WithoutCancel(ctx), task, key, q) })
 }
 
 // givenTo tells whether a question has an automatic answer already, and whether that failed.
@@ -322,7 +321,7 @@ func (p *pilot) answer(ctx context.Context, task int64, key string, q question) 
 	log.Printf("[WARN] autopilot could not answer task %d: %v", task, err)
 	if line > 0 {
 		var refused *screen.RefusedError
-		if errors.As(err, &refused) && !refused.Final() {
+		if errors.Is(err, errNotAsked) || errors.As(err, &refused) && !refused.Final() {
 			err = p.w.Store.DropAnswer(ctx, line)
 		} else {
 			err = p.w.Store.EndAnswer(ctx, line, err.Error())
@@ -432,21 +431,21 @@ func (p *pilot) submit(ctx context.Context, task int64, key string, q question) 
 	return line, p.w.submit(ctx, read, answers, by)
 }
 
-// type_ answers a question dialog with keys.
+// type_ answers a question dialog, through its hook or with keys.
 func (p *pilot) type_(ctx context.Context, task int64, key string, q question) (int64, error) {
 	line, at, prompt, err := p.beginTyping(ctx, task, key, q)
 	if err != nil {
 		return line, err
 	}
 	defer p.w.endAnswer(task)
-	_, err = p.w.Dialogs.Answer(ctx, at, prompt, q.picks)
-	return line, err //nolint:wrapcheck // it says whether something was typed
+	_, err = p.w.answerAsk(ctx, at, prompt, q.picks)
+	return line, err
 }
 
 func (p *pilot) beginTyping(ctx context.Context, task int64, key string, q question) (line int64, at screen.Look, prompt string, err error) {
 	p.w.busy.Lock()
 	defer p.w.busy.Unlock()
-	t, l, err := p.ready(ctx, task, key, q)
+	t, l, err := p.w.taskNow(ctx, task)
 	if err != nil {
 		return 0, at, "", err
 	}
@@ -455,9 +454,13 @@ func (p *pilot) beginTyping(ctx context.Context, task int64, key string, q quest
 		return 0, at, "", errLate
 	}
 	at = p.w.lookAt(t, s.Session, left, s.log)
-	now, err := p.w.Dialogs.Read(ctx, at)
+	// before the last look at the question: the next one can open after it, and the picks are not for that one
+	now, err := p.w.readPrompt(ctx, at)
 	if err != nil {
-		return 0, at, "", err //nolint:wrapcheck // words for the user
+		return 0, at, "", err
+	}
+	if t, l, err = p.ready(ctx, task, key, q); err != nil {
+		return 0, at, "", err
 	}
 	if now.Ask == nil {
 		return 0, at, "", store.RefusedError(firstOf(now.Error, errEnded.Error()))

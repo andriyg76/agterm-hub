@@ -17,6 +17,7 @@ import (
 	"github.com/umputun/agterm-hub/app/agterm"
 	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/forge"
+	"github.com/umputun/agterm-hub/app/hooks"
 	"github.com/umputun/agterm-hub/app/images"
 	"github.com/umputun/agterm-hub/app/review"
 	"github.com/umputun/agterm-hub/app/screen"
@@ -73,6 +74,11 @@ type Hooks interface {
 	// Deliver says that a message is in the record for a pane. wake is for words of the user after a turn that was cut off.
 	Deliver(pane string, wake bool)
 	Asked(conversation string) *transcript.Asked
+	// Held is the question of a conversation that waits for an answer from here, and Answer gives it, with the text for each
+	// of its questions. That returns hooks.ErrNotHeld when the session does not get it. Drop lets go of one that is over.
+	Held(conversation string) (hooks.Held, bool)
+	Answer(id string, answers map[string]string) error
+	Drop(id string)
 	// Commands are those that wait for a permission in a conversation, the newest first.
 	Commands(conversation string) []screen.Command
 	// Status is what the supervisor's own hooks reported last.
@@ -167,6 +173,10 @@ type Params struct {
 	Now       func() time.Time
 	// FindLog is the transcript of a conversation, false when it is gone
 	FindLog func(conversation string) (string, bool)
+	// ReadFacts reads what the logs of these conversations say of the work in the spans, false when none is there
+	ReadFacts func(ctx context.Context, conversations []string, spans []transcript.Span) (transcript.Facts, bool, error)
+	// Account is the name of the command that uses a config folder of Claude Code, "" for none
+	Account func(folder string) string
 	// Finder shows a file there, and opens and runs nothing of it
 	Finder         func(ctx context.Context, path string) error
 	AgtermSettings string // the file with agterm's own settings
@@ -185,11 +195,12 @@ type Window struct {
 
 	wishes atomic.Int64
 
+	untold map[int64]bool // the results whose facts could not be read, for TellFacts alone
+
 	// busy is held for a round, and by every request that changes what a round goes by. What stands below it is only used
 	// with it.
 	busy sync.Mutex
 	rows []*Row
-	rung map[string]bool // the messages a pane was told of
 	// when the reviews of a session's left pane, and those of both panes of a finished one, were first seen gone. It is
 	// infinite while one is open
 	reviewClosed, reviewGone map[string]float64
@@ -214,6 +225,10 @@ type Window struct {
 	small    sync.Mutex
 	opening  map[int64]float64 // the tasks whose session is being opened, by when that began
 	answered map[int64]int     // the tasks an answer of the user is being typed into
+	given    map[string]string // the call of the last question that was answered through its hook, by conversation
+
+	// saving has room for one: who saves a draft, or ends a task with nothing unsent in its box
+	saving chan struct{}
 }
 
 // filing is a completed task with its result, or one whose session closed with 0.
@@ -281,7 +296,7 @@ func New(p Params) *Window {
 		reviewClosed: map[string]float64{}, reviewGone: map[string]float64{}, began: map[int64]float64{}, leftOpen: map[int64]string{},
 		leaving: map[int64]int64{}, filing: map[filing]float64{}, his: map[filing]bool{}, atWork: map[conversation]bool{},
 		working: map[string]holder{}, forgotten: map[string]holder{}, texts: map[string]*review.Text{}, visits: map[string]string{},
-		opening: map[int64]float64{}, answered: map[int64]int{}, lit: newLight(), rung: map[string]bool{}}
+		opening: map[int64]float64{}, answered: map[int64]int{}, given: map[string]string{}, saving: make(chan struct{}, 1), lit: newLight(), untold: map[int64]bool{}}
 	w.pilot = newPilot(w)
 	w.last.Store(&snapshot{look: &look{sessions: map[string]*agterm.Session{}}, light: lightIdle, style: styleIn(p.AgtermSettings)})
 	w.known.Store(&known{})

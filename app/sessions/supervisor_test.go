@@ -130,6 +130,23 @@ func TestCenter_RunningSupervisorIsStartedAgainOnlyWithAnotherSetup(t *testing.T
 	assert.Equal(t, 0, r.starts(t, c))
 }
 
+func TestCenter_SupervisorOfACommandTheSettingsNoLongerHave(t *testing.T) {
+	// regression: it counted as another program, so it was never replaced, and the page stayed closed over it
+	for _, next := range []string{"", "boss2"} {
+		r := newRig(t)
+		r.status, r.set.SupervisorCommand = "idle", "boss"
+		c := r.center(atShell)
+		assert.Equal(t, 1, r.starts(t, c))
+		r.set.SupervisorCommand = next
+		r.app.ChangeSession(c.hub.Session, func(s *agtermtest.Session) { s.Left.Foreground, s.Overlays = []string{"sh", "/opt/boss"}, nil })
+		r.app.Fail(agtermtest.Fault{Cmd: "session.restart", Refuse: "nothing was changed"})
+		c.Show(t.Context())
+		assert.Equal(t, []string{pageURL}, r.pages(c))
+		assert.Equal(t, "start the supervisor: nothing was changed", c.OldRules())
+		assert.Equal(t, []int{1, 0}, []int{r.starts(t, c), r.starts(t, c)})
+	}
+}
+
 func TestCenter_EachWindowKnowsItsOwnSupervisor(t *testing.T) {
 	r := newRig(t)
 	r.status = "idle"

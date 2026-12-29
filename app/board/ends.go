@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 
+	log "github.com/go-pkgz/lgr"
+
 	"github.com/umputun/agterm-hub/app/agterm"
 	"github.com/umputun/agterm-hub/app/store"
 	"github.com/umputun/agterm-hub/app/transcript"
@@ -199,43 +201,46 @@ const (
 	keptMail     = "has unread mail"
 	keptText     = "has unsent text"
 	keptUnread   = "could not be read"
+	keptUnclosed = "could not be closed"
 )
 
 // kept is why the session of a finished task is still open, "" when the hub can close it now. ours is false when the hub
-// never will.
-func (w *Window) kept(ctx context.Context, t store.Task, l *look) (why string, ours bool, err error) {
+// never will. One that cannot be read stays open, since nobody knows what is in it.
+func (w *Window) kept(ctx context.Context, t store.Task, l *look) (why string, ours bool) {
 	s := l.sessions[t.Session]
 	if t.Result == 0 || !t.Opened || s == nil || s.Parent != t.Parent || w.atWork[conversation{t.Session, t.Conversation}] {
-		return "", false, nil
+		return "", false
 	}
 	w.hold(ctx, t.Session, l)
 	at, ok := w.live(t, l)
 	if !ok {
 		// nobody has said yet which conversation is in it
-		return keptOpen, w.claude(s) && w.Hooks.Log(s.PaneID(left)) == "", nil
+		return keptOpen, w.claude(s) && w.Hooks.Log(s.PaneID(left)) == ""
 	}
 	turn, err := w.turn(at.log, true)
 	if err != nil {
-		return "", false, err
+		w.leaveOpen(t.ID, keptUnread, err)
+		return keptUnread, true
 	}
 	// the user went on with it there, or can have: what was read does not reach back to the result
 	if max(turn.LastTyped().At, turn.Since) > t.Reported {
 		w.his[filing{t.ID, t.Result}] = true
 	}
 	if w.his[filing{t.ID, t.Result}] || turn.State == transcript.Stopped {
-		return "", false, nil
+		return "", false
 	}
 	if why := w.inUse(t, s, turn, l); why != "" {
-		return why, true, nil
+		return why, true
 	}
 	mail, err := w.Store.Undelivered(ctx, w.id)
 	if err != nil {
-		return "", false, fmt.Errorf("read the waiting messages: %w", err)
+		w.leaveOpen(t.ID, keptUnread, err)
+		return keptUnread, true
 	}
 	if s.Mail() > 0 || slices.ContainsFunc(mail, func(m store.Message) bool { return m.Task != nil && *m.Task == t.ID }) {
-		return keptMail, true, nil
+		return keptMail, true
 	}
-	return "", true, nil
+	return "", true
 }
 
 // inUse is what the session of a finished task still shows or does.
@@ -262,40 +267,56 @@ func (w *Window) inUse(t store.Task, s *agterm.Session, turn transcript.Turn, l 
 	return ""
 }
 
-// closeDone closes each session the hub opened whose task is finished, once nothing in it is open or on screen.
+// closeDone closes the session of each finished task that the hub opened, once nothing in it is open or on screen.
 func (w *Window) closeDone(ctx context.Context, l *look) error {
 	current, filed, err := w.Store.Lists(ctx, w.id)
 	if err != nil {
 		return fmt.Errorf("read the tasks: %w", err)
 	}
 	for _, t := range append(slices.Clone(current), filed[:min(len(filed), closedMax)]...) {
-		delete(w.leftOpen, t.ID)
-		why, ours, err := w.kept(ctx, t, l)
-		if err != nil {
-			return err
-		}
-		if !ours || why != "" {
-			continue
-		}
-		typing, err := w.typing(ctx, l.sessions[t.Session])
-		if err != nil || typing {
-			// a text of the user can be in it, so it stays open until it can be read
-			w.leftOpen[t.ID] = keptText
-			if err != nil {
-				w.leftOpen[t.ID] = keptUnread
-			}
-			continue
-		}
-		if err := w.Agterm.CloseUndoable(ctx, w.id, t.Session); err != nil {
-			return fmt.Errorf("close the session of task %d: %w", t.ID, err)
-		}
-		// one that the user brings back with undo is theirs to close
-		no := false
-		if err := w.Store.ChangeTask(ctx, t.ID, store.Change{Opened: &no}); err != nil {
-			return fmt.Errorf("give up the session of task %d: %w", t.ID, err)
-		}
+		w.closeWhenDone(ctx, t, l)
 	}
 	return nil
+}
+
+// closeWhenDone closes the session of one finished task. One that cannot be read or closed holds up no other.
+func (w *Window) closeWhenDone(ctx context.Context, t store.Task, l *look) {
+	why, ours := w.kept(ctx, t, l)
+	switch {
+	case why == keptUnread:
+		return
+	case !ours || why != "":
+		delete(w.leftOpen, t.ID)
+		return
+	}
+	typing, err := w.typing(ctx, l.sessions[t.Session])
+	if err != nil {
+		// a text of the user can be in it, so it stays open until it can be read
+		w.leaveOpen(t.ID, keptUnread, err)
+		return
+	}
+	if typing {
+		w.leftOpen[t.ID] = keptText
+		return
+	}
+	if err = w.Agterm.CloseUndoable(ctx, w.id, t.Session); err != nil {
+		w.leaveOpen(t.ID, keptUnclosed, err)
+		return
+	}
+	delete(w.leftOpen, t.ID)
+	// one that the user brings back with undo is theirs to close
+	no := false
+	if err = w.Store.ChangeTask(ctx, t.ID, store.Change{Opened: &no}); err != nil {
+		log.Printf("[WARN] the closed session of task %d still counts as open: %v", t.ID, err)
+	}
+}
+
+// leaveOpen keeps why the session of a finished task is still open, and logs what failed there once.
+func (w *Window) leaveOpen(id int64, why string, err error) {
+	if w.leftOpen[id] != why {
+		log.Printf("[WARN] the session of finished task %d %s: %v", id, why, err)
+	}
+	w.leftOpen[id] = why
 }
 
 // typing tells whether an input box of the session holds a text.

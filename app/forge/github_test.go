@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/forge/mocks"
 	"github.com/umputun/agterm-hub/app/forge/program"
 )
@@ -135,7 +136,7 @@ func (f *fakeHub) Run(_ context.Context, cmd program.Command) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if cmd.Args[0] == "claude" {
+	if cmd.Model.Line == "claude" {
 		var c candidate
 		if err := json.Unmarshal(cmd.Input, &c); err != nil {
 			return nil, fmt.Errorf("no candidate: %w", err)
@@ -266,7 +267,7 @@ func builtIn(name string) (string, error) {
 
 // testBench judges with a headless Claude unless set says something else.
 func testBench(db *items, run Runner, set Settings) bench {
-	set.Claude, set.Codex, set.Agy = []string{"claude"}, []string{"codex"}, []string{"agy"}
+	set.Claude, set.Codex, set.Agy = config.Account{Line: "claude"}, "codex", "agy"
 	return bench{items: db, run: run, client: noNet(), text: builtIn, set: set, agents: make(chan struct{}, 1), jevs: make(chan struct{}, 1)}
 }
 
@@ -474,8 +475,54 @@ func TestGitHub_WhatAJudgeSaidBeforeItFailed(t *testing.T) {
 	kept.comments, dropped.comments = []object{comment("alice", day2, "and now?")}, []object{comment("alice", day2, "and now?")}
 	g.hub.judge = func(candidate) (object, error) { return nil, errors.New("down") }
 	require.NoError(t, g.check("owner/app"))
-	assert.Equal(t, map[string]string{"owner/app issue 5": sectionWaiting, "owner/app issue 6": sectionNeeds}, g.shown())
+	assert.Equal(t, map[string]string{"owner/app issue 5": sectionNeeds, "owner/app issue 6": sectionNeeds}, g.shown())
+	assert.Equal(t, "No answer from you yet", g.row(5).Reason)
 	assert.Equal(t, []Unread{{Repo: "owner/app", Error: "2 not judged"}}, g.board().Unread)
+}
+
+func TestGitHub_WhatAnotherJudgeSaidCountsWhileTheNewOneFails(t *testing.T) {
+	g := newGitHubTest(t)
+	g.hub.repo("owner/app").add(kindIssue, 5)
+	g.hub.judge = func(candidate) (object, error) { return keepVerdict(byContributor, "Alice tests it", "test it"), nil }
+	require.NoError(t, g.check("owner/app"))
+	g.set.Models = []string{"claude=other"}
+	g.hub.judge = func(candidate) (object, error) { return nil, errors.New("down") }
+	require.NoError(t, g.check("owner/app"))
+	assert.Equal(t, map[string]string{"owner/app issue 5": sectionWaiting}, g.shown())
+	assert.Equal(t, []Unread{{Repo: "owner/app", Error: "1 not judged"}}, g.board().Unread)
+}
+
+// regression: the items of a repo GitHub spells in another way were taken off the list by one missing answer
+func TestGitHub_ARepoWithoutAnAnswerKeepsItsItemsUnderTheNameGitHubHas(t *testing.T) {
+	for asked, canonical := range map[string]string{"owner/myapp": "Owner/MyApp", "owner/old": "owner/new"} {
+		g := newGitHubTest(t)
+		g.hub.repo("owner/app").add(kindPR, 5)
+		own := g.hub.repo(canonical)
+		own.add(kindPR, 6)
+		g.hub.repos[asked] = own
+		require.NoError(t, g.check("owner/app", asked))
+		want := map[string]string{"owner/app pr 5": sectionNeeds, canonical + " pr 6": sectionNeeds}
+		assert.Equal(t, want, g.shown())
+
+		delete(g.hub.repos, asked)
+		require.NoError(t, g.check("owner/app", asked))
+		assert.Equal(t, want, g.shown())
+		assert.Equal(t, []Unread{{Repo: canonical, Error: errNothing.Error()}}, g.board().Unread)
+
+		g.hub.repos[asked] = own
+		require.NoError(t, g.check("owner/app", asked))
+		assert.Equal(t, want, g.shown())
+		assert.Empty(t, g.board().Unread)
+	}
+}
+
+func TestGitHub_ACheckoutOfAnotherRepoThanBeforeFailsUnderItsNewName(t *testing.T) {
+	g := newGitHubTest(t)
+	g.hub.repo("owner/app").add(kindPR, 5)
+	require.NoError(t, g.check("owner/app"))
+	require.NoError(t, g.check("owner/app", "other/app"))
+	assert.Equal(t, map[string]string{"owner/app pr 5": sectionNeeds}, g.shown())
+	assert.Equal(t, []Unread{{Repo: "other/app", Error: errNothing.Error()}}, g.board().Unread)
 }
 
 func TestGitHub_APrivateRepoHasAJudgeOfItsOwn(t *testing.T) {

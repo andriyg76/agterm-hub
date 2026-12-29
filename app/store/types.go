@@ -247,6 +247,8 @@ type Message struct {
 	Brief        string   `db:"brief"`  // instructions that go with it, for a notice its short form
 	Log          int64    `db:"log"`
 	Need         int64    `db:"need"` // the last question the task had asked when the text was begun, 0 for a forwarded one
+	// Out tells whether its session may have it, which a round of the board decides. See LetOut
+	Out bool `db:"out"`
 }
 
 // Chat is a talk of the user with the supervisor.

@@ -23,10 +23,21 @@ const starterKeymap = "# keymap\nmap cmd+l toggle_split # mine\n"
 
 type claudeState struct {
 	market  string
+	source  string // of a marketplace that is no folder, which market names then
 	version string
 	off     bool
 	broken  bool
 	out     string
+}
+
+func (c *claudeState) markets() []map[string]any {
+	switch {
+	case c.source != "":
+		return []map[string]any{{"name": name, "source": c.source, "repo": c.market}}
+	case c.market != "":
+		return []map[string]any{{"name": name, "source": "directory", "path": c.market}}
+	}
+	return []map[string]any{}
 }
 
 // desk is a Mac with the programs setup calls, all of it in a folder of the test.
@@ -129,11 +140,7 @@ func (d *desk) fake(_ context.Context, configDir, program string, args []string)
 		}
 		return d.reply(res)
 	case "plugin marketplace list --json":
-		res := []map[string]any{}
-		if c.market != "" {
-			res = append(res, map[string]any{"name": name, "source": "directory", "path": c.market})
-		}
-		return d.reply(res)
+		return d.reply(c.markets())
 	case "plugin marketplace update " + name:
 	case "plugin marketplace remove " + name:
 		c.market = ""
@@ -368,4 +375,35 @@ func TestSetup_OutdatedAndRenewed(t *testing.T) {
 
 	d.put(filepath.Join(d.Home, ".codex", "skills", name, skillFile), "old "+skillMarker)
 	assert.True(t, outdated())
+}
+
+func TestSetup_LookingMakesNoConfigFolder(t *testing.T) {
+	// regression: Claude Code makes the config folder it is asked about, so a look brought a deleted one back
+	d := newDesk(t)
+	own, second := filepath.Join(d.Home, ".claude"), filepath.Join(d.Home, ".claude-2")
+	run := d.runner.RunFunc
+	d.runner.RunFunc = func(ctx context.Context, configDir, program string, args []string) ([]byte, error) {
+		if filepath.Base(program) == "claude" && args[0] != "--version" {
+			require.NoError(t, os.MkdirAll(d.configPath(configDir), 0o750))
+		}
+		return run(ctx, configDir, program, args)
+	}
+	d.settings.Claude, d.claudes[second] = []string{"claude", "claude2=~/.claude-2"}, &claudeState{}
+	require.NoError(t, os.MkdirAll(second, 0o750))
+	require.NoError(t, os.Remove(own))
+	_, err := d.Plan(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "not installed", d.check("Plugin in "+own).Found)
+	assert.Empty(t, d.check("Login in "+own))
+	assert.NoDirExists(t, own)
+
+	d.install()
+	assert.NotEmpty(t, d.claudes[""].version, "it is made by the install")
+	require.NoError(t, os.Remove(own))
+	require.NoError(t, os.Remove(second))
+	old, err := d.Outdated(t.Context())
+	require.NoError(t, err)
+	assert.False(t, old)
+	assert.NoDirExists(t, own)
+	assert.NoDirExists(t, second)
 }

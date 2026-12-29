@@ -96,15 +96,9 @@ func (w *Window) beginOne(ctx context.Context, id, box int64, text string, pilot
 
 	// the repo of a project is read from its checkout, which the write must not wait for
 	ref := w.hosts().Ref(item.Host+"/"+item.Repo, item.Kind, strconv.Itoa(item.Number))
-	tasks, err := w.Store.Tasks(ctx, w.id)
-	if err != nil {
-		return fmt.Errorf("read the tasks: %w", err)
+	if b.There, err = w.taskOf(ctx, ref); err != nil {
+		return err
 	}
-	for _, t := range tasks {
-		w.refsOf(ctx, t, "")
-	}
-	b.Same = func(t store.Task, typed string) bool { return slices.Contains(w.refsOf(ctx, t, typed), ref) }
-
 	_, isNew, err := w.Store.Begin(ctx, b)
 	switch {
 	case err != nil:
@@ -113,6 +107,26 @@ func (w *Window) beginOne(ctx context.Context, id, box int64, text string, pilot
 		return errHasTask
 	}
 	return nil
+}
+
+// taskOf is the newest unfinished task about an item, 0 for none.
+func (w *Window) taskOf(ctx context.Context, ref string) (int64, error) {
+	tasks, err := w.Store.Tasks(ctx, w.id)
+	if err != nil {
+		return 0, fmt.Errorf("read the tasks: %w", err)
+	}
+	tasks = slices.DeleteFunc(tasks, func(t store.Task) bool { return t.Result > 0 || t.Stage == store.StageHalted })
+	lines, err := w.linesOf(ctx, store.Filter{Tasks: ids(tasks)})
+	if err != nil {
+		return 0, err
+	}
+	var res int64
+	for _, t := range tasks {
+		if slices.Contains(w.refsOf(ctx, t, typedIn(lines[t.ID])), ref) {
+			res = max(res, t.ID)
+		}
+	}
+	return res, nil
 }
 
 // workOn is the title, the first text and the instructions of a task about an item. The title has only what no stranger

@@ -58,7 +58,7 @@ func note(at, author, body string) object {
 func (f *fakeLab) Run(_ context.Context, cmd program.Command) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if cmd.Args[0] == "claude" {
+	if cmd.Model.Line == "claude" {
 		var text ticketText
 		if err := unmarshal(cmd.Input, &text); err != nil {
 			return nil, err

@@ -62,6 +62,7 @@ func TestWindow_TheTimeOfFilingComesFromTheSettings(t *testing.T) {
 }
 
 func TestWindow_WhatShowsOverAResultBeginsTheFiveMinutesAgain(t *testing.T) {
+	t.Parallel()
 	question := func(b *bench, t store.Task) func() {
 		b.aAsks(t, "Which size?")
 		return func() { b.aTurn(t).Ask = nil }
@@ -196,6 +197,7 @@ func TestWindow_OnlyAClosedSessionTakesAnUnfinishedTaskOffTheList(t *testing.T) 
 }
 
 func TestWindow_ATaskTheUserLeftStaysWhileItsSessionWaits(t *testing.T) {
+	t.Parallel()
 	for name, shows := range map[string]func(b *bench, t store.Task) (over func()){
 		"a dialog": func(b *bench, t store.Task) func() {
 			b.aAsks(t, "Which size?")
@@ -354,6 +356,7 @@ func TestWindow_AProjectIsNamedWithTheWorkspaceOfItsOwnSession(t *testing.T) {
 }
 
 func TestWindow_ATaskThatWasEverOnAutopilotKeepsTheMark(t *testing.T) {
+	t.Parallel()
 	for name, tt := range map[string]struct {
 		own  int
 		all  bool

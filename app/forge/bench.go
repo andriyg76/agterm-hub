@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"fmt"
 	"strings"
+
+	"github.com/umputun/agterm-hub/app/config"
 )
 
 const errText = shownError("The text for the judge cannot be read")
@@ -19,10 +21,9 @@ type Settings struct {
 	JudgeGitLab  string // or same
 	Models       []string
 	JevKeyFile   string
-	// commands that start the agents, with their arguments
-	Claude []string
-	Codex  []string
-	Agy    []string
+	Claude       config.Account
+	Codex        string // the command that starts it
+	Agy          string
 }
 
 // model is the one a judge is set to, "" for its own default.
@@ -61,7 +62,7 @@ type bench struct {
 
 // judge is one for the items of a forge, with the login the user has there.
 func (b bench) judge(who, forge, login string) (*judge, error) {
-	command, ok := map[string][]string{judgeClaude: b.set.Claude, judgeCodex: b.set.Codex, judgeAgy: b.set.Agy}[who]
+	command, ok := map[string]config.Account{judgeClaude: b.set.Claude, judgeCodex: {Line: b.set.Codex}, judgeAgy: {Line: b.set.Agy}}[who]
 	if ok {
 		name, schema := textGitHub, verdictSchema
 		if forge == GitLab {

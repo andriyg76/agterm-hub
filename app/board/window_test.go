@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -18,6 +19,7 @@ import (
 	"github.com/umputun/agterm-hub/app/board/mocks"
 	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/forge"
+	"github.com/umputun/agterm-hub/app/hooks"
 	"github.com/umputun/agterm-hub/app/images"
 	"github.com/umputun/agterm-hub/app/screen"
 	"github.com/umputun/agterm-hub/app/sessions"
@@ -34,6 +36,9 @@ type bench struct {
 	app *agtermtest.App
 	set config.Settings
 	dir string
+
+	running context.Context // for what a test leaves running
+	stop    context.CancelFunc
 
 	hub     string // the session of the supervisor
 	project string // the checkout of app
@@ -56,17 +61,18 @@ type bench struct {
 	sums     *mocks.SummariesMock
 }
 
-// inWindow runs a test on a bench, after a first round.
+// inWindow runs a test on a bench of its own, after a first round and beside other tests. A test has one window.
 func inWindow(t *testing.T, test func(b *bench)) {
 	t.Helper()
+	t.Parallel()
 	// its goroutines wait on sockets, which would keep the clock of the bubble from moving on
 	app := agtermtest.Start(t)
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t, app)
 		b.round()
 		test(b)
+		b.stop() // rounds without an end would move the clock on for good
 		b.jobs.Wait()
-		b.pilot.jobs.Wait()
 	})
 }
 
@@ -77,6 +83,7 @@ func newBench(t *testing.T, app *agtermtest.App) *bench {
 	b := &bench{t: t, app: app, dir: dir, project: filepath.Join(dir, "app"), drawn: true,
 		logs: map[string]string{}, turns: map[string]*transcript.Turn{}, deaf: map[string]bool{}, asked: map[string]*transcript.Asked{},
 		prompts: map[string]screen.Prompt{}}
+	b.running, b.stop = context.WithCancel(t.Context())
 	require.NoError(t, os.MkdirAll(filepath.Join(b.project, ".git"), 0o700))
 	cfg, err := config.Load(filepath.Join(dir, "config"))
 	require.NoError(t, err)
@@ -117,6 +124,8 @@ func (b *bench) stub() {
 		CutOffFunc:   func(string, transcript.Turn, float64) bool { return false },
 		DeliverFunc:  func(pane string, _ bool) { b.rung = append(b.rung, pane) },
 		AskedFunc:    func(conversation string) *transcript.Asked { return b.asked[conversation] },
+		HeldFunc:     func(string) (hooks.Held, bool) { return hooks.Held{}, false },
+		DropFunc:     func(string) {},
 		CommandsFunc: func(string) []screen.Command { return nil },
 		StatusFunc:   func(string) string { return statusIdle },
 	}
@@ -239,9 +248,14 @@ func (b *bench) task(title string) store.Task {
 	return store.Task{}
 }
 
-// takes has the session of a task read its mail, and gives that.
+// takes has the session of a task read its mail, after the round that lets it out, and gives that.
 func (b *bench) takes(t store.Task) []string {
 	b.t.Helper()
+	mail, err := b.Store.Undelivered(b.ctx(), b.id)
+	require.NoError(b.t, err)
+	if slices.ContainsFunc(mail, func(m store.Message) bool { return m.Pane == t.Pane && !m.Out }) {
+		b.round()
+	}
 	d, err := b.Store.Claim(b.ctx(), store.Address{Session: t.Session, Pane: t.Pane, Conversation: t.Conversation})
 	require.NoError(b.t, err)
 	if d == nil {

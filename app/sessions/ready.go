@@ -22,7 +22,7 @@ const (
 )
 
 var (
-	composer = regexp.MustCompile(`(?m)^\s*❯`)
+	marked   = regexp.MustCompile(`(?m)^[ \t]*❯`)
 	notFound = regexp.MustCompile(`(?i)not found|unknown command|no such file`)
 )
 
@@ -82,7 +82,8 @@ func (w site) look(ctx context.Context, s *starting, node agterm.Session) (bool,
 	if strings.Contains(text, trusts) {
 		return false, w.ask(ctx, s)
 	}
-	if !composer.MatchString(text) {
+	// the picked row of a menu holds the caret in the column of an empty input box, but it is indented
+	if rows := marked.FindAllString(text, -1); len(rows) == 0 || rows[len(rows)-1] != "❯" {
 		return false, nil
 	}
 	column, err := w.Cursor(ctx, w.window, s.session, agterm.Left)
@@ -122,6 +123,9 @@ func (s *starting) missing(node agterm.Session, text string) error {
 		return nil
 	}
 	name := nameOf(s.command)
+	if name == "" {
+		return nil
+	}
 	for line := range strings.Lines(text) {
 		if strings.Contains(line, name) && notFound.MatchString(line) {
 			return fmt.Errorf("there is no command %s in your shell. Install Claude Code, or name the command that starts it in the settings of the hub", name)

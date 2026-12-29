@@ -173,7 +173,7 @@ func (e *env) post(text string) { e.postTo("C1", text) }
 
 func (e *env) postTo(conversation, text string) {
 	e.t.Helper()
-	_, err := e.record.Post(e.t.Context(), store.Message{Kind: store.MailJob, Text: text, Session: "S1", Pane: "P1", Conversation: conversation})
+	_, err := e.record.Post(e.t.Context(), store.Message{Kind: store.MailJob, Text: text, Session: "S1", Pane: "P1", Conversation: conversation, Out: true})
 	require.NoError(e.t, err)
 	e.Deliver("P1", false)
 }
@@ -313,4 +313,56 @@ func TestBroker_TheEndOfASessionEndsItsWaiter(t *testing.T) {
 	assert.Equal(t, Reply{}, l.reply())
 	assert.Empty(t, e.Log("P1"))
 	assert.Empty(t, e.Status("S1"))
+}
+
+func TestBroker_ALateEndOfASessionLeavesTheOneThatWentOn(t *testing.T) {
+	e := newEnv(t)
+	now := store.Now()
+	e.tell(event(Stop, now-9, nil))
+	e.tell(event(SessionStart, now-5, fields{"source": "resume"}))
+	e.tell(event(SessionEnd, now-6, fields{"reason": "prompt_input_exit"}))
+	assert.Equal(t, "/logs/C1.jsonl", e.Log("P1"))
+}
+
+func inP2(ev Event) Event {
+	ev.PaneID = "P2"
+	return ev
+}
+
+func TestBroker_AConversationIsInThePaneWhereItWentOn(t *testing.T) {
+	// regression: a pane that closed without a word hid the question of the one that went on, now and then
+	e := newEnv(t)
+	now := store.Now()
+	e.tell(event(Prompt, now-9, nil))
+	old := e.waits(now - 9)
+	defer old.Close()
+	resumed := inP2(event(SessionStart, now-5, fields{"source": "resume"}))
+	resumed.Session = "S2"
+	e.tell(resumed)
+	assert.Equal(t, Reply{}, old.reply())
+	e.tell(inP2(ask(Tool, now-4, oneQuestion, nil)))
+	e.tell(inP2(bash(Permission, now-3, "make", nil)))
+	e.tell(event(ToolDone, now-6, nil))
+	assert.Empty(t, e.Log("P1"), "that one was late")
+	assert.NotNil(t, e.Asked("C1"))
+	assert.Equal(t, []string{"make"}, e.commands())
+
+	e.tell(event(Prompt, now-2, nil))
+	assert.Equal(t, "/logs/C1.jsonl", e.Log("P1"), "it went back")
+	assert.Empty(t, e.Log("P2"))
+	assert.Nil(t, e.Asked("C1"))
+}
+
+func TestBroker_TheStatusIsThatOfTheNewestLeftPane(t *testing.T) {
+	// regression: a left pane that closed without a word gave the status of its session, now and then
+	now := store.Now()
+	for range 20 {
+		e := newEnv(t)
+		e.tell(event(Prompt, now-9, nil))
+		e.tell(inP2(event(Stop, now-5, fields{"session_id": "C2"})))
+		e.tell(event(ToolDone, now-6, nil))
+		require.Equal(t, statusCompleted, e.Status("S1"))
+		e.restart()
+		require.Equal(t, statusCompleted, e.Status("S1"))
+	}
 }

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
+	"runtime/debug"
 	"slices"
 	"time"
 
@@ -22,6 +22,21 @@ const (
 // ErrAway is an agterm that did not answer for too long.
 var ErrAway = errors.New("agterm did not answer for 5 minutes")
 
+// staleError is a round that could not read how the tasks stand, so the page keeps showing old rows.
+type staleError struct{ error }
+
+func (s staleError) Unwrap() error { return s.error }
+
+// brokenError is a panic. The other windows go on after it.
+type brokenError struct {
+	what  any
+	stack []byte
+}
+
+func (b *brokenError) Error() string { return fmt.Sprintf("it broke: %v", b.what) }
+
+func broken(what any) error { return &brokenError{what: what, stack: debug.Stack()} }
+
 // Run makes rounds until the context ends. It returns nil once the session of the hub is gone, which ends this window.
 func (w *Window) Run(ctx context.Context) error {
 	var failing time.Time
@@ -38,10 +53,18 @@ func (w *Window) Run(ctx context.Context) error {
 		case err == nil:
 			failing, with = time.Time{}, nil
 		default:
-			if with == nil || reflect.TypeOf(root(err)) != reflect.TypeOf(root(with)) {
+			if with == nil || err.Error() != with.Error() {
 				log.Printf("[WARN] a round failed in window %s: %v", w.id, err)
+				if b, ok := errors.AsType[*brokenError](err); ok {
+					log.Printf("[ERROR] %s", b.stack)
+				}
 			}
 			with = err
+			if stale := (staleError{}); !errors.As(err, &stale) {
+				// the rows are new, and what one task failed at is tried again
+				failing = time.Time{}
+				break
+			}
 			if failing.IsZero() {
 				failing = w.Now()
 			}
@@ -58,22 +81,32 @@ func (w *Window) Run(ctx context.Context) error {
 	}
 }
 
-func root(err error) error {
-	for {
-		next := errors.Unwrap(err)
-		if next == nil {
-			return err
-		}
-		err = next
-	}
-}
-
 // Round brings the board in line with the sessions once.
-func (w *Window) Round(ctx context.Context) error {
+func (w *Window) Round(ctx context.Context) (err error) {
 	w.busy.Lock()
 	defer w.busy.Unlock()
+	defer func() {
+		if what := recover(); what != nil {
+			err = staleError{broken(what)}
+		}
+	}()
 	return w.round(ctx)
 }
+
+// job runs what takes too long for a round.
+func (w *Window) job(do func()) {
+	w.jobs.Go(func() {
+		defer func() {
+			if what := recover(); what != nil {
+				log.Printf("[ERROR] a job of window %s broke: %v\n%s", w.id, what, debug.Stack())
+			}
+		}()
+		do()
+	})
+}
+
+// Wait returns once nothing is at work for this window. It is for after Run.
+func (w *Window) Wait() { w.jobs.Wait() }
 
 // again is a round right after something the user did. What fails in it is left to the next one.
 func (w *Window) again(ctx context.Context) {
@@ -89,26 +122,24 @@ func (w *Window) round(ctx context.Context) error {
 	// each read of the tree holds agterm's main thread, which draws all of its windows
 	owes, err := w.owes(ctx)
 	if err != nil {
-		return err
+		return staleError{err}
 	}
 	if owes {
 		l, e := w.read(ctx)
 		if e != nil {
-			return e
+			return staleError{e}
 		}
 		if l.sessions[w.Hub.Session] == nil {
 			return errNoHub
 		}
-		if e = errors.Join(w.openAssigned(ctx), w.deliver(ctx, l), w.closeAsks(ctx, l)); e != nil {
-			return e
-		}
+		err = errors.Join(w.openAssigned(ctx), w.deliver(ctx, l), w.closeAsks(ctx, l))
 	}
-	if err = w.refresh(ctx); err != nil {
-		return err
+	if e := w.refresh(ctx); e != nil {
+		return staleError{errors.Join(e, err)}
 	}
 	// the tree the rows were made from: the user can have opened a session since the round began
 	l := w.last.Load().look
-	err = errors.Join(w.surfaceUnheard(ctx, l), w.settleQuiet(ctx, l), w.keepPictures(ctx), w.recordTurns(ctx))
+	err = errors.Join(err, w.surfaceUnheard(ctx, l), w.settleQuiet(ctx, l), w.keepPictures(ctx), w.recordTurns(ctx))
 	w.settleReviews(ctx, l)
 	w.Center.BringBack(ctx, *l.sessions[w.Hub.Session])
 	err = errors.Join(err, w.tellSupervisor(ctx, l), w.closeDone(ctx, l))
@@ -157,12 +188,11 @@ func (w *Window) toOpen(t store.Task) bool {
 
 // recordTurns keeps the ends of turns that did not say where their tasks stand.
 func (w *Window) recordTurns(ctx context.Context) error {
+	errs := make([]error, 0, len(w.rows))
 	for _, r := range w.rows {
-		if err := w.recordTurn(ctx, r); err != nil {
-			return err
-		}
+		errs = append(errs, w.recordTurn(ctx, r))
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func (w *Window) recordTurn(ctx context.Context, r *Row) error {
@@ -182,37 +212,20 @@ func (w *Window) recordTurn(ctx context.Context, r *Row) error {
 // settleQuiet shows a task a flow added once it needs the user, and forgets one that ended without that.
 func (w *Window) settleQuiet(ctx context.Context, l *look) error {
 	var rows []*Row
+	var errs []error
 	changed := false
 	for _, r := range w.rows {
-		if !r.Quiet {
-			rows = append(rows, r)
-			continue
-		}
-		t, err := w.Store.Task(ctx, w.id, r.ID)
-		if err != nil {
-			return fmt.Errorf("read task %d: %w", r.ID, err)
-		}
-		switch {
-		case r.State == rowNeeds, r.State == store.StageStopped && !r.Again, len(r.Unsent) > 0:
-			no := false
-			if err := w.Store.ChangeTask(ctx, r.ID, store.Change{Quiet: &no}); err != nil {
-				return fmt.Errorf("show task %d: %w", r.ID, err)
-			}
-			shown := *r
-			shown.Quiet = false
-			r, changed = &shown, true
-		case r.Result > 0 || r.Again && w.left(t, l):
-			gone, err := w.Store.Forget(ctx, r.ID)
-			if err != nil {
-				return fmt.Errorf("forget task %d: %w", r.ID, err)
-			}
-			if gone {
-				w.forget(r)
-				changed = true
-				continue
+		now := r
+		if r.Quiet {
+			var err error
+			if now, err = w.settled(ctx, r, l); err != nil {
+				errs, now = append(errs, err), r
 			}
 		}
-		rows = append(rows, r)
+		if now != nil {
+			rows = append(rows, now)
+		}
+		changed = changed || now != r
 	}
 	if changed {
 		w.rows = rows
@@ -220,7 +233,35 @@ func (w *Window) settleQuiet(ctx context.Context, l *look) error {
 		next.rows = rows
 		w.last.Store(&next)
 	}
-	return nil
+	return errors.Join(errs...)
+}
+
+// settled is the row of a quiet task as it is from now on, nil for one that is forgotten.
+func (w *Window) settled(ctx context.Context, r *Row, l *look) (*Row, error) {
+	t, err := w.Store.Task(ctx, w.id, r.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read task %d: %w", r.ID, err)
+	}
+	switch {
+	case r.State == rowNeeds, r.State == store.StageStopped && !r.Again, len(r.Unsent) > 0:
+		no := false
+		if err := w.Store.ChangeTask(ctx, r.ID, store.Change{Quiet: &no}); err != nil {
+			return nil, fmt.Errorf("show task %d: %w", r.ID, err)
+		}
+		shown := *r
+		shown.Quiet = false
+		return &shown, nil
+	case r.Result > 0 || r.Again && w.left(t, l):
+		gone, err := w.Store.Forget(ctx, r.ID)
+		if err != nil {
+			return nil, fmt.Errorf("forget task %d: %w", r.ID, err)
+		}
+		if gone {
+			w.forget(r)
+			return nil, nil //nolint:nilnil // no row is what it comes to
+		}
+	}
+	return r, nil
 }
 
 // forget keeps which items a finished task had that is deleted now, until the lists of the forges were read again.

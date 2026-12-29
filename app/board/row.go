@@ -267,7 +267,7 @@ func (w *Window) row(ctx context.Context, t store.Task, l *look, lines []store.E
 		return r, nil
 	}
 	r.There = l.sessions[t.Session] != nil
-	w.hold(ctx, t.Session, l)
+	midway := w.hold(ctx, t.Session, l)
 	if t.Conversation == "" {
 		return w.startingRow(ctx, t, l, r, sending)
 	}
@@ -280,6 +280,7 @@ func (w *Window) row(ctx context.Context, t store.Task, l *look, lines []store.E
 		r.State, r.Again, r.Why, r.Line = store.StageStopped, true, whyUnstarted, handed.Reason
 		return r, nil
 	}
+	s.midway = midway
 	return w.liveRow(ctx, t, s, l, lines, r, sending)
 }
 
@@ -418,9 +419,10 @@ func waitedSince(r *Row, lines []store.Entry) float64 {
 	return lastOf(lines, func(e store.Entry) bool { return e.Kind == store.KindStage && e.Context == store.StageWaiting })
 }
 
-// lookForPrompt has a session count as blocked whose prompt is on the screen alone.
+// lookForPrompt has a session count as blocked whose prompt is on the screen alone, also beside another agent that waits
+// by its own status.
 func (w *Window) lookForPrompt(ctx context.Context, t store.Task, s found, turn transcript.Turn) {
-	if (s.Status != statusBlocked || s.StatusPane == left) && w.Dialogs.Unsaid(ctx, w.dialog(t, s, turn)) {
+	if s.midway != right && w.Dialogs.Unsaid(ctx, w.dialog(t, s, turn)) {
 		s.Status, s.StatusBlink, s.StatusPane = statusBlocked, false, left
 	}
 }
@@ -562,7 +564,10 @@ func (w *Window) waits(ctx context.Context, r *Row, t store.Task, s found, turn 
 		return true
 	}
 	if !asks {
-		w.Dialogs.LookClear(ctx, []screen.Pane{pane(w.id, s.Session, left), pane(w.id, s.Session, right)}, newestOf(w.Hooks.Commands(t.Conversation)))
+		for _, slot := range []string{left, right} {
+			at := w.promptIn(t, s.Session, slot)
+			w.Dialogs.LookClear(ctx, []screen.Pane{at.Pane}, newestOf(at.Commands))
+		}
 		return false
 	}
 	r.State, r.Need, r.Dialog, r.Line, r.Prompt = rowNeeds, 0, left, screen.PermissionLine, ""
@@ -585,9 +590,7 @@ func (w *Window) waits(ctx context.Context, r *Row, t store.Task, s found, turn 
 
 // askedRow has the row say what a prompt asks that the log does not tell for sure.
 func (w *Window) askedRow(ctx context.Context, t store.Task, s found, r *Row) {
-	look := w.lookAt(t, s.Session, r.Dialog, s.log)
-	look.Commands = w.Hooks.Commands(t.Conversation)
-	keys := w.Dialogs.Keys(ctx, look)
+	keys := w.Dialogs.Keys(ctx, w.promptIn(t, s.Session, r.Dialog))
 	if keys == nil {
 		return
 	}
@@ -595,6 +598,14 @@ func (w *Window) askedRow(ctx context.Context, t store.Task, s found, r *Row) {
 	if r.Dialog == left {
 		r.Line = keys.Line()
 	}
+}
+
+// promptIn is a pane that can show a prompt, with the log and the commands of the agent there.
+func (w *Window) promptIn(t store.Task, s *agterm.Session, slot string) screen.Look {
+	log := w.Hooks.Log(s.PaneID(slot))
+	res := w.lookAt(t, s, slot, log)
+	res.Commands = w.Hooks.Commands(stem(log))
+	return res
 }
 
 // singleBash is the one command a turn waits with, false when it cannot be told which call asks.

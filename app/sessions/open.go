@@ -68,7 +68,7 @@ func (s *Sessions) agents(ctx context.Context, own launchers, parent agterm.Sess
 		}
 		return res
 	}
-	res := agents{left: own.moded(s.withRoom(ctx, own, own.fresh(parent)).line), cwd: o.Project}
+	res := agents{left: own.moded(s.withRoom(ctx, own, own.fresh(parent)).Line), cwd: o.Project}
 	if s.p.Settings().PeerAgent {
 		res.right = own.peer(parent)
 	}

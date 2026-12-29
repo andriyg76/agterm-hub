@@ -2,6 +2,7 @@ package hooks
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,9 +32,11 @@ func (b *Broker) load() {
 		return
 	}
 	b.written = data
+	k.Panes = slices.DeleteFunc(k.Panes, func(p *pane) bool { return p == nil || p.ID == "" })
+	slices.SortFunc(k.Panes, func(x, y *pane) int { return cmp.Compare(y.known(), x.known()) })
 	for _, p := range k.Panes {
-		if p != nil && p.ID != "" && len(b.panes) < panesMax {
-			p.hands = make(chan struct{}, 1)
+		if len(b.panes) < panesMax && b.of(p.Conversation) == nil {
+			p.hands, p.seen = make(chan struct{}, 1), p.known()
 			b.panes[p.ID] = p
 		}
 	}

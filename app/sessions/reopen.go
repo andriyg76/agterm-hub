@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/umputun/agterm-hub/app/agterm"
+	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/store"
 	"github.com/umputun/agterm-hub/app/transcript"
 )
@@ -21,7 +22,7 @@ func (s *Sessions) Reopen(node agterm.Session, log string, task store.Task) (sto
 	if err != nil {
 		return store.Reopen{}, err
 	}
-	holds := func(l launcher) bool { return inside(filepath.Join(l.folder, "projects"), log) }
+	holds := func(l config.Account) bool { return inside(filepath.Join(l.Folder, "projects"), log) }
 	i := slices.IndexFunc(own.claude, holds)
 	if i < 0 || task.Conversation == "" || strings.TrimSuffix(filepath.Base(log), ".jsonl") != task.Conversation || !isFile(log) {
 		return store.Reopen{}, errNoLog
@@ -35,7 +36,7 @@ func (s *Sessions) Reopen(node agterm.Session, log string, task store.Task) (sto
 	if err != nil {
 		return store.Reopen{}, fmt.Errorf("find the folder of the conversation: %w", err)
 	}
-	return store.Reopen{Conversation: task.Conversation, Launcher: run.line, Peer: own.peer(node),
+	return store.Reopen{Conversation: task.Conversation, Launcher: run.Line, Peer: own.peer(node),
 		Cwd: transcript.Top(cmp.Or(cwd, node.Cwd, task.Project), task.Project)}, nil
 }
 

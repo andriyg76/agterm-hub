@@ -63,9 +63,7 @@ func TestWindow_HeadingOfATask(t *testing.T) {
 			{"one of another number", "PR #5", added("pr #55: A crash"), "PR #5: title of 5"},
 			{"words the user typed", "PR #5", []store.Entry{{Author: store.AuthorUser, Text: "pr #5: read it"}}, "PR #5: title of 5"},
 		} {
-			t.Run(tt.name, func(t *testing.T) {
-				assert.Equal(t, tt.want, b.headingOf(store.Task{Title: tt.title, Project: b.project}, tt.lines, "", false))
-			})
+			assert.Equal(t, tt.want, b.headingOf(store.Task{Title: tt.title, Project: b.project}, tt.lines, "", false), tt.name)
 		}
 	})
 }
@@ -110,9 +108,7 @@ func TestWindow_LinkOfATask(t *testing.T) {
 			{"a link alone names nothing", "/p/app", "Fix the hook", other, "", ""},
 			{"no repo", "/p/none", "PR 5", "", "", ""},
 		} {
-			t.Run(tt.name, func(t *testing.T) {
-				assert.Equal(t, tt.want, b.linkOf(b.ctx(), store.Task{Project: tt.project, Title: tt.title, PRs: tt.prs}, tt.typed))
-			})
+			assert.Equal(t, tt.want, b.linkOf(b.ctx(), store.Task{Project: tt.project, Title: tt.title, PRs: tt.prs}, tt.typed), tt.name)
 		}
 	})
 }

@@ -5,6 +5,7 @@ package hooks
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 )
 
 // what the hooks of the plugin are called
@@ -66,8 +67,19 @@ type payload struct {
 	Tool         string          `json:"tool_name"`
 	Call         string          `json:"tool_use_id"`
 	Input        json.RawMessage `json:"tool_input"`
-	// what still runs in the session as a turn ends
-	Background []json.RawMessage `json:"background_tasks"`
+	Interrupted  bool            `json:"is_interrupt"` // of a call that the user ended with Esc
+	Background   []task          `json:"background_tasks"`
+}
+
+// task is something that a session has in the background as a turn ends.
+type task struct {
+	Type   string `json:"type"`
+	Status string `json:"status"`
+}
+
+// works is whether the task is work of the session. A monitor only waits for something.
+func (t task) works() bool {
+	return t.Status == "running" && slices.Contains([]string{"subagent", "workflow", "shell"}, t.Type)
 }
 
 // read tells whether data is an object at all. A field of another type than here is as one that is missing.
@@ -101,16 +113,24 @@ const (
 	ends
 )
 
-// change goes by the event of Claude Code for a waiter, which starts with several of them.
-func (e Event) change(in payload) change {
-	hook := e.Hook
-	if hook == Wait {
-		hook = map[string]string{"SessionStart": SessionStart, "UserPromptSubmit": Prompt, "Stop": Stop}[in.Event]
+// cause is the hook itself, and for a waiter the one that Claude Code starts beside it.
+func (e Event) cause(in payload) string {
+	if e.Hook != Wait {
+		return e.Hook
 	}
-	switch hook {
+	return map[string]string{"SessionStart": SessionStart, "UserPromptSubmit": Prompt, "Stop": Stop}[in.Event]
+}
+
+func (e Event) change(in payload) change {
+	switch e.cause(in) {
 	case Prompt:
 		return begins
-	case Tool, ToolDone, ToolFailed, Permission:
+	case ToolFailed:
+		// the hook of an interrupt can come before that of the call it ended
+		if !in.Interrupted {
+			return runs
+		}
+	case Tool, ToolDone, Permission:
 		return runs
 	case Stop:
 		return ends

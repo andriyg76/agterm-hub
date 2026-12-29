@@ -146,6 +146,10 @@ func (b *Broker) learn(e Event, in payload) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := b.now()
+	if on := b.of(in.Conversation); on != nil && on.ID != e.PaneID && before(e.At, on.Since, now) {
+		// the conversation went on in another pane since
+		return false
+	}
 	p := b.panes[e.PaneID]
 	if p == nil {
 		if e.Hook == SessionEnd || in.Conversation == "" {
@@ -160,15 +164,16 @@ func (b *Broker) learn(e Event, in payload) bool {
 		return false
 	}
 	if e.Hook == SessionEnd {
-		b.end(p, in)
+		b.end(p, e, in)
 		return false
 	}
 	if !p.follows(e, in, now) {
 		return false
 	}
-	p.done(e, in)
+	b.only(p)
+	p.done(e, in, now)
 	if in.Agent != "" {
-		p.agents(e, in)
+		p.agents(e, in, now)
 	} else {
 		p.own(e, in, now)
 	}
@@ -177,9 +182,18 @@ func (b *Broker) learn(e Event, in payload) bool {
 	return true
 }
 
+// only drops the panes that a conversation has left without a word, as after a pause.
+func (b *Broker) only(p *pane) {
+	for _, other := range b.panes {
+		if other != p && other.Conversation == p.Conversation {
+			b.drop(other)
+		}
+	}
+}
+
 // end forgets a pane whose Claude is gone. After /clear and a resume another conversation starts there at once.
-func (b *Broker) end(p *pane, in payload) {
-	if in.Conversation != p.Conversation || in.Reason == "clear" || in.Reason == "resume" {
+func (b *Broker) end(p *pane, e Event, in payload) {
+	if in.Conversation != p.Conversation || in.Reason == "clear" || in.Reason == "resume" || p.late(e.At, b.now()) {
 		return
 	}
 	b.drop(p)
@@ -200,7 +214,7 @@ func (b *Broker) makeRoom() {
 		for _, p := range b.panes {
 			all = append(all, p)
 		}
-		b.drop(slices.MinFunc(all, func(x, y *pane) int { return cmp.Compare(max(x.Since, x.Turned), max(y.Since, y.Turned)) }))
+		b.drop(slices.MinFunc(all, func(x, y *pane) int { return cmp.Compare(x.known(), y.known()) }))
 	}
 }
 

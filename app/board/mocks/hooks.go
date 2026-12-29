@@ -6,6 +6,7 @@ package mocks
 import (
 	"sync"
 
+	"github.com/umputun/agterm-hub/app/hooks"
 	"github.com/umputun/agterm-hub/app/screen"
 	"github.com/umputun/agterm-hub/app/transcript"
 )
@@ -16,6 +17,9 @@ import (
 //
 //		// make and configure a mocked board.Hooks
 //		mockedHooks := &HooksMock{
+//			AnswerFunc: func(id string, answers map[string]string) error {
+//				panic("mock out the Answer method")
+//			},
 //			AskedFunc: func(conversation string) *transcript.Asked {
 //				panic("mock out the Asked method")
 //			},
@@ -27,6 +31,12 @@ import (
 //			},
 //			DeliverFunc: func(pane string, wake bool)  {
 //				panic("mock out the Deliver method")
+//			},
+//			DropFunc: func(id string)  {
+//				panic("mock out the Drop method")
+//			},
+//			HeldFunc: func(conversation string) (hooks.Held, bool) {
+//				panic("mock out the Held method")
 //			},
 //			ListensFunc: func(pane string) bool {
 //				panic("mock out the Listens method")
@@ -47,6 +57,9 @@ import (
 //
 //	}
 type HooksMock struct {
+	// AnswerFunc mocks the Answer method.
+	AnswerFunc func(id string, answers map[string]string) error
+
 	// AskedFunc mocks the Asked method.
 	AskedFunc func(conversation string) *transcript.Asked
 
@@ -58,6 +71,12 @@ type HooksMock struct {
 
 	// DeliverFunc mocks the Deliver method.
 	DeliverFunc func(pane string, wake bool)
+
+	// DropFunc mocks the Drop method.
+	DropFunc func(id string)
+
+	// HeldFunc mocks the Held method.
+	HeldFunc func(conversation string) (hooks.Held, bool)
 
 	// ListensFunc mocks the Listens method.
 	ListensFunc func(pane string) bool
@@ -73,6 +92,13 @@ type HooksMock struct {
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// Answer holds details about calls to the Answer method.
+		Answer []struct {
+			// ID is the id argument value.
+			ID string
+			// Answers is the answers argument value.
+			Answers map[string]string
+		}
 		// Asked holds details about calls to the Asked method.
 		Asked []struct {
 			// Conversation is the conversation argument value.
@@ -99,6 +125,16 @@ type HooksMock struct {
 			// Wake is the wake argument value.
 			Wake bool
 		}
+		// Drop holds details about calls to the Drop method.
+		Drop []struct {
+			// ID is the id argument value.
+			ID string
+		}
+		// Held holds details about calls to the Held method.
+		Held []struct {
+			// Conversation is the conversation argument value.
+			Conversation string
+		}
 		// Listens holds details about calls to the Listens method.
 		Listens []struct {
 			// Pane is the pane argument value.
@@ -122,14 +158,53 @@ type HooksMock struct {
 			Turn transcript.Turn
 		}
 	}
+	lockAnswer   sync.RWMutex
 	lockAsked    sync.RWMutex
 	lockCommands sync.RWMutex
 	lockCutOff   sync.RWMutex
 	lockDeliver  sync.RWMutex
+	lockDrop     sync.RWMutex
+	lockHeld     sync.RWMutex
 	lockListens  sync.RWMutex
 	lockLog      sync.RWMutex
 	lockStatus   sync.RWMutex
 	lockTakes    sync.RWMutex
+}
+
+// Answer calls AnswerFunc.
+func (mock *HooksMock) Answer(id string, answers map[string]string) error {
+	if mock.AnswerFunc == nil {
+		panic("HooksMock.AnswerFunc: method is nil but Hooks.Answer was just called")
+	}
+	callInfo := struct {
+		ID      string
+		Answers map[string]string
+	}{
+		ID:      id,
+		Answers: answers,
+	}
+	mock.lockAnswer.Lock()
+	mock.calls.Answer = append(mock.calls.Answer, callInfo)
+	mock.lockAnswer.Unlock()
+	return mock.AnswerFunc(id, answers)
+}
+
+// AnswerCalls gets all the calls that were made to Answer.
+// Check the length with:
+//
+//	len(mockedHooks.AnswerCalls())
+func (mock *HooksMock) AnswerCalls() []struct {
+	ID      string
+	Answers map[string]string
+} {
+	var calls []struct {
+		ID      string
+		Answers map[string]string
+	}
+	mock.lockAnswer.RLock()
+	calls = mock.calls.Answer
+	mock.lockAnswer.RUnlock()
+	return calls
 }
 
 // Asked calls AskedFunc.
@@ -269,6 +344,70 @@ func (mock *HooksMock) DeliverCalls() []struct {
 	mock.lockDeliver.RLock()
 	calls = mock.calls.Deliver
 	mock.lockDeliver.RUnlock()
+	return calls
+}
+
+// Drop calls DropFunc.
+func (mock *HooksMock) Drop(id string) {
+	if mock.DropFunc == nil {
+		panic("HooksMock.DropFunc: method is nil but Hooks.Drop was just called")
+	}
+	callInfo := struct {
+		ID string
+	}{
+		ID: id,
+	}
+	mock.lockDrop.Lock()
+	mock.calls.Drop = append(mock.calls.Drop, callInfo)
+	mock.lockDrop.Unlock()
+	mock.DropFunc(id)
+}
+
+// DropCalls gets all the calls that were made to Drop.
+// Check the length with:
+//
+//	len(mockedHooks.DropCalls())
+func (mock *HooksMock) DropCalls() []struct {
+	ID string
+} {
+	var calls []struct {
+		ID string
+	}
+	mock.lockDrop.RLock()
+	calls = mock.calls.Drop
+	mock.lockDrop.RUnlock()
+	return calls
+}
+
+// Held calls HeldFunc.
+func (mock *HooksMock) Held(conversation string) (hooks.Held, bool) {
+	if mock.HeldFunc == nil {
+		panic("HooksMock.HeldFunc: method is nil but Hooks.Held was just called")
+	}
+	callInfo := struct {
+		Conversation string
+	}{
+		Conversation: conversation,
+	}
+	mock.lockHeld.Lock()
+	mock.calls.Held = append(mock.calls.Held, callInfo)
+	mock.lockHeld.Unlock()
+	return mock.HeldFunc(conversation)
+}
+
+// HeldCalls gets all the calls that were made to Held.
+// Check the length with:
+//
+//	len(mockedHooks.HeldCalls())
+func (mock *HooksMock) HeldCalls() []struct {
+	Conversation string
+} {
+	var calls []struct {
+		Conversation string
+	}
+	mock.lockHeld.RLock()
+	calls = mock.calls.Held
+	mock.lockHeld.RUnlock()
 	return calls
 }
 

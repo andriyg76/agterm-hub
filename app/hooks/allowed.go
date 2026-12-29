@@ -19,7 +19,8 @@ func split(command string) (words []string, ok bool) {
 		return nil, false
 	}
 	var word strings.Builder
-	in := false // a word has begun, which can be empty in quotes
+	in := false     // a word has begun, which can be empty in quotes
+	quoted := false // a part of it is in quotes
 	for i := 0; i < len(command); i++ {
 		c := command[i]
 		switch {
@@ -28,7 +29,7 @@ func split(command string) (words []string, ok bool) {
 				words = append(words, word.String())
 			}
 			word.Reset()
-			in = false
+			in, quoted = false, false
 			continue
 		case c == '\'':
 			n := strings.IndexByte(command[i+1:], '\'')
@@ -37,6 +38,11 @@ func split(command string) (words []string, ok bool) {
 			}
 			word.WriteString(command[i+1 : i+1+n])
 			i += n + 1
+			// zsh can read '' inside single quotes as an apostrophe
+			if strings.HasPrefix(command[i+1:], "'") {
+				return nil, false
+			}
+			quoted = true
 		case c == '"':
 			text, n, closed := double(command[i+1:])
 			if !closed {
@@ -44,11 +50,12 @@ func split(command string) (words []string, ok bool) {
 			}
 			word.WriteString(text)
 			i += n
+			quoted = true
 		case c == '\\' && strings.HasPrefix(command[i+1:], "'"):
 			word.WriteByte('\'')
 			i++
-		// a = at the start of a word is a path of a command to zsh, and in the first one it sets a variable
-		case plain(c) || c == '=' && in && len(words) > 0:
+			quoted = true
+		case plain(c) || c == '=' && !quoted && takesValue(word.String()):
 			word.WriteByte(c)
 		default:
 			return nil, false
@@ -59,6 +66,12 @@ func split(command string) (words []string, ok bool) {
 		words = append(words, word.String())
 	}
 	return words, true
+}
+
+// takesValue is whether a = after the start of a word can only be that of a flag. In any other place it can set a variable,
+// or have zsh put the path of a command there.
+func takesValue(word string) bool {
+	return strings.HasPrefix(word, "-") && !strings.Contains(word, "=")
 }
 
 func plain(c byte) bool {

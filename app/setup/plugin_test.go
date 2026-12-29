@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,6 +67,23 @@ func TestSetup_PluginFiles(t *testing.T) {
 	assert.NotContains(t, plan[3].Text, "{{")
 }
 
+func TestSetup_PluginVersionAlwaysRises(t *testing.T) {
+	// regression: Claude Code keeps its old copy when changed files have a version it knows
+	d := newDesk(t)
+	d.install()
+	hooks := d.pluginPaths()[2][0]
+	for _, tt := range []struct {
+		now  int64
+		want string
+	}{{1_000_000, "1.0.1000001"}, {900_000, "1.0.1000002"}, {2_000_000, "1.0.2000000"}} {
+		d.now = time.Unix(tt.now, 0)
+		d.put(hooks, "changed")
+		d.install()
+		assert.Equal(t, tt.want, d.written())
+		assert.Equal(t, tt.want, d.claudes[""].version)
+	}
+}
+
 func TestSetup_HookIsSilentWithoutTheProgramAndKeepsItsCode(t *testing.T) {
 	d := newDesk(t)
 	run := func() ([]byte, error) {
@@ -86,6 +104,11 @@ func TestSetup_ConfigFolders(t *testing.T) {
 	d := newDesk(t)
 	d.settings.Claude = []string{"claude", "again", "own=~/.claude", "second=~/.claude-2", "third=/data/claude/", "other=~/.claude-2"}
 	assert.Equal(t, []string{"", filepath.Join(d.Home, ".claude-2"), "/data/claude"}, d.configs())
+
+	// regression: the value of an option or of a variable was taken for a config folder
+	d.settings.Claude = []string{"claude --model=x", "/opt/claude3 --effort=high = /srv/claude3", "FOO=1 claude2", "claude4=~",
+		"claude --settings=/etc/s.json"}
+	assert.Equal(t, []string{"", "/srv/claude3", d.Home}, d.configs())
 }
 
 func TestSetup_FindsClaude(t *testing.T) {
@@ -94,6 +117,8 @@ func TestSetup_FindsClaude(t *testing.T) {
 	assert.Equal(t, "/bin/claude", d.claude())
 	d.programs = []string{"claude-beta"}
 	assert.Equal(t, "/bin/claude-beta", d.claude())
+	d.settings.Claude, d.programs = []string{"FOO=1 claude2"}, []string{"FOO", "claude2"}
+	assert.Equal(t, "/bin/claude2", d.claude())
 	d.programs = nil
 	assert.Empty(t, d.claude())
 	path := filepath.Join(d.Home, ".local", "bin", "claude")
@@ -113,6 +138,8 @@ func TestSetup_PlanLeavesAClaudeItCannotServe(t *testing.T) {
 		{"an old claude", func(d *desk) { d.claudes[""].broken = true }, "did not say which plugins"},
 		{"no folder", func(d *desk) { d.settings.Claude = []string{"claude=/nowhere/at/all"} }, "is not there"},
 		{"another marketplace", func(d *desk) { d.claudes[""].market = "/somewhere/else" }, "/somewhere/else"},
+		// regression: Claude Code names no folder for this one, so setup took it for its own
+		{"another marketplace from a repo", func(d *desk) { d.claudes[""].market, d.claudes[""].source = "owner/app", "github" }, "from github"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -138,29 +138,20 @@ type Beginning struct {
 	Item  int64 // the item whose box the text was typed in, 0 for the box over the list
 	Words string
 	Brief string
-	// Same tells whether an unfinished task, with all the user wrote there, is that of the item. It runs inside a write,
-	// so it may only look at what is in memory
-	Same func(t Task, typed string) bool
+	There int64 // the task the item has, 0 for none
 }
 
 // Begin records a task started from an item and empties the box, and tells whether it is new. An item has one task at a
 // time: one that is there is given back, shown from now on, and the box stays as it is.
 func (s *Store) Begin(ctx context.Context, b Beginning) (task Task, isNew bool, err error) {
 	err = s.tx(ctx, "begin a task", func(c *conn) error {
-		window, there := b.Task.Window, []Task{}
-		c.all(&there, "SELECT * FROM tasks WHERE window = ? AND archived = 0 AND result = 0 AND stage != ? ORDER BY id DESC", window, StageHalted)
-		for _, t := range there {
-			var typed string
-			c.one(&typed, `SELECT coalesce(group_concat(text, ' ' ORDER BY id), '') FROM log
-				WHERE task = ? AND author = ? AND reason != ?`, t.ID, AuthorUser, ReasonOffered)
-			if b.Same(t, typed) {
-				t.Quiet = false
-				c.saveTask(t)
-				task, isNew = t, false
-				return nil
-			}
+		if t, ok := c.taskIn(b.Task.Window, b.There); ok && t.Archived == 0 && t.Result == 0 && t.Stage != StageHalted {
+			t.Quiet = false
+			c.saveTask(t)
+			task, isNew = t, false
+			return nil
 		}
-		if refused := c.empty(Box{Window: window, View: ViewAttention, Chat: b.Item}); refused != nil {
+		if refused := c.empty(Box{Window: b.Task.Window, View: ViewAttention, Chat: b.Item}); refused != nil {
 			return refused
 		}
 		task, isNew = c.addTask(b.Task), true

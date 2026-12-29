@@ -5,12 +5,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/umputun/agterm-hub/app/agterm"
 	"github.com/umputun/agterm-hub/app/agterm/agtermtest"
+	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/store"
 )
 
@@ -210,12 +213,20 @@ func TestCenter_RestoredPageOpensOnlyWhereNothingIsOpen(t *testing.T) {
 				want = append(want, "overlay.open left")
 			}
 			assert.Equal(t, want, r.acts())
-			assert.Equal(t, staleURL, c.stale)
+			assert.Empty(t, c.stale)
 			after, _ := r.app.Session(c.hub.Session)
 			after.Overlays, before.Overlays = nil, nil
 			assert.Equal(t, before, after)
 		})
 	}
+}
+
+func TestCenter_RestoredPageTakesThePlaceOfTheOneOfTheLastServer(t *testing.T) {
+	r := newRig(t)
+	c := r.center(func(s *agtermtest.Session) { s.Overlays = []agtermtest.Overlay{overlay(staleURL, "left")} })
+	c.Restore(t.Context())
+	assert.Equal(t, []string{"overlay.close left", "overlay.open left"}, r.acts())
+	assert.Equal(t, []string{pageURL}, r.pages(c))
 }
 
 func TestCenter_PageThatEndedOnAnotherDeviceComesBack(t *testing.T) {
@@ -279,6 +290,40 @@ func TestCenter_PageThatDidNotComeBackIsTriedAgain(t *testing.T) {
 	c.showing.Store(false)
 	c.BringBack(t.Context(), seen)
 	assert.Equal(t, []string{pageURL}, r.pages(c))
+}
+
+func TestCenter_RoundDoesNotWaitForTheOneWhoPlacesThePage(t *testing.T) {
+	// regression: it waited with the lock of its window, for minutes while Claude asked whether to trust its folder
+	r := newRig(t)
+	c := r.center(nil)
+	c.lend(true)
+	seen := r.node(t, c.hub.Session)
+	require.NoError(t, c.placing.enter(t.Context()))
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	c.BringBack(ctx, seen)
+	require.NoError(t, ctx.Err())
+	assert.Empty(t, r.pages(c))
+	c.placing.leave()
+	c.BringBack(t.Context(), seen)
+	assert.Equal(t, []string{pageURL}, r.pages(c))
+	assert.Empty(t, c.placing)
+}
+
+func TestCenter_PageStaysClosedOverATerminalThatDidNotStart(t *testing.T) {
+	// regression: the page covered a pane in which nothing ran
+	synctest.Test(t, func(t *testing.T) {
+		m, _ := still(agterm.Session{ID: "S"})
+		m.NotifyFunc = func(context.Context, agterm.Notice) error { return nil }
+		s := New(Params{Agterm: func(string) Agterm { return m }, Settings: func() config.Settings { return config.Settings{} }})
+		c := s.Center(store.Hub{Window: "W", Session: "S"}, pageURL, "")
+		began := time.Now()
+		c.Show(t.Context())
+		assert.Equal(t, paneWait, time.Since(began))
+		require.Len(t, m.NotifyCalls(), 1)
+		assert.Equal(t, "the terminal of the hub did not start within 10 seconds. Open the hub again", m.NotifyCalls()[0].N.Body)
+		assert.Empty(t, m.OpenOverlayCalls())
+	})
 }
 
 func TestCenter_RestoreThatFailsTellsNobody(t *testing.T) {

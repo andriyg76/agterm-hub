@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/umputun/agterm-hub/app/agterm"
+	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/screen"
 	"github.com/umputun/agterm-hub/app/store"
 	"github.com/umputun/agterm-hub/app/transcript"
@@ -71,21 +71,18 @@ func pane(window string, s *agterm.Session, slot string) screen.Pane {
 	return screen.Pane{Window: window, Session: s.ID, Slot: slot, ID: s.PaneID(slot)}
 }
 
-// assignment of a variable in front of a command
-var assigned = regexp.MustCompile(`^[A-Za-z_]\w*=`)
-
 // agent is what runs in a pane of a session, "" for anything but an agent.
 func (w *Window) agent(s *agterm.Session, slot string) screen.Agent {
 	set := w.Settings()
 	args := s.Program(slot)
 	if len(args) > 2 && args[1] == "-c" {
 		// what a script started: its command word counts, past what only prepares it
-		for word := range strings.FieldsSeq(args[2]) {
-			if base := filepath.Base(word); base != "env" && base != "exec" && !assigned.MatchString(word) {
-				args = []string{strings.Trim(word, `'"`)}
-				break
-			}
-		}
+		args = []string{command(args[2])}
+	}
+	accounts := set.Accounts("")
+	claudes := append(make([]string, 0, len(accounts)+2), "claude", command(set.SupervisorCommand))
+	for _, own := range accounts {
+		claudes = append(claudes, own.Name)
 	}
 	// a script that wraps an agent stands behind its shell
 	for _, arg := range args[:min(2, len(args))] {
@@ -95,8 +92,7 @@ func (w *Window) agent(s *agterm.Session, slot string) screen.Agent {
 		case base == "agy" || base == command(set.Agy):
 			return screen.Agy
 		default:
-			for _, own := range append([]string{"claude", set.SupervisorCommand}, set.Claude...) {
-				name := command(own)
+			for _, name := range claudes {
 				if name != "" && base == name {
 					return screen.Claude
 				}
@@ -106,17 +102,20 @@ func (w *Window) agent(s *agterm.Session, slot string) screen.Agent {
 			}
 		}
 	}
+	// only Claude Code runs the hooks of the hub, whatever the script is called that started it
+	if len(args) > 0 && s.Shell(slot) == "" && w.Hooks.Log(s.PaneID(slot)) != "" {
+		return screen.Claude
+	}
 	return ""
 }
 
-// command is the name of the program that a setting starts.
-func command(setting string) string {
-	words := strings.Fields(setting)
+// command is the name of the program that a line starts.
+func command(line string) string {
+	words := config.Command(line)
 	if len(words) == 0 {
 		return ""
 	}
-	name, _, _ := strings.Cut(words[0], "=")
-	return filepath.Base(name)
+	return filepath.Base(words[0])
 }
 
 // claude tells whether a session has a Claude in its left pane.
@@ -165,7 +164,8 @@ func runs(s *agterm.Session) bool { return len(s.ActivePanes) > 0 || s.Status ==
 // found is the session of a task whose conversation is still the one in its pane.
 type found struct {
 	*agterm.Session
-	log string
+	log    string
+	midway string // the pane whose prompt got a key and is still open
 }
 
 // live finds the session of a task, false once it is gone or on another conversation.
@@ -178,7 +178,7 @@ func (w *Window) live(t store.Task, l *look) (found, bool) {
 	if log == "" || stem(log) != t.Conversation {
 		return found{}, false
 	}
-	return found{s, log}, true
+	return found{Session: s, log: log}, true
 }
 
 // left tells whether the task's session is gone or its Claude is on another conversation. A pane without its program yet,
@@ -251,25 +251,43 @@ func screenTurn(log string, t transcript.Turn) screen.Turn {
 }
 
 // hold has a session count as blocked while the prompt that got a key is still open, since agterm drops that status with
-// the key.
-func (w *Window) hold(ctx context.Context, id string, l *look) {
+// the key. midway is the pane of that prompt, "" for none.
+func (w *Window) hold(ctx context.Context, id string, l *look) (midway string) {
 	s := l.sessions[id]
 	if s == nil {
-		return
+		return ""
 	}
 	if p, ok := w.Dialogs.Midway(ctx, []screen.Pane{pane(w.id, s, left), pane(w.id, s, right)}); ok {
 		s.Status, s.StatusBlink, s.StatusPane = statusBlocked, false, p.Slot
+		return p.Slot
 	}
+	return ""
 }
 
 // drawn is the turn without a question that is only in the log so far, which a check before its dialog can still refuse.
 // The words before it wait with it, since its card shows them.
 func (w *Window) drawn(ctx context.Context, t store.Task, s found, turn transcript.Turn) transcript.Turn {
-	if turn.Ask == nil || w.Dialogs.Drawn(ctx, w.dialog(t, s, turn)) {
+	held := w.holds(s.log, turn)
+	if turn.Ask == nil || held || w.Dialogs.Drawn(ctx, w.dialog(t, s, turn)) {
 		return turn
 	}
 	turn.Ask, turn.Said = nil, ""
 	return turn
+}
+
+// holds tells whether a hook holds the open question of a turn, whose dialog is there by then. One that is over is let
+// go, or its hook would hang on until the next event of the session.
+func (w *Window) holds(log string, turn transcript.Turn) bool {
+	h, ok := w.Hooks.Held(stem(log))
+	if !ok {
+		return false
+	}
+	if isOver(h, turn) {
+		w.Hooks.Drop(h.ID)
+		return false
+	}
+	_, open := openIn(h, turn)
+	return open
 }
 
 // asks tells whether a dialog waits in the task's Claude, by its status, its log or its screen.

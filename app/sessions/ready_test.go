@@ -65,6 +65,9 @@ func TestSite_ReadyWaitsForTheInputBox(t *testing.T) {
 			"the supervisor did not start with claude2 --effort low. Try that command in a terminal, then open the hub again"},
 		{"a question before its box", []pane{{runs: claude, screen: "❯ 1. Dark mode\n", column: 1}}, readyWait,
 			"the supervisor was not ready within 30 seconds. Look at what it asks in the session agterm-hub, then open the hub again"},
+		// regression: a menu whose picked row holds the caret where an empty box has it was covered by the page
+		{"a menu with the caret of its box", []pane{{runs: claude, screen: "❯ claude2\n Pick a theme\n ❯ 1. Dark\n   2. Light\n", column: 2}}, readyWait,
+			"the supervisor was not ready within 30 seconds. Look at what it asks in the session agterm-hub, then open the hub again"},
 		{"no such command", []pane{{screen: "$ "}, {after: time.Second, screen: "zsh: command not found: claude2\n$ "}}, time.Second,
 			"there is no command claude2 in your shell. Install Claude Code, or name the command that starts it in the settings of the hub"},
 		{"another command is missing", []pane{{screen: "zsh: command not found: motd\n$ "}, {after: time.Second, runs: claude, screen: box, column: 2}}, time.Second, ""},
@@ -86,6 +89,11 @@ func TestSite_ReadyWaitsForTheInputBox(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestStarting_NoCommandIsMissingWhenItsNameCannotBeRead(t *testing.T) {
+	s := starting{command: "claude 'x"}
+	require.NoError(t, s.missing(agterm.Session{LeftShell: "zsh"}, "zsh: command not found: motd\n"))
 }
 
 func TestSite_ReadyAsksTheUserToTrustTheFolder(t *testing.T) {

@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 	"time"
@@ -105,13 +106,16 @@ func (b *bench) aLine(e store.Entry) int64 {
 // aMails sends something to the session of a task, which it reads at once.
 func (b *bench) aMails(t store.Task, kind, text string) {
 	b.t.Helper()
-	m := store.Message{Kind: kind, Text: text, Session: t.Session, Pane: t.Pane, Conversation: t.Conversation}
-	if kind != store.MailAsk {
-		m.Task = &t.ID
+	if kind == store.MailAsk {
+		entry := b.aLine(store.Entry{Author: store.AuthorUser, Kind: store.KindText, Text: "how is it?", State: store.StateOpen})
+		to := store.Caller{Window: b.id, Session: t.Session, Pane: t.Pane, Conversation: t.Conversation}
+		_, err := b.Store.Ask(b.ctx(), store.Question{Entry: entry, Text: text, To: to, Mail: func(int64) string { return text }})
+		require.NoError(b.t, err)
+	} else {
+		_, err := b.Store.Post(b.ctx(), store.Message{Kind: kind, Text: text, Task: &t.ID, Session: t.Session, Pane: t.Pane, Conversation: t.Conversation})
+		require.NoError(b.t, err)
 	}
-	_, err := b.Store.Post(b.ctx(), m)
-	require.NoError(b.t, err)
-	b.takes(t)
+	require.Equal(b.t, []string{text}, b.takes(t))
 }
 
 // aJoins puts a session that is there on the page.
@@ -178,9 +182,7 @@ func TestWindow_AnAgentIsKnownByItsProgram(t *testing.T) {
 			{"codex", []string{"node", "/usr/local/bin/codex"}, screen.Codex},
 			{"agy", []string{"agy"}, screen.Agy},
 		} {
-			t.Run(tt.name, func(t *testing.T) {
-				assert.Equal(t, tt.want, b.agent(&agterm.Session{Foreground: tt.args}, left))
-			})
+			assert.Equal(t, tt.want, b.agent(&agterm.Session{Foreground: tt.args}, left), tt.name)
 		}
 	})
 }
@@ -281,4 +283,41 @@ func TestWindow_ASessionTheHubOpenedForAProjectComesAfterTheUsersOwn(t *testing.
 		}
 		assert.Equal(t, []string{b.home, last, shell}, got)
 	})
+}
+
+func TestWindow_AQuestionThatIsHeldWaitsAlsoWhenItsScreenCannotBeRead(t *testing.T) {
+	// it had no row until somebody could read its pane
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.drawn = false
+		h := cHeld(b, task, cQuestion("Which?", "a", "b"))
+		r := b.aRow(task)
+		assert.Equal(t, []any{rowNeeds, left, "Which?"}, []any{r.State, r.Dialog, r.Line})
+		h.Input = json.RawMessage(`{"questions":[{"question":"Another?"}]}`)
+		h.ID = "ask2"
+		assert.Equal(t, screen.PermissionLine, b.aRow(task).Line, "a check can still refuse this one")
+	})
+}
+
+func TestWindow_AHeldQuestionThatIsOverIsLetGoByTheRound(t *testing.T) {
+	t.Parallel()
+	// its hook hung on until somebody looked at the prompt
+	for name, end := range map[string]func(b *bench, turn *transcript.Turn){
+		"the turn ended":    func(b *bench, turn *transcript.Turn) { turn.State, turn.Ended = transcript.Ended, b.now() },
+		"it was closed":     func(b *bench, turn *transcript.Turn) { turn.State, turn.Ended = transcript.Stopped, b.now() },
+		"the next one runs": func(b *bench, turn *transcript.Turn) { turn.Started = b.now() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			inWindow(t, func(b *bench) {
+				task := b.task("fix the lexer")
+				cHeld(b, task, cQuestion("Which?", "a", "b"))
+				b.after(time.Second)
+				assert.Empty(t, b.hooks.DropCalls())
+				b.aTurn(task).Ask = nil
+				end(b, b.aTurn(task))
+				b.round()
+				assert.Len(t, b.hooks.DropCalls(), 1)
+			})
+		})
+	}
 }

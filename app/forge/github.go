@@ -104,8 +104,9 @@ func (g *gitHub) check(ctx context.Context) error {
 	for _, asked := range g.repos {
 		one, ok := found[asked]
 		if !ok {
-			watched = append(watched, asked)
-			if err := g.items.fail(ctx, report{Forge: GitHub, Repo: asked, Cwd: g.folder(asked)}, errNothing.Error()); err != nil {
+			name := g.called(last, found, asked)
+			watched = append(watched, name)
+			if err := g.items.fail(ctx, report{Forge: GitHub, Repo: name, Cwd: g.folder(asked)}, errNothing.Error()); err != nil {
 				return err
 			}
 			continue
@@ -126,6 +127,26 @@ func (g *gitHub) check(ctx context.Context) error {
 	return parallel(ctx, len(due), repoReaders, func(ctx context.Context, n int) error {
 		return g.read(ctx, due[n], stocks[due[n].Repo])
 	})
+}
+
+// called is the name the items of a repo without an answer are kept under, which is that of GitHub: it can be in another
+// spelling than the one asked for, or a new one, which only the checkout still leads to.
+func (g *gitHub) called(last map[string]report, found map[string]stock, asked string) string {
+	names, cwd := sorted(last), g.folder(asked)
+	if i := slices.IndexFunc(names, func(name string) bool { return strings.EqualFold(name, asked) }); i >= 0 {
+		return names[i]
+	}
+	if cwd == "" {
+		return asked
+	}
+	for _, name := range names {
+		// one that GitHub did answer for is another repo, which this checkout belonged to before
+		answered := slices.ContainsFunc(sorted(found), func(one string) bool { return found[one].Name == name })
+		if last[name].Cwd == cwd && !answered {
+			return name
+		}
+	}
+	return asked
 }
 
 func (r report) due(read report) bool {
@@ -325,16 +346,13 @@ func weigh(ctx context.Context, j *judge, repo string, c candidate) (said *verdi
 	if err != nil {
 		return nil, nil, err
 	}
-	if res.JSON == nil {
+	// an earlier answer does not know what was written since, which can ask something
+	if res.JSON == nil || res.Failed != nil && !res.Same {
 		return nil, res.Failed, nil
 	}
 	own, err := verdictOn(c, res.JSON)
 	if err != nil {
 		return nil, nil, err
-	}
-	// what came in since an item was dropped can ask something
-	if res.Failed != nil && !res.Same && own.Verdict == "drop" {
-		return nil, res.Failed, nil
 	}
 	return &own, res.Failed, nil
 }

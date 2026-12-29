@@ -120,6 +120,26 @@ func readSheet(text string) (sheet, error) {
 	return res, nil
 }
 
+// CheckText says what is wrong with a text of the user for a judge, named as in config. Other names pass.
+func CheckText(name, text string) error {
+	switch name {
+	case textGitHub, textGitLab:
+		_, err := filled(text, struct{ Login string }{"someone"})
+		return err
+	case textJev:
+		s, err := readSheet(text)
+		if err != nil {
+			return err
+		}
+		for _, one := range sorted(s.Questions) {
+			if _, err = s.put(one, blanks{}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // blanks are the values of a question.
 type blanks struct{ Entry, After, By string }
 

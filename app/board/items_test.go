@@ -108,6 +108,37 @@ func TestWindow_ItemGetsOneTaskAndNoTextIsLost(t *testing.T) {
 	})
 }
 
+// the checkouts without an origin were read again inside the write
+func TestWindow_NoCheckoutIsReadWhileTheTaskOfAnItemIsWritten(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		b.bItems(b.bPR(5, "5"))
+		b.task("Look at app PR 5")
+		asked := 0
+		b.items.AddressFunc = func(ctx context.Context, _ string) string {
+			asked++
+			short, cancel := context.WithTimeout(ctx, time.Second)
+			defer cancel()
+			assert.NoError(t, b.Store.ChangeTask(short, 1, store.Change{}), "the record is free")
+			return ""
+		}
+		require.NoError(t, b.Begin(b.ctx(), 5, "", 0))
+		assert.Positive(t, asked)
+		tasks, err := b.Store.Tasks(b.ctx(), b.id)
+		require.NoError(t, err)
+		assert.Len(t, tasks, 2)
+	})
+}
+
+func TestWindow_LinkInTheWordsOfATaskNamesItsItem(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		b.bItems(b.bPR(5, "5"))
+		b.items.AddressFunc = func(context.Context, string) string { return "" }
+		task := b.task("Look at PR 5")
+		require.NoError(t, b.bSend(b.bDraft(task.ID, "I mean https://github.com/owner/app/pull/5")))
+		require.ErrorIs(t, b.Begin(b.ctx(), 5, "merge it", 0), errHasTask)
+	})
+}
+
 func TestWindow_PickedItemsStartEachOnItsOwn(t *testing.T) {
 	inWindow(t, func(b *bench) {
 		b.bItems(b.bPR(5, "5"), b.bPR(6, "6"), b.bPR(7, "7"))

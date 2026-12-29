@@ -1,10 +1,12 @@
 package hooks
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -170,4 +172,49 @@ func TestBroker_WhatIsNoQuestionOfTheSessionIsNotHeld(t *testing.T) {
 	} {
 		assert.Equal(t, Reply{}, e.tell(ev), name)
 	}
+}
+
+func TestBroker_AQuestionThatEndedBeforeItWasHeldIsNotHeld(t *testing.T) {
+	// regression: the end of a question between the two locks left a hook that held it for days
+	now := store.Now()
+	for _, over := range []Event{ask(ToolDone, now-1, oneQuestion, nil), event(Stop, now-1, nil), event(SessionEnd, now-1, nil)} {
+		t.Run(over.Hook, func(t *testing.T) {
+			e := newEnv(t)
+			ev := ask(Permission, now-2, oneQuestion, nil)
+			in, ok := read(ev.Payload)
+			require.True(t, ok)
+			require.True(t, e.learn(ev, in))
+			e.tell(over)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			reply, _ := e.hold(ctx, ev, in)
+			assert.Equal(t, Reply{}, reply)
+			assert.NoError(t, ctx.Err())
+		})
+	}
+}
+
+func TestBroker_AnOlderQuestionDoesNotReplaceTheHeldOne(t *testing.T) {
+	e := newEnv(t)
+	now := store.Now()
+	l := e.open(ask(Permission, now-1, twoQuestions, nil))
+	defer l.Close()
+	id := e.held().ID
+	assert.Equal(t, Reply{}, e.tell(ask(Permission, now-2, oneQuestion, nil)))
+	assert.Equal(t, id, e.held().ID)
+}
+
+func TestBroker_AClockSetBackDoesNotKeepAQuestionForGood(t *testing.T) {
+	// regression: a held question from before the clock was set back never ended
+	e := newEnv(t)
+	now := store.Now()
+	e.tell(ask(Tool, now+3600, oneQuestion, nil))
+	l := e.open(ask(Permission, now+3600, oneQuestion, nil))
+	defer l.Close()
+	e.held()
+	e.tell(ask(ToolDone, now, oneQuestion, nil))
+	assert.Equal(t, Reply{}, l.reply())
+	assert.Nil(t, e.Asked("C1"))
+	e.tell(ask(Tool, now, oneQuestion, nil))
+	assert.NotNil(t, e.Asked("C1"))
 }

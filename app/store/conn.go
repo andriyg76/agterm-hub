@@ -139,8 +139,8 @@ const saveTask = `UPDATE tasks SET session = :session, pane = :pane, conversatio
 // saveTask writes a task that was read in this transaction.
 func (c *conn) saveTask(t Task) { c.put(saveTask, t) }
 
-const addMessage = `INSERT INTO messages (id, machine, task, kind, text, session, pane, conversation, created, delivered, routes, brief, log, need)
-	VALUES (:id, :machine, :task, :kind, :text, :session, :pane, :conversation, :created, :delivered, :routes, :brief, :log, :need)`
+const addMessage = `INSERT INTO messages (id, machine, task, kind, text, session, pane, conversation, created, delivered, routes, brief, log, need, out)
+	VALUES (:id, :machine, :task, :kind, :text, :session, :pane, :conversation, :created, :delivered, :routes, :brief, :log, :need, :out)`
 
 // addMessage writes a message that waits from now on and returns its new id.
 func (c *conn) addMessage(m Message) string {

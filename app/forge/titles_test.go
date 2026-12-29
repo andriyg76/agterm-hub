@@ -40,6 +40,7 @@ func TestTitles_EachForgeIsAskedInItsOwnWay(t *testing.T) {
 		{"git.example.com/a/b/c", "git.example.com/a/b", "ticket", "glab api --hostname git.example.com projects/a%2Fb/issues/7"},
 		{"github.com/owner/app", "", "issue", "gh api repos/owner/app/issues/7"},
 		{"github.com/owner/app", "other.example.com/a/b", "issue", ""},
+		{"github.com/owner/app", "github.com/../user", "issue", ""},
 		{"", "", "issue", ""},
 	} {
 		asked := ""

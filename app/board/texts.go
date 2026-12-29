@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"strings"
 
+	log "github.com/go-pkgz/lgr"
+
 	"github.com/umputun/agterm-hub/app/store"
+	"github.com/umputun/agterm-hub/app/words"
 )
 
 const (
@@ -161,7 +164,7 @@ func (w *Window) replyMoved(ctx context.Context, t store.Task, req Send) error {
 		return errMovedOn
 	}
 	about := fmt.Sprintf("It follows task %d, %s in %s, which is not done: another session took it over. The one that had it said:\n%s",
-		t.ID, t.Title, t.Project, quoted(t.Line))
+		t.ID, t.Title, t.Project, words.Quoted(t.Line))
 	_, err := w.toSupervisor(ctx, store.Entry{View: store.ViewTasks, Text: req.Text, Context: about, Pilot: req.Pilot}, req.Draft)
 	return err
 }
@@ -182,19 +185,19 @@ func (w *Window) replyClosed(ctx context.Context, t store.Task, d store.Draft) e
 		return errNewAsk
 	}
 	about := fmt.Sprintf("It was typed with task %d, %s in %s, open, which is finished and whose session has closed. Its result:\n%s\n\nThe words:",
-		t.ID, t.Title, t.Project, quoted(shorten(t.Line, reportShown)))
+		t.ID, t.Title, t.Project, words.Quoted(shorten(t.Line, reportShown)))
 	_, err = w.toSupervisor(ctx, store.Entry{View: store.ViewTasks, Text: d.Text, Context: about}, d)
 	return err
 }
 
 // shorten puts a text on one line and cuts it between two words.
 func shorten(s string, size int) string {
-	words := strings.Fields(s)
+	all := strings.Fields(s)
 	res := ""
-	for i, word := range words {
+	for i, word := range all {
 		next := strings.TrimSpace(res + " " + word)
 		room := size
-		if i < len(words)-1 {
+		if i < len(all)-1 {
 			room -= len(" ...")
 		}
 		if len([]rune(next)) > room {
@@ -272,6 +275,8 @@ func (w *Window) SaveDraft(ctx context.Context, d store.Draft) error {
 		return fmt.Errorf("read the unsent text: %w", err)
 	}
 	return w.tidied(ctx, before.Text, d.Text, func() error {
+		// the task of the box can be ending, which an unsent text would stop half way
+		defer w.holdDrafts()()
 		if err := w.Store.SaveDraft(ctx, d); err != nil {
 			return fmt.Errorf("keep the unsent text: %w", err)
 		}
@@ -299,7 +304,8 @@ func (w *Window) tidied(ctx context.Context, before, after string, write func() 
 		return fmt.Errorf("read the texts: %w", err)
 	}
 	if err := w.Images.Tidy(had, has); err != nil {
-		return fmt.Errorf("delete the pictures of no text: %w", err)
+		// the write is done, and must not be reported as failed
+		log.Printf("[WARN] pictures of no text are left: %v", err)
 	}
 	return nil
 }

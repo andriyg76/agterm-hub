@@ -78,12 +78,10 @@ func TestStore_ASessionOpenedForATaskGetsItsFirstMessage(t *testing.T) {
 	require.ErrorIs(t, e.ChangeTask(e.ctx(), 99, Change{}), ErrNotFound)
 }
 
-func (e *env) begin(item int64, same bool) (Task, bool) {
+func (e *env) begin(item, there int64) (Task, bool) {
 	e.t.Helper()
 	task, isNew, err := e.Begin(e.ctx(), Beginning{Task: Task{Window: "W1", Project: "/p/app", Title: "Review app PR 5"}, Item: item,
-		Words: "/rr LINK", Brief: "the hook", Same: func(task Task, typed string) bool {
-			return same && task.Title == "Review app PR 5" && typed == "/rr LINK"
-		}})
+		Words: "/rr LINK", Brief: "the hook", There: there})
 	require.NoError(e.t, err)
 	return task, isNew
 }
@@ -97,7 +95,7 @@ func TestStore_ATaskFromAnItemBeginsWithItsWordsAndEmptiesTheBoxOfThatItemAlone(
 			e.save(d)
 		}
 		e.save(Draft{Window: "W1", View: ViewAttention, Text: "d", Chat: item})
-		task, isNew := e.begin(item, true)
+		task, isNew := e.begin(item, 0)
 		assert.True(t, isNew)
 		assert.Nil(t, task.Assignment)
 		assert.Empty(t, e.draft(Box{View: ViewAttention, Chat: item}).Text)
@@ -111,28 +109,28 @@ func TestStore_ATaskFromAnItemBeginsWithItsWordsAndEmptiesTheBoxOfThatItemAlone(
 
 func TestStore_AnItemHasOneUnfinishedTask(t *testing.T) {
 	e := newEnv(t)
-	first, _ := e.begin(1, true)
+	first, _ := e.begin(1, 0)
 	e.do(e.ChangeTask(e.ctx(), first.ID, Change{Quiet: new(true)}))
 	e.save(Draft{Window: "W1", View: ViewAttention, Text: "and the tests", Chat: 1})
-	there, isNew := e.begin(1, true)
+	there, isNew := e.begin(1, first.ID)
 	assert.False(t, isNew)
 	assert.Equal(t, first.ID, there.ID)
 	assert.False(t, e.task(first.ID).Quiet)
 	assert.Equal(t, "and the tests", e.draft(Box{View: ViewAttention, Chat: 1}).Text)
 
 	e.do(e.ChangeTask(e.ctx(), first.ID, Change{Stage: new(StageHalted)}))
-	second, isNew := e.begin(1, true)
+	second, isNew := e.begin(1, first.ID)
 	assert.True(t, isNew)
 	require.True(t, e.file(second.ID))
-	_, isNew = e.begin(1, true)
+	_, isNew = e.begin(1, second.ID)
 	assert.True(t, isNew)
-	_, isNew = e.begin(1, false)
+	_, isNew = e.begin(1, 99)
 	assert.True(t, isNew)
 }
 
 func TestStore_ATaskFromAnItemStartsAgainWithItsWordsAndItsBrief(t *testing.T) {
 	e := newEnv(t)
-	task, _ := e.begin(1, true)
+	task, _ := e.begin(1, 0)
 	e.do(e.Unopened(e.ctx(), task.ID, "no session"))
 	now := e.task(task.ID)
 	assert.Equal(t, [2]string{StageStopped, "no session"}, [2]string{now.Stage, now.Line})

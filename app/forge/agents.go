@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
+	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/forge/program"
 )
 
@@ -20,7 +20,7 @@ const agentLimit = 3 * time.Minute
 type agent struct {
 	run     Runner
 	name    string
-	command []string
+	command config.Account
 	model   string // "" for its default
 	prompt  string
 	schema  string
@@ -31,7 +31,7 @@ func (a agent) goesBy() string {
 }
 
 func (a agent) ask(ctx context.Context, payload []byte) (json.RawMessage, error) {
-	if len(a.command) == 0 {
+	if a.command.Line == "" {
 		return nil, fmt.Errorf("no command is set for %s", a.name)
 	}
 	// it lists all files of the folder it starts in, which for the shared temporary one takes seconds
@@ -52,7 +52,7 @@ func (a agent) ask(ctx context.Context, payload []byte) (json.RawMessage, error)
 	if err != nil {
 		return nil, err
 	}
-	out, err := a.run.Run(ctx, program.Command{Args: append(slices.Clone(a.command), args...), Dir: folder, Input: input, Limit: agentLimit, Own: true})
+	out, err := a.run.Run(ctx, program.Command{Model: a.command, Args: args, Dir: folder, Input: input, Limit: agentLimit})
 	if err != nil {
 		return nil, fmt.Errorf("run %s: %w", a.name, err)
 	}

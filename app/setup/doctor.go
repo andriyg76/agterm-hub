@@ -136,8 +136,11 @@ func (s *Setup) checkConfig(ctx context.Context, claude, config string) []Check 
 	return append(res, warn(title, "not installed", do))
 }
 
-// loggedIn is not known when this Claude Code has no such command.
+// loggedIn is not known when this Claude Code has no such command, nor without the folder, which the question would make.
 func (s *Setup) loggedIn(ctx context.Context, claude, config string) (in, known bool) {
+	if !isFolder(s.configPath(config)) {
+		return false, false
+	}
 	// it ends with an error when nobody is, and says so all the same
 	out, _ := s.run(ctx, Command{Program: claude, ConfigDir: config, Args: []string{"auth", "status", "--json"}})
 	var status struct {

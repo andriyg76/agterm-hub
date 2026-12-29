@@ -83,11 +83,14 @@ func (c *Center) place(ctx context.Context) error {
 	}
 	defer c.placing.leave()
 	// a new pane first reports neither a program nor a shell
-	node, _, err := c.w.until(ctx, c.hub.Session, func(n agterm.Session) bool {
+	node, started, err := c.w.until(ctx, c.hub.Session, func(n agterm.Session) bool {
 		return len(n.Program(agterm.Left)) > 0 || n.Shell(agterm.Left) != ""
 	})
 	if err != nil {
 		return err
+	}
+	if !started {
+		return fmt.Errorf("the terminal of the hub did not start within %.0f seconds. Open the hub again", paneWait.Seconds())
 	}
 	err = c.closeStale(ctx, node)
 	if err != nil {
@@ -203,10 +206,14 @@ func (c *Center) isLent() bool {
 	return c.lent
 }
 
-// Restore opens the page after a launch of agterm, unless something is open there, and leaves the rest of the session as
-// it is.
+// Restore opens the page after a launch of agterm or a start of the server, unless something is open there, and leaves the
+// rest of the session as it is.
 func (c *Center) Restore(ctx context.Context) {
-	if err := c.restore(ctx); err != nil {
+	c.missed(c.restore(ctx))
+}
+
+func (c *Center) missed(err error) {
+	if err != nil {
 		log.Printf("[WARN] the page of window %s did not come back: %v", c.w.window, err)
 	}
 }
@@ -216,6 +223,20 @@ func (c *Center) restore(ctx context.Context) error {
 		return err
 	}
 	defer c.placing.leave()
+	node, ok, err := c.w.find(ctx, c.hub.Session)
+	if err != nil {
+		return err
+	}
+	if ok {
+		if err = c.closeStale(ctx, node); err != nil {
+			return err
+		}
+	}
+	return c.reopen(ctx)
+}
+
+// reopen opens the page where nothing is open. It is for the one who has its turn at placing it.
+func (c *Center) reopen(ctx context.Context) error {
 	node, ok, err := c.w.find(ctx, c.hub.Session)
 	if err != nil {
 		return err
@@ -236,14 +257,17 @@ func (c *Center) vacant(node agterm.Session) bool {
 }
 
 // BringBack opens the page here again once it ended on another device that showed it, or once a review that lay in its
-// place went home. One that the user closed on this Mac stays closed. The node is that of the hub in this round.
+// place went home. One that the user closed on this Mac stays closed. The node is that of the hub in this round, which
+// must not wait: while somebody else places the page, that can take until the user answers a question of Claude, this
+// does nothing, and the next round tries again.
 func (c *Center) BringBack(ctx context.Context, node agterm.Session) {
 	if i := slices.IndexFunc(node.Pages, c.own); i >= 0 {
 		c.lend(node.Pages[i].Remote)
 		return
 	}
-	// Show puts it there itself and can hold its turn for minutes
-	if c.isLent() && !c.Showing() && c.vacant(node) {
-		c.Restore(ctx)
+	if !c.isLent() || c.Showing() || !c.vacant(node) || !c.placing.try() {
+		return
 	}
+	defer c.placing.leave()
+	c.missed(c.reopen(ctx))
 }

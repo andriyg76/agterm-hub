@@ -33,16 +33,14 @@ func TestRecords_FindsTasks(t *testing.T) {
 			{"what a session said at work", "remark", nil},
 		}
 		for _, tc := range tests {
-			t.Run(tc.name, func(t *testing.T) {
-				said, err := r.Tasks(b.ctx(), tc.asked)
-				require.NoError(t, err)
-				for _, title := range []string{"fix the lexer", "Review app PR 5"} {
-					assert.Equal(t, strings.Contains(strings.Join(tc.finds, "\n"), title), strings.Contains(said, ": "+title+"\n"), said)
-				}
-				if tc.finds == nil {
-					assert.Contains(t, said, "No task fits")
-				}
-			})
+			said, err := r.Tasks(b.ctx(), tc.asked)
+			require.NoError(t, err, tc.name)
+			for _, title := range []string{"fix the lexer", "Review app PR 5"} {
+				assert.Equal(t, strings.Contains(strings.Join(tc.finds, "\n"), title), strings.Contains(said, ": "+title+"\n"), "%s: %s", tc.name, said)
+			}
+			if tc.finds == nil {
+				assert.Contains(t, said, "No task fits", tc.name)
+			}
 		}
 		said, err := r.Tasks(b.ctx(), "lexer")
 		require.NoError(t, err)

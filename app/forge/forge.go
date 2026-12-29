@@ -38,6 +38,13 @@ const (
 
 var repoName = regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
 
+// isRepo tells whether a text is owner/name at GitHub. A stranger can have written it, and in a path of the API dots
+// alone would lead out of the repos.
+func isRepo(text string) bool {
+	owner, name, _ := strings.Cut(text, "/")
+	return repoName.MatchString(text) && strings.Trim(owner, ".") != "" && strings.Trim(name, ".") != ""
+}
+
 // Options are what a Manager works with.
 type Options struct {
 	Database string // of the lists, a file of its own
@@ -76,7 +83,8 @@ type Manager struct {
 	mu        sync.Mutex
 	set       Settings
 	windows   map[string]*window
-	addresses map[string]string // of the checkouts that have one
+	addresses map[string]string    // of the checkouts that have one
+	homeless  map[string]time.Time // when a checkout without an origin was last looked at
 	clocks    map[string]*clock
 	naming    bool
 }
@@ -111,7 +119,7 @@ func New(ctx context.Context, opts Options) (*Manager, error) {
 		return nil, err
 	}
 	m := &Manager{opts: opts, items: db, now: time.Now, agents: make(chan struct{}, agentsAtOnce), jevs: make(chan struct{}, jevAtOnce), set: opts.Settings,
-		windows: map[string]*window{}, addresses: map[string]string{}, clocks: map[string]*clock{GitHub: {}, GitLab: {}}}
+		windows: map[string]*window{}, addresses: map[string]string{}, homeless: map[string]time.Time{}, clocks: map[string]*clock{GitHub: {}, GitLab: {}}}
 	m.ctx, m.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	m.titles = &titles{run: opts.Run, client: opts.Client, hosts: m.hosts, address: m.Address, now: func() time.Time { return m.now() },
 		known: map[Named]string{}, wait: map[Named]time.Duration{}, again: map[Named]time.Time{}}
@@ -199,18 +207,24 @@ func (m *Manager) Address(ctx context.Context, folder string) string {
 		return ""
 	}
 	m.mu.Lock()
-	known := m.addresses[checkout]
+	known, looked := m.addresses[checkout], m.homeless[checkout]
 	m.mu.Unlock()
-	if known != "" {
+	if known != "" || m.now().Before(looked.Add(settleAgain)) {
 		return known
 	}
 	address := Address(origin(ctx, m.opts.Run, checkout))
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if address != "" {
-		m.mu.Lock()
 		m.addresses[checkout] = address
-		m.mu.Unlock()
+		delete(m.homeless, checkout)
+		return address
 	}
-	return address
+	// a caller that gave up says nothing about the checkout
+	if ctx.Err() == nil {
+		m.homeless[checkout] = m.now()
+	}
+	return ""
 }
 
 // Title is the title an item has at its forge, "" until it was read. Those of older tasks are read after all others.
@@ -361,7 +375,7 @@ func (m *Manager) github() *gitHub {
 		}
 	}
 	for _, repo := range repos {
-		if !repoName.MatchString(repo) {
+		if !isRepo(repo) {
 			log.Printf("[WARN] %q is no repo at GitHub", repo)
 			continue
 		}
@@ -623,7 +637,7 @@ func (m *Manager) Details(ctx context.Context, id int64) (Details, error) {
 	if err != nil {
 		return Details{}, err
 	}
-	res := Details{ID: one.ID, Changed: one.Changed, URL: one.URL, More: one.More, Pictures: sorted(copies)}
+	res := Details{ID: one.ID, Changed: one.Changed, URL: one.URL, More: one.More, Pictures: append([]string{}, sorted(copies)...)}
 	if one.Thread != "" {
 		if err = json.Unmarshal([]byte(one.Thread), &res.Thread); err != nil {
 			return Details{}, fmt.Errorf("read a thread: %w", err)

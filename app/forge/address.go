@@ -21,6 +21,15 @@ func Address(origin string) string {
 	return originParts.ReplaceAllString(origin, "$1$2/$3")
 }
 
+// Origin is the Address of the checkout that holds a folder, for one look without a Manager.
+func Origin(ctx context.Context, run Runner, folder string) string {
+	checkout := Checkout(folder)
+	if checkout == "" {
+		return ""
+	}
+	return Address(origin(ctx, run, checkout))
+}
+
 // Checkout is the main checkout that holds a folder, also from one of its worktrees, and "" outside of git.
 func Checkout(folder string) string {
 	for at := filepath.Clean(folder); ; at = filepath.Dir(at) {

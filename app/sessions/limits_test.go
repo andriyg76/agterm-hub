@@ -43,13 +43,13 @@ func TestLaunchers_NewWorkLeavesAnAccountAtItsLimit(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			all := launchers{claude: []launcher{{name: "claude"}, {name: "claude2"}, {name: "claude3"}, {name: "fast"}}}
+			all := launchers{claude: []config.Account{{Name: "claude"}, {Name: "claude2"}, {Name: "claude3"}, {Name: "fast"}}}
 			for i := range tt.rows {
-				tt.rows[i].Name = all.claude[i].name
+				tt.rows[i].Name = all.claude[i].Name
 			}
 			own, ok := all.known(tt.own)
 			require.True(t, ok)
-			assert.Equal(t, tt.want, all.withRoom(own, usedNow(tt.rows[:]), 95).name)
+			assert.Equal(t, tt.want, all.withRoom(own, usedNow(tt.rows[:]), 95).Name)
 		})
 	}
 }
@@ -82,14 +82,14 @@ func TestSessions_LimitsForThePage(t *testing.T) {
 func TestSessions_LimitsThatCannotBeReadSayWhy(t *testing.T) {
 	r := newRig(t)
 	_, err := r.Limits(t.Context())
-	require.EqualError(t, err, "The limits cannot be read: the settings have no command for them")
+	require.EqualError(t, err, "the settings have no command for them")
 	r.set.LimitsCommand = "limits"
 	r.limits = func() (string, error) { return "", errors.New("exit status 1, no key") }
 	_, err = r.Limits(t.Context())
-	require.EqualError(t, err, "The limits cannot be read: the command failed: exit status 1, no key")
+	require.EqualError(t, err, "the command failed: exit status 1, no key")
 	r.limits = func() (string, error) { return "97%", nil }
 	_, err = r.Limits(t.Context())
-	require.ErrorContains(t, err, "The limits cannot be read: the command did not print what docs/limits.md says")
+	require.ErrorContains(t, err, "the command did not print what docs/limits.md says")
 }
 
 func TestSessions_LimitsThatHangAreGivenUp(t *testing.T) {
@@ -97,7 +97,7 @@ func TestSessions_LimitsThatHangAreGivenUp(t *testing.T) {
 		s := New(Params{Settings: func() config.Settings { return config.Settings{LimitsCommand: "limits"} },
 			Run: func(ctx context.Context, _ string) ([]byte, error) { <-ctx.Done(); return nil, ctx.Err() }})
 		_, err := s.Limits(t.Context())
-		require.EqualError(t, err, "The limits cannot be read: the command took over 10 seconds: context deadline exceeded")
+		require.EqualError(t, err, "the command took over 10 seconds: context deadline exceeded")
 	})
 }
 

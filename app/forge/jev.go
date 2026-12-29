@@ -346,6 +346,10 @@ func (s sheet) verdict(c candidate, r replies) verdict {
 		if humans := c.humans(); len(humans) > 0 {
 			evidence = humans[len(humans)-1].ID
 		}
+		// it holds only for the entry that names what landed, and the user can have written after that
+		if basis == dropHandoff {
+			evidence, _ = c.latest()
+		}
 		return verdict{Verdict: "drop", Reason: basis, DropBasis: basis, Evidence: evidence}
 	case onHold:
 		return verdict{Verdict: "keep", OwedBy: byContributor, Action: "merge once the wait is over", Reason: "you put it on hold: merge once the wait is over"}

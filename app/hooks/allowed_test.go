@@ -84,6 +84,17 @@ func TestAllowed(t *testing.T) {
 		{"a home folder", hub + " finish ~/x", false},
 		{"a home folder after an equals sign", hub + " finish --a=~/x", false},
 		{"the path of a program in zsh", hub + " finish =date", false},
+		{"the path of a program after an empty quote", hub + " finish ''=ls", false},
+		{"the path of a program after an empty double quote", hub + ` finish ""=ls`, false},
+		{"the path of a program as a value", hub + " finish --a==ls", false},
+		{"the path of a program after a colon in a value", hub + " finish --a=:=ls", false},
+		{"the path of a program after quotes in a value", hub + " finish --a=''=ls", false},
+		{"the path of a program after a quoted sign", hub + " finish '--a'=ls", false},
+		{"a variable set behind the command", hub + " stage PATH=/tmp", false},
+		{"the value of a flag", hub + " stage --left=5 --a='b=c'", true},
+		{"two quotes that one option reads as an apostrophe", hub + " finish 'a''b'", false},
+		{"the program with such quotes", `'/opt/hub/bin/agterm''-hub' stage`, false},
+		{"only quotes", hub + " finish '" + "''" + "'", false},
 		{"a process", hub + " finish <(date)", false},
 		{"a negation", "! " + hub + " tasks", false},
 		{"a group", "(" + hub + " tasks)", false},
@@ -107,7 +118,7 @@ func TestAllowed_TheShellsReadTheSameWords(t *testing.T) {
 		"printf 'a\nb; c' \"x\ny\"",
 		"printf \"a\\\nb\" 'c'\"d\"e",
 		`printf '$(x) !y' "a ' b" 'a " b' '\' "~ * {a,b} #"`,
-		`printf a,b /x/y.md http://e.com:80/a_b%20c+d@e x=y '=ls' ""a''b`,
+		`printf a,b /x/y.md http://e.com:80/a_b%20c+d@e --x=y --z='a=b' '=ls' ""a''b`,
 	}
 	for _, shell := range []string{"bash", "zsh", "sh"} {
 		path, err := exec.LookPath(shell)

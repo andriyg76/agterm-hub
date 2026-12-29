@@ -78,3 +78,24 @@ func TestBroker_SoManyCommandsAreKept(t *testing.T) {
 	assert.Equal(t, "9", got[0])
 	assert.NotContains(t, got, "old")
 }
+
+func TestBroker_AClockSetBackDoesNotKeepACommandForGood(t *testing.T) {
+	e := newEnv(t)
+	now := store.Now()
+	e.tell(bash(Permission, now+3600, "make", nil))
+	e.tell(event(Prompt, now, nil))
+	assert.Empty(t, e.commands())
+}
+
+func TestBroker_ACallThatRanEarlierLeavesALaterPermission(t *testing.T) {
+	e := newEnv(t)
+	now := store.Now()
+	e.tell(bash(ToolDone, now-9, "make", nil))
+	e.tell(bash(Permission, now-7, "make", nil))
+	e.tell(bash(ToolDone, now-8, "make", nil))
+	assert.Equal(t, []string{"make"}, e.commands())
+	for range ranMax + 2 {
+		e.tell(bash(ToolDone, now-6, "ls", nil))
+	}
+	assert.Len(t, e.panes["P1"].ran, ranMax)
+}

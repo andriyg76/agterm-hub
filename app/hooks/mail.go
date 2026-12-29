@@ -9,6 +9,7 @@ import (
 	log "github.com/go-pkgz/lgr"
 
 	"github.com/umputun/agterm-hub/app/store"
+	"github.com/umputun/agterm-hub/app/words"
 )
 
 const (
@@ -16,12 +17,6 @@ const (
 	shownMax = 10_000
 	// againTime is the pause after a record that could not be read.
 	againTime = time.Second
-)
-
-const (
-	missedText = "The user sent the text below before it, and it did not reach this session. Do that too:"
-	againText  = "Another session worked on it before and is gone. See what it left in the files first."
-	laterText  = "The user also wrote this to the earlier session. It is a record: ask again before anything approved there."
 )
 
 // waiter is a hook process that waits to wake its idle Claude.
@@ -76,7 +71,7 @@ func (b *Broker) enter(e Event) (*waiter, *pane) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	p := b.panes[e.PaneID]
-	if p == nil || p.waiter != nil && p.waiter.at > e.At {
+	if p == nil || p.waiter != nil && before(e.At, p.waiter.at, b.now()) {
 		return nil, nil
 	}
 	if p.waiter != nil {
@@ -92,8 +87,9 @@ func (b *Broker) leave(p *pane, w *waiter, woke bool) {
 		p.waiter = nil
 	}
 	if woke {
-		p.turn(b.now(), b.now())
-		p.Status, p.Blocks = statusActive, ""
+		now := b.now()
+		p.turn(now, now)
+		p.says(statusActive, now, now)
 	}
 	b.mu.Unlock()
 	if woke {
@@ -206,15 +202,15 @@ func (b *Broker) shown(l store.Letter) string {
 	if l.Missed == nil {
 		return b.Words.Shown(m)
 	}
-	parts := []string{missedText, "> " + strings.ReplaceAll(strings.TrimRight(l.Missed.Text, "\n"), "\n", "\n> ")}
+	parts := []string{words.Missed, "> " + strings.ReplaceAll(strings.TrimRight(l.Missed.Text, "\n"), "\n", "\n> ")}
 	if calls := b.Words.SkillUse(l.Missed.Text); calls != "" {
 		parts = append(parts, calls)
 	}
 	if l.Missed.Again {
-		parts = append(parts, againText)
+		parts = append(parts, words.Again)
 	}
 	if len(l.Missed.Later) > 0 {
-		parts = append(parts, laterText+"\n- "+strings.Join(l.Missed.Later, "\n- "))
+		parts = append(parts, words.Later+"\n- "+strings.Join(l.Missed.Later, "\n- "))
 	}
 	if l.Missed.Brief != "" {
 		parts = append(parts, l.Missed.Brief)

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/umputun/agterm-hub/app/agterm"
+	"github.com/umputun/agterm-hub/app/config"
 )
 
 const (
@@ -19,39 +20,22 @@ const (
 var (
 	errNoClaude = refused("no command for Claude Code is set. Name the one that starts it in the settings of the hub, such as claude")
 
-	shells   = []string{"sh", "bash", "zsh", "dash", "ksh", "fish"}
-	assigned = regexp.MustCompile(`^[A-Za-z_]\w*=`)
-	account  = regexp.MustCompile(`^(.*\S)\s*=\s*([/~].*)$`) // a flag can have an equals sign too, but no path behind it
-	plain    = regexp.MustCompile(`^[\w@%+=:,./-]+$`)
+	shells = []string{"sh", "bash", "zsh", "dash", "ksh", "fish"}
+	plain  = regexp.MustCompile(`^[\w@%+=:,./-]+$`)
 )
-
-// launcher is a command line that starts Claude Code.
-type launcher struct {
-	line   string
-	name   string // of its program, which is also that of its account
-	folder string // config folder of the account
-}
 
 // launchers are the commands of the settings that start agents.
 type launchers struct {
-	claude     []launcher // never empty
-	supervisor string     // name of the program of its own command, "" without one
+	claude     []config.Account // never empty
+	supervisor string           // name of the program of its own command, "" without one
 	codex, agy string
 	mode       string
 }
 
 func (s *Sessions) launchers() (launchers, error) {
 	set := s.p.Settings()
-	res := launchers{codex: set.Codex, agy: set.Agy, mode: set.PermissionMode, supervisor: nameOf(set.SupervisorCommand)}
-	for _, entry := range set.Claude {
-		line, folder := entry, "~/.claude"
-		if m := account.FindStringSubmatch(entry); m != nil {
-			line, folder = m[1], m[2]
-		}
-		if name := nameOf(line); name != "" {
-			res.claude = append(res.claude, launcher{line: line, name: name, folder: s.path(folder)})
-		}
-	}
+	res := launchers{claude: set.Accounts(s.p.Home), codex: set.Codex, agy: set.Agy, mode: set.PermissionMode,
+		supervisor: nameOf(set.SupervisorCommand)}
 	if len(res.claude) == 0 {
 		return launchers{}, errNoClaude
 	}
@@ -59,8 +43,8 @@ func (s *Sessions) launchers() (launchers, error) {
 }
 
 // known finds the command of a program. A plain claude can be the program behind any of them and counts as the first.
-func (l launchers) known(program string) (launcher, bool) {
-	if i := slices.IndexFunc(l.claude, func(own launcher) bool { return own.name == program }); i >= 0 {
+func (l launchers) known(program string) (config.Account, bool) {
+	if i := slices.IndexFunc(l.claude, func(own config.Account) bool { return own.Name == program }); i >= 0 {
 		return l.claude[i], true
 	}
 	return l.claude[0], program == claudeName
@@ -73,7 +57,7 @@ func (l launchers) isClaude(program string) bool {
 }
 
 // fresh is the Claude command of a session's left pane, the first one when it runs none.
-func (l launchers) fresh(node agterm.Session) launcher {
+func (l launchers) fresh(node agterm.Session) config.Account {
 	own, _ := l.known(program(node.Program(agterm.Left)))
 	return own
 }
@@ -89,7 +73,7 @@ func (l launchers) peer(node agterm.Session) string {
 		return l.agy
 	default:
 		if own, ok := l.known(name); ok {
-			return l.moded(own.line)
+			return l.moded(own.Line)
 		}
 		return ""
 	}
@@ -119,13 +103,10 @@ func program(args []string) string {
 	return filepath.Base(args[1])
 }
 
-// nameOf is the program that a command line starts, past what only prepares it, "" for none.
+// nameOf is the program that a command line starts, "" for none.
 func nameOf(line string) string {
-	for word := range strings.FieldsSeq(line) {
-		base := filepath.Base(strings.Trim(word, `'"`))
-		if base != "env" && base != "exec" && !assigned.MatchString(word) {
-			return base
-		}
+	if words := config.Command(line); len(words) > 0 {
+		return filepath.Base(words[0])
 	}
 	return ""
 }

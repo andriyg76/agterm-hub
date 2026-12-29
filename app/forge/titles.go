@@ -115,6 +115,8 @@ func (t *titles) ask(ctx context.Context, item Named) (string, error) {
 	hosts := t.hosts()
 	merge := slices.Contains(merges, item.Kind)
 	switch {
+	case host == githubHost && !isRepo(repo):
+		return "", errors.New("its repo cannot be one at GitHub")
 	case host == githubHost:
 		part := "issues"
 		if item.Kind == kindDiscussion {

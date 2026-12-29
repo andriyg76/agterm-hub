@@ -27,14 +27,14 @@ type Missed struct {
 	line  int64
 }
 
-// Claim takes the messages that wait for a conversation, oldest first. There are none while another hook of
+// Claim takes the messages that wait for a conversation and were let out, oldest first. There are none while another hook of
 // that pane has its mail, so a caller that waits for mail asks again once that one is through. A reply, or an
 // automatic answer, from before the task asked something new fails here for good. A forwarded remark answers
 // nothing and still goes. A note goes only while both of its companions are at work, and of several the first
 // is whole and the others have their short form.
 func (s *Store) Claim(ctx context.Context, to Address) (*Delivery, error) {
 	res := &Delivery{Letters: []Letter{}, store: s}
-	const waiting = "FROM messages WHERE session = ? AND pane = ? AND conversation = ? AND delivered IS NULL"
+	const waiting = "FROM messages WHERE session = ? AND pane = ? AND conversation = ? AND delivered IS NULL AND out = 1"
 	// a hook asks after every tool, and mostly there is nothing
 	some, err := recall(ctx, s, keyOf("waiting", to), func(c *conn) bool {
 		return c.has("SELECT 1 "+waiting, to.Session, to.Pane, to.Conversation)

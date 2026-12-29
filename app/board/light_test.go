@@ -203,6 +203,7 @@ func TestWindow_ATextThatWasNotSentKeepsTheLightFromGreen(t *testing.T) {
 }
 
 func TestWindow_TheLightAfterTextsToTheSupervisor(t *testing.T) {
+	t.Parallel()
 	type said struct{ view, kind, text string }
 	answer, open := store.KindAnswer, store.KindOpen
 	for _, tt := range []struct {
@@ -228,6 +229,8 @@ func TestWindow_TheLightAfterTextsToTheSupervisor(t *testing.T) {
 				}
 				assert.Equal(t, tt.want, b.aLight())
 			})
+		})
+		t.Run(tt.name+", beside a task that ended", func(t *testing.T) {
 			inWindow(t, func(b *bench) {
 				task := b.aAdded("PR #7", false)
 				for _, s := range tt.texts {
@@ -237,7 +240,7 @@ func TestWindow_TheLightAfterTextsToTheSupervisor(t *testing.T) {
 					assert.Equal(t, statusActive, b.aLight())
 				}
 				b.aFinishes(task, store.Report{Text: "read"})
-				assert.Equal(t, tt.want, b.aLight(), "beside a task that ended")
+				assert.Equal(t, tt.want, b.aLight())
 			})
 		})
 	}
@@ -329,6 +332,7 @@ func TestWindow_AWaitForSomethingOutsideLightsNothing(t *testing.T) {
 }
 
 func TestWindow_SnoozingOrPausingTheLastWorkLightsNoEarlierResultGreen(t *testing.T) {
+	t.Parallel()
 	put := map[string]func(b *bench, t store.Task){
 		"snooze": func(b *bench, t store.Task) {
 			b.aSession(t, func(s *agtermtest.Session) { s.SnoozedUntil = b.now() + 3600 })

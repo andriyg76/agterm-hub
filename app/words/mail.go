@@ -7,6 +7,13 @@ import (
 	"github.com/umputun/agterm-hub/app/store"
 )
 
+// What stands before texts of the user that an earlier session got or never read.
+const (
+	Missed = "The user sent the text below before it, and it did not reach this session. Do that too:"
+	Again  = "Another session worked on it before and is gone. See what it left in the files first."
+	Later  = "The user also wrote this to the earlier session. It is a record: ask again before anything approved there."
+)
+
 // skill finds a /name that is no path and no part of an address.
 var skill = regexp.MustCompile(`(?:^|[\s\v\p{Z}\x{85}])/[a-z][\p{L}\p{N}_:.-]*(?:[^\p{L}\p{N}_:./-]|$)`)
 
@@ -19,7 +26,7 @@ var breaks = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\v", "\n", "\f", "\n
 func (w *Words) Shown(m store.Message) string {
 	text := label(m.Kind) + " " + m.Text
 	if m.Kind == store.MailForward {
-		text = LabelForwarded + " " + w.fill("forwarded", w.common()) + "\n" + quoted(m.Text)
+		text = LabelForwarded + " " + w.fill("forwarded", w.common()) + "\n" + Quoted(m.Text)
 	}
 	added := splitLines(m.Brief)
 	users := m.Kind == store.MailUser || m.Kind == store.MailForward
@@ -37,7 +44,7 @@ func (w *Words) Shown(m store.Message) string {
 	if len(added) == 0 {
 		return text
 	}
-	return text + "\n\n" + LabelAdded + "\n" + quoted(strings.Join(added, "\n"))
+	return text + "\n\n" + LabelAdded + "\n" + Quoted(strings.Join(added, "\n"))
 }
 
 // SkillUse says to run the skill a text calls, "" for a text that calls none. Claude Code runs a /name by itself only
@@ -64,9 +71,9 @@ func label(kind string) string {
 	}
 }
 
-// quoted marks each line, so that none of them can pass for the label of another message.
-func quoted(text string) string {
-	lines := splitLines(text)
+// Quoted marks each line, so that none of them can pass for the label of another message.
+func Quoted(text string) string {
+	lines := strings.Split(strings.TrimRight(breaks.Replace(text), "\n"), "\n")
 	for i, line := range lines {
 		lines[i] = "> " + line
 	}

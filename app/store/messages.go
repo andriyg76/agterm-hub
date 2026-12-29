@@ -44,6 +44,15 @@ func (s *Store) Post(ctx context.Context, m Message) (string, error) {
 	return id, err
 }
 
+// LetOut has a waiting message given to its session from now on, also after a restart. Before that no hook gets it, so
+// that a round can see to all that has to come first.
+func (s *Store) LetOut(ctx context.Context, id string) error {
+	return s.tx(ctx, "let out a message", func(c *conn) error {
+		c.exec("UPDATE messages SET out = 1 WHERE id = ? AND delivered IS NULL", id)
+		return nil
+	})
+}
+
 // Undelivered is every message of the window that waits, oldest first.
 func (s *Store) Undelivered(ctx context.Context, window string) ([]Message, error) {
 	res, err := recall(ctx, s, keyOf("undelivered", window), func(c *conn) []Message {

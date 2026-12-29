@@ -71,7 +71,7 @@ func (w *Window) promptOf(ctx context.Context, t store.Task, l *look, slot strin
 	}
 	at := w.lookAt(t, s, slot, path)
 	at.Commands = w.Hooks.Commands(stem(path))
-	res, err := w.Dialogs.Read(ctx, at)
+	res, err := w.readPrompt(ctx, at)
 	if err != nil {
 		return screen.Prompt{}, at, fmt.Errorf("read what it asks: %w", err)
 	}
@@ -98,8 +98,24 @@ func (w *Window) asksNow(ctx context.Context, task int64) (t store.Task, at scre
 	return t, at, p.Key(), err
 }
 
-// Answer types an answer into the dialog of a task's Claude. The key names the very dialog it is for.
+// Answer gives an answer to the dialog of a task's Claude. The key names the very dialog it is for.
 func (w *Window) Answer(ctx context.Context, req Answer) (string, error) {
+	res, err := w.answerDialog(ctx, req)
+	return w.answeredBy(ctx, res, err)
+}
+
+// answeredBy makes the rows again after an answer that went out, so that what the page reads next has it.
+func (w *Window) answeredBy(ctx context.Context, res screen.Result, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	w.busy.Lock()
+	defer w.busy.Unlock()
+	w.again(ctx)
+	return string(res), nil
+}
+
+func (w *Window) answerDialog(ctx context.Context, req Answer) (screen.Result, error) {
 	if err := w.beginAnswer(req.Task); err != nil {
 		return "", err
 	}
@@ -119,25 +135,23 @@ func (w *Window) Answer(ctx context.Context, req Answer) (string, error) {
 	at := w.lookAt(t, s.Session, left, s.log)
 	at.Commands = w.Hooks.Commands(t.Conversation)
 	// typing an answer and seeing it taken lasts seconds, and holds up no round
-	var res screen.Result
 	if req.Choice != nil {
-		res, err = w.Dialogs.Permit(ctx, at, req.Key, *req.Choice)
-	} else {
-		picks := make([]screen.Pick, len(req.Picks))
-		for i, p := range req.Picks {
-			picks[i] = screen.Pick(p)
-		}
-		res, err = w.Dialogs.Answer(ctx, at, req.Key, picks)
+		return w.Dialogs.Permit(ctx, at, req.Key, *req.Choice) //nolint:wrapcheck // words for the user
 	}
-	if err != nil {
-		return "", err //nolint:wrapcheck // words for the user
+	picks := make([]screen.Pick, len(req.Picks))
+	for i, p := range req.Picks {
+		picks[i] = screen.Pick(p)
 	}
-	w.Wake()
-	return string(res), nil
+	return w.answerAsk(ctx, at, req.Key, picks)
 }
 
 // Press answers a prompt of a task's session with one of its options, only while its screen is the one the user saw.
 func (w *Window) Press(ctx context.Context, task int64, key string, choice int) (string, error) {
+	res, err := w.press(ctx, task, key, choice)
+	return w.answeredBy(ctx, res, err)
+}
+
+func (w *Window) press(ctx context.Context, task int64, key string, choice int) (screen.Result, error) {
 	if err := w.beginAnswer(task); err != nil {
 		return "", err
 	}
@@ -149,12 +163,7 @@ func (w *Window) Press(ctx context.Context, task int64, key string, choice int) 
 	if now == "" || now != key {
 		return "", errNoKey
 	}
-	res, err := w.Dialogs.Press(ctx, at, key, choice)
-	if err != nil {
-		return "", err //nolint:wrapcheck // words for the user
-	}
-	w.Wake()
-	return string(res), nil
+	return w.Dialogs.Press(ctx, at, key, choice) //nolint:wrapcheck // words for the user
 }
 
 // CloseCard takes the card of a question away, which stays as a line the user answers in the usual box. A prompt gets an
@@ -198,7 +207,15 @@ func (w *Window) closePrompt(ctx context.Context, req Close) error {
 			line = r.Line
 		}
 	}
-	ended, err := w.Dialogs.Close(ctx, at, req.Key)
+	key := req.Key
+	if h := w.heldIn(at); h != nil {
+		if key, err = w.keyOnScreen(ctx, at, h); err != nil {
+			return err
+		}
+	}
+	// a page that goes away does not lose the question of a prompt that was closed
+	ctx = context.WithoutCancel(ctx)
+	ended, err := w.Dialogs.Close(ctx, at, key)
 	if err != nil {
 		return err //nolint:wrapcheck // words for the user
 	}

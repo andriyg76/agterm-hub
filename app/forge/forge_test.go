@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/forge/mocks"
 	"github.com/umputun/agterm-hub/app/forge/program"
 	"github.com/umputun/agterm-hub/app/store"
@@ -43,7 +44,7 @@ func newManagerTest(t *testing.T) *managerTest {
 		return m.hub.Run(ctx, cmd)
 	}}
 	made, err := New(t.Context(), Options{Database: filepath.Join(m.root, "items.db"), Pictures: filepath.Join(m.root, "pictures"), Run: run, Client: noNet(), Text: builtIn,
-		Settings: Settings{Claude: []string{"claude"}, Hosts: Hosts{GitLab: []string{labHost, "other.example.com"}}, Minutes: 10},
+		Settings: Settings{Claude: config.Account{Line: "claude"}, Hosts: Hosts{GitLab: []string{labHost, "other.example.com"}}, Minutes: 10},
 		Drafted:  func() ([]int64, error) { return m.drafted, m.noDraft }})
 	require.NoError(t, err)
 	made.now = func() time.Time { return m.at }
@@ -344,4 +345,39 @@ func TestManager_TitlesAndCodeAreReadInTheBackground(t *testing.T) {
 	rows, due = m.Code("w9", day)
 	assert.Equal(t, []Code{}, rows)
 	assert.False(t, due)
+}
+
+// regression: a list that is null in JSON broke the page of every item at GitHub with a picture in its thread
+func TestManager_AnItemWithoutCopiesOfPicturesHasAnEmptyList(t *testing.T) {
+	m := newManagerTest(t)
+	m.hub.repo("owner/app").add(kindPR, 5).body = "![](https://example.com/a.png)"
+	m.Settle(t.Context(), "w1", View{Sessions: []string{m.checkout("app", "github.com/owner/app")}})
+	m.checked(GitHub)
+	details, err := m.Details(t.Context(), m.state()[0].Rows[0].ID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{}, details.Pictures)
+}
+
+// regression: the origin of a submodule without one was asked of git at every round, also inside a write of the record
+func TestManager_GitIsAskedOnceAMinuteForACheckoutWithoutAnOrigin(t *testing.T) {
+	m := newManagerTest(t)
+	folder, asked, out := filepath.Join(m.root, "sub"), 0, ""
+	writeFile(t, filepath.Join(folder, ".git"), "gitdir: ../.git/modules/sub\n")
+	m.opts.Run = &mocks.RunnerMock{RunFunc: func(ctx context.Context, _ program.Command) ([]byte, error) {
+		asked++
+		return []byte(out), ctx.Err()
+	}}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	assert.Empty(t, m.Address(gone, folder))
+	assert.Empty(t, m.Address(t.Context(), folder))
+	assert.Equal(t, 2, asked)
+	out = "https://github.com/owner/sub.git"
+	assert.Empty(t, m.Address(t.Context(), folder))
+	assert.Equal(t, 2, asked)
+	m.at = m.at.Add(settleAgain)
+	for range 2 {
+		assert.Equal(t, "github.com/owner/sub", m.Address(t.Context(), folder))
+	}
+	assert.Equal(t, 3, asked)
 }

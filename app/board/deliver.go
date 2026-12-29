@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strings"
 
 	"github.com/umputun/agterm-hub/app/store"
 	"github.com/umputun/agterm-hub/app/transcript"
@@ -15,64 +14,35 @@ import (
 // openAsks finds the questions of the supervisor that a session still owes an answer.
 var openAsks = store.Filter{Kinds: []string{store.KindAsk}, States: []string{store.StateOpen}}
 
-// deliver sees every waiting message through: it has the hooks of its session look for it, and gives it up when nobody
-// can read it.
+// deliver sees every waiting message through: it lets it out and has the hooks of its session look for it, or gives it up
+// when nobody can read it. One that fails does not hold up the others.
 func (w *Window) deliver(ctx context.Context, l *look) error {
 	mail, err := w.Store.Undelivered(ctx, w.id)
 	if err != nil {
 		return fmt.Errorf("read the waiting messages: %w", err)
 	}
-	waiting := map[string]bool{}
+	var errs []error
 	for _, m := range mail {
-		waiting[m.ID] = true
-		if err := w.deliverOne(ctx, m, l); err != nil {
-			return err
-		}
+		errs = append(errs, w.deliverOne(ctx, m, l))
 	}
-	for id := range w.rung {
-		if !waiting[id] {
-			delete(w.rung, id)
-		}
-	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func (w *Window) deliverOne(ctx context.Context, m store.Message, l *look) error {
-	if m.Session == w.Hub.Session && w.Center.Showing() {
-		// the supervisor may be about to be replaced
-		return nil
+	if ready, err := w.ready(ctx, m, l); err != nil || !ready {
+		return err
 	}
-	if m.Kind == store.MailNotice {
-		if both, err := w.bothAlive(ctx, m, l); err != nil || !both {
-			return errors.Join(err, w.giveUp(ctx, m, errEnded))
+	typed := m.Kind == store.MailUser || m.Kind == store.MailForward
+	if !m.Out {
+		// once it is out, a hook of the session can take it at any moment
+		if typed {
+			w.wakeTask(ctx, *m.Task, l)
+		}
+		if err := w.Store.LetOut(ctx, m.ID); err != nil {
+			return fmt.Errorf("let out a message: %w", err)
 		}
 	}
-	if m.Conversation == "" {
-		return w.giveUpUnstarted(ctx, m, l)
-	}
-	to := store.Task{Window: w.id, Session: m.Session, Pane: m.Pane, Conversation: m.Conversation}
-	if _, ok := w.live(to, l); !ok {
-		if m.Conversation == store.NeverStarted {
-			return w.giveUp(ctx, m, store.RefusedError(store.ReasonUnstarted))
-		}
-		return w.giveUp(ctx, m, errEnded)
-	}
-	if m.Kind != store.MailJob && w.now() > m.Created+startSeconds {
-		if why := w.obstacle(ctx, to, l); errors.Is(why, errNotListening) {
-			return w.giveUp(ctx, m, why)
-		}
-	}
-	if slices.Contains([]string{store.MailForward, store.MailNotice, store.MailTell}, m.Kind) {
-		// once this is read, a question the turn before it ended with is not looked for any more
-		if err := w.recordBefore(ctx, m, l); err != nil {
-			return nil //nolint:nilerr // the next round tries again, and other mail does not wait for it
-		}
-	}
-	wake, typed := false, m.Kind == store.MailUser || m.Kind == store.MailForward
-	if typed && !w.rung[m.ID] {
-		w.wakeTask(ctx, *m.Task, l)
-	}
-	w.rung[m.ID] = true
+	wake := false
 	if typed {
 		// only for words the user typed to a task, or an Esc would be followed by the work it stopped
 		var err error
@@ -82,6 +52,46 @@ func (w *Window) deliverOne(ctx context.Context, m store.Message, l *look) error
 	}
 	w.Hooks.Deliver(m.Pane, wake)
 	return nil
+}
+
+// ready tells whether a message can go to its session, once what the turn before it ended with is recorded, and gives up
+// one that nobody can read.
+func (w *Window) ready(ctx context.Context, m store.Message, l *look) (bool, error) {
+	if m.Session == w.Hub.Session && w.Center.Showing() {
+		// the supervisor may be about to be replaced
+		return false, nil
+	}
+	if m.Kind == store.MailNotice {
+		both, err := w.bothAlive(ctx, m, l)
+		if err != nil {
+			return false, err
+		}
+		if !both {
+			return false, w.giveUp(ctx, m, errEnded)
+		}
+	}
+	if m.Conversation == "" {
+		return false, w.giveUpUnstarted(ctx, m, l)
+	}
+	to := store.Task{Window: w.id, Session: m.Session, Pane: m.Pane, Conversation: m.Conversation}
+	if _, ok := w.live(to, l); !ok {
+		if m.Conversation == store.NeverStarted {
+			return false, w.giveUp(ctx, m, store.RefusedError(store.ReasonUnstarted))
+		}
+		return false, w.giveUp(ctx, m, errEnded)
+	}
+	if m.Kind != store.MailJob && w.now() > m.Created+startSeconds {
+		if why := w.obstacle(ctx, to, l); errors.Is(why, errNotListening) {
+			return false, w.giveUp(ctx, m, why)
+		}
+	}
+	if slices.Contains([]string{store.MailForward, store.MailNotice, store.MailTell}, m.Kind) {
+		// once this is read, a question the turn before it ended with is not looked for any more
+		if err := w.recordBefore(ctx, m, l); err != nil {
+			return false, nil //nolint:nilerr // the next round tries again, and other mail does not wait for it
+		}
+	}
+	return true, nil
 }
 
 // cutOff tells whether only the mark of a turn that was cut off before a text was typed holds it back.
@@ -300,17 +310,4 @@ func (w *Window) answerFor(ctx context.Context, ask store.Entry, text string) er
 		return fmt.Errorf("answer for a session: %w", err)
 	}
 	return nil
-}
-
-// breaks are all characters an agent can take for the end of a line.
-var breaks = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\v", "\n", "\f", "\n", "\x1c", "\n", "\x1d", "\n", "\x1e", "\n",
-	"\u0085", "\n", "\u2028", "\n", "\u2029", "\n")
-
-// quoted marks each line, so that none of them can pass for one of the hub.
-func quoted(text string) string {
-	lines := strings.Split(strings.TrimRight(breaks.Replace(text), "\n"), "\n")
-	for i := range lines {
-		lines[i] = "> " + lines[i]
-	}
-	return strings.Join(lines, "\n")
 }

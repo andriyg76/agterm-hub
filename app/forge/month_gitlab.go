@@ -2,6 +2,7 @@ package forge
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 )
@@ -12,6 +13,10 @@ type labMonth struct {
 }
 
 func (m labMonth) read(ctx context.Context, at time.Time, last *Year) (*Month, error) {
+	if len(m.labs) == 0 {
+		// the last session at one can close before this runs, and zeros would take the place of the last count
+		return nil, errors.New("no session is at a GitLab")
+	}
 	hosts := make([]string, 0, len(m.labs))
 	for _, one := range m.labs {
 		hosts = append(hosts, one.host)

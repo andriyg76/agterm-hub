@@ -13,11 +13,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/umputun/agterm-hub/app/config"
+	"github.com/umputun/agterm-hub/app/forge/program"
 	"github.com/umputun/agterm-hub/app/summary/mocks"
 )
 
-func says(text string) func(context.Context, string, []string, []byte) ([]byte, error) {
-	return func(context.Context, string, []string, []byte) ([]byte, error) {
+func says(text string) func(context.Context, program.Command) ([]byte, error) {
+	return func(context.Context, program.Command) ([]byte, error) {
 		return json.Marshal(map[string]any{"is_error": false, "result": text})
 	}
 }
@@ -36,7 +38,9 @@ func running(t *testing.T, runner Runner, set *Settings) *Writer {
 	return w
 }
 
-func on() *Settings { return &Settings{On: true, Program: "claude", Model: "sonnet"} }
+func on() *Settings {
+	return &Settings{On: true, Claude: config.Account{Line: "claude", Folder: "/srv/own"}, Model: "sonnet"}
+}
 
 func TestWriter_AReviewIsSummedUpOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -55,7 +59,7 @@ func TestWriter_AReviewIsSummedUpOnce(t *testing.T) {
 		assert.LessOrEqual(t, utf8.RuneCountInString(*got), reviewMax+1)
 		require.Len(t, runner.RunCalls(), 1)
 		var given review
-		require.NoError(t, json.Unmarshal(runner.RunCalls()[0].Stdin, &given))
+		require.NoError(t, json.Unmarshal(runner.RunCalls()[0].Cmd.Input, &given))
 		assert.Equal(t, "Decision: PR 70", given.Title)
 		assert.Equal(t, []string{"why"}, given.Pinned)
 		assert.Equal(t, readMax, utf8.RuneCountInString(given.Text))
@@ -71,7 +75,7 @@ func TestWriter_ACommandIsExplainedOnce(t *testing.T) {
 		synctest.Wait()
 		assert.Equal(t, new("Deletes the docs folder and **/tmp."), w.Command("rm -r docs && echo <ok>", "/w"))
 		require.Len(t, runner.RunCalls(), 2)
-		assert.JSONEq(t, `{"command":"rm -r docs && echo <ok>","folder":"/w"}`, string(runner.RunCalls()[0].Stdin))
+		assert.JSONEq(t, `{"command":"rm -r docs && echo <ok>","folder":"/w"}`, string(runner.RunCalls()[0].Cmd.Input))
 	})
 }
 
@@ -88,7 +92,7 @@ func TestWriter_ACommandTooLongToBeReadWholeGetsNone(t *testing.T) {
 
 func TestWriter_AFailureIsNotTriedAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		runner := &mocks.RunnerMock{RunFunc: func(context.Context, string, []string, []byte) ([]byte, error) {
+		runner := &mocks.RunnerMock{RunFunc: func(context.Context, program.Command) ([]byte, error) {
 			return nil, errors.New("exit status 1")
 		}}
 		w := running(t, runner, on())
@@ -128,10 +132,12 @@ func TestWriter_TurnedOffAsksNobody(t *testing.T) {
 
 func TestWriter_OneKindDoesNotWaitForTheOther(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		runner := &mocks.RunnerMock{RunFunc: func(ctx context.Context, _ string, _ []string, stdin []byte) ([]byte, error) {
-			if strings.Contains(string(stdin), `"command"`) {
-				return says("done")(ctx, "", nil, nil)
+		runner := &mocks.RunnerMock{RunFunc: func(ctx context.Context, cmd program.Command) ([]byte, error) {
+			if strings.Contains(string(cmd.Input), `"command"`) {
+				return says("done")(ctx, cmd)
 			}
+			ctx, cancel := context.WithTimeout(ctx, cmd.Limit)
+			defer cancel()
 			<-ctx.Done()
 			return nil, ctx.Err()
 		}}

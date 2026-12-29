@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/umputun/agterm-hub/app/config"
 )
 
 // names of the texts that tell Claude what to write
@@ -29,9 +31,9 @@ const (
 
 // Settings are those of the user about these texts.
 type Settings struct {
-	On      bool
-	Program string // the command that starts Claude Code
-	Model   string
+	On     bool
+	Claude config.Account
+	Model  string
 }
 
 // Texts gives a text the user can replace, by its name.

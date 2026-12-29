@@ -253,9 +253,19 @@ func (e *env) waiting() string {
 	return res[len(res)-1].ID
 }
 
+// letOut has every message go to its session, as a round does.
+func (e *env) letOut() {
+	e.t.Helper()
+	e.do(e.tx(e.ctx(), "let out the mail", func(c *conn) error {
+		c.exec("UPDATE messages SET out = 1 WHERE out = 0")
+		return nil
+	}))
+}
+
 // deliver shows one message to an address and is false when it did not get it.
 func (e *env) deliver(id string, to Address) (Letter, bool) {
 	e.t.Helper()
+	e.letOut()
 	d, err := e.Claim(e.ctx(), to)
 	require.NoError(e.t, err)
 	for _, letter := range d.Letters {

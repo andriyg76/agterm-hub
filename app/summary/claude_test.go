@@ -6,11 +6,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/umputun/agterm-hub/app/forge/program"
 	"github.com/umputun/agterm-hub/app/summary/mocks"
 )
 
@@ -22,19 +22,18 @@ func TestClaude_AsksWithoutToolsOrSettingsOfTheUser(t *testing.T) {
 
 	require.Len(t, runner.RunCalls(), 1)
 	call := runner.RunCalls()[0]
-	assert.Equal(t, "claude", call.Program)
-	assert.Contains(t, call.Args, "-p")
-	assert.Contains(t, call.Args, "--safe-mode")
-	assert.Contains(t, call.Args, "--no-session-persistence")
+	assert.Equal(t, on().Claude, call.Cmd.Model)
+	assert.Equal(t, callTime, call.Cmd.Limit)
+	assert.Empty(t, call.Cmd.Dir)
+	assert.Contains(t, call.Cmd.Args, "-p")
+	assert.Contains(t, call.Cmd.Args, "--safe-mode")
+	assert.Contains(t, call.Cmd.Args, "--no-session-persistence")
 	for flag, want := range map[string]string{"--tools": "", "--model": "sonnet", "--effort": "low", "--output-format": "json", "--system-prompt": "prompt of " + ReviewText} {
-		i := slices.Index(call.Args, flag)
+		i := slices.Index(call.Cmd.Args, flag)
 		require.GreaterOrEqual(t, i, 0, flag)
-		assert.Equal(t, want, call.Args[i+1])
+		assert.Equal(t, want, call.Cmd.Args[i+1])
 	}
-	assert.Contains(t, string(call.Stdin), "a < b")
-	until, ok := call.Ctx.Deadline()
-	assert.True(t, ok)
-	assert.LessOrEqual(t, time.Until(until), callTime)
+	assert.Contains(t, string(call.Cmd.Input), "a < b")
 }
 
 func TestClaude_NoModelIsTheDefaultOfTheCommand(t *testing.T) {
@@ -52,7 +51,7 @@ func TestClaude_WhatCannotBeReadIsAFailure(t *testing.T) {
 		"an error":  {`{"is_error": true, "result": "limit reached"}`, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			runner := &mocks.RunnerMock{RunFunc: func(context.Context, string, []string, []byte) ([]byte, error) { return []byte(tt.out), tt.err }}
+			runner := &mocks.RunnerMock{RunFunc: func(context.Context, program.Command) ([]byte, error) { return []byte(tt.out), tt.err }}
 			_, err := claude{runner: runner, texts: prompts()}.ask(t.Context(), *on(), ReviewText, nil, 100)
 			assert.Error(t, err)
 		})
@@ -73,10 +72,11 @@ func TestClaude_WithoutAPromptNothingIsAsked(t *testing.T) {
 	}
 }
 
-func TestStray_IsWhatPicksAnotherAccount(t *testing.T) {
-	assert.True(t, Stray("ANTHROPIC_API_KEY"))
-	assert.True(t, Stray("CLAUDE_CONFIG_DIR"))
-	assert.False(t, Stray("PATH"))
+func TestClaude_WithoutACommandNothingIsAsked(t *testing.T) {
+	runner := &mocks.RunnerMock{RunFunc: says("x")}
+	_, err := claude{runner: runner, texts: prompts()}.ask(t.Context(), Settings{On: true}, ReviewText, nil, 100)
+	require.Error(t, err)
+	assert.Empty(t, runner.RunCalls())
 }
 
 func TestCutTo_CutsBetweenWords(t *testing.T) {

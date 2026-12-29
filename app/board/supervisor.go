@@ -14,6 +14,7 @@ import (
 
 	"github.com/umputun/agterm-hub/app/store"
 	"github.com/umputun/agterm-hub/app/transcript"
+	"github.com/umputun/agterm-hub/app/words"
 )
 
 const (
@@ -85,11 +86,12 @@ func (w *Window) tell(ctx context.Context, e store.Entry, b bossNow, l *look) er
 	case len(mail) >= jobTries:
 		return w.letGo(ctx, e)
 	case b.why == nil:
-		words, err := w.told(ctx, e, len(mail) > 0, l)
+		text, err := w.told(ctx, e, len(mail) > 0, l)
 		if err != nil {
 			return err
 		}
-		if _, err := w.Store.Post(ctx, store.Message{Kind: store.MailJob, Text: words, Session: b.Session, Pane: b.Pane, Conversation: b.Conversation, Log: e.ID}); err != nil {
+		if _, err := w.Store.Post(ctx, store.Message{Kind: store.MailJob, Text: text, Session: b.Session, Pane: b.Pane, Conversation: b.Conversation, Log: e.ID,
+			Out: true}); err != nil {
 			return w.stored(err)
 		}
 		w.Hooks.Deliver(b.Pane, false)
@@ -211,7 +213,7 @@ func (w *Window) told(ctx context.Context, e store.Entry, again bool, l *look) (
 		}
 		where, known, err := w.around(ctx, about)
 		return fmt.Sprintf("answer to ask %d, for entry %d%s. You asked: %s\n\n%s\n\nWhat the user typed there:\n\n%s%s",
-			ask.ID, about.ID, where, ask.Text, quoted(e.Text), quoted(about.Text), known), err
+			ask.ID, about.ID, where, ask.Text, words.Quoted(e.Text), words.Quoted(about.Text), known), err
 	}
 	place := "Chat, where the user asks questions"
 	if e.View == store.ViewTasks || e.View == store.ViewAsked {
@@ -221,7 +223,7 @@ func (w *Window) told(ctx context.Context, e store.Entry, again bool, l *look) (
 	if err != nil {
 		return "", err
 	}
-	res := strings.TrimSpace(fmt.Sprintf("entry %d, typed by the user in %s%s. %s", e.ID, place, where, e.Context)) + "\n\n" + quoted(e.Text) + known
+	res := strings.TrimSpace(fmt.Sprintf("entry %d, typed by the user in %s%s. %s", e.ID, place, where, e.Context)) + "\n\n" + words.Quoted(e.Text) + known
 	if again {
 		res += fmt.Sprintf("\n\nIt is still open. Do what is left of it, then run done %d.", e.ID)
 	}
@@ -234,14 +236,14 @@ func (w *Window) toldTurn(ctx context.Context, e store.Entry, l *look) (string, 
 	if err != nil {
 		return "", err
 	}
-	res := fmt.Sprintf("turn %d: task %d, %s, ended its turn and did not say where it stands. Its last reply:\n\n%s", e.ID, t.ID, t.Title, quoted(cmp.Or(e.Text, "(none)")))
+	res := fmt.Sprintf("turn %d: task %d, %s, ended its turn and did not say where it stands. Its last reply:\n\n%s", e.ID, t.ID, t.Title, words.Quoted(cmp.Or(e.Text, "(none)")))
 	typed, err := w.Store.Newest(ctx, w.id, 1, store.Filter{Tasks: []int64{t.ID}, Authors: []string{store.AuthorUser}, Kinds: []string{store.KindText},
 		States: []string{store.StateSettled}, Until: e.Ended()})
 	if err != nil {
 		return "", fmt.Errorf("read what the user typed in task %d: %w", t.ID, err)
 	}
 	if len(typed) > 0 {
-		res += "\n\nWhat the user typed there last:\n\n" + quoted(typed[0].Text)
+		res += "\n\nWhat the user typed there last:\n\n" + words.Quoted(typed[0].Text)
 	}
 	s, there := w.live(t, l)
 	switch {
@@ -253,13 +255,13 @@ func (w *Window) toldTurn(ctx context.Context, e store.Entry, l *look) (string, 
 			"that will. A wait without one is need, and one for what the user said they will send is need with no likely answers."
 	}
 	if t.Stage == store.StageWaiting {
-		res += "\n\nIt reported before that it waits:\n\n" + quoted(t.Line)
+		res += "\n\nIt reported before that it waits:\n\n" + words.Quoted(t.Line)
 	}
 	asked, err := w.entry(ctx, t.Need)
 	if err != nil || asked.ID == 0 {
 		return res, err
 	}
-	return res + "\n\nIt asked the user this before, and it still waits:\n\n" + quoted(asked.WithChoices()) +
+	return res + "\n\nIt asked the user this before, and it still waits:\n\n" + words.Quoted(asked.WithChoices()) +
 		"\n\nWhen the reply asks nothing new, settle it as stage and the question stays. When it does, settle it as need with both questions and the answers " +
 		"offered for them in the text.", nil
 }
@@ -303,7 +305,7 @@ func (w *Window) around(ctx context.Context, e store.Entry) (where, known string
 func chatted(lines []store.Entry) string {
 	res := speakers(lines)
 	for i, e := range lines {
-		res[i] += ":\n" + quoted(e.Text)
+		res[i] += ":\n" + words.Quoted(e.Text)
 	}
 	return strings.Join(res, "\n\n")
 }

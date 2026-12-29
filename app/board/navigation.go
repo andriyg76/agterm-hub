@@ -352,7 +352,7 @@ func (w *Window) Place(ctx context.Context) (store.Place, error) {
 }
 
 // Show puts the page back in agterm, with the supervisor under it.
-func (w *Window) Show() { w.jobs.Go(func() { w.Center.Show(context.Background()) }) }
+func (w *Window) Show(ctx context.Context) { w.job(func() { w.Center.Show(ctx) }) }
 
 // Restore puts the page back after a launch of agterm.
-func (w *Window) Restore() { w.jobs.Go(func() { w.Center.Restore(context.Background()) }) }
+func (w *Window) Restore(ctx context.Context) { w.job(func() { w.Center.Restore(ctx) }) }

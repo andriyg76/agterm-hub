@@ -66,3 +66,12 @@ func TestNew_AFileItCannotReadIsNone(t *testing.T) {
 	_, _ = b.handle(t.Context(), event(Prompt, 0, nil))
 	assert.Equal(t, "/logs/C1.jsonl", b.Log("P1"), "it goes on without the file")
 }
+
+func TestNew_AConversationInTwoPanesIsInTheNewestOne(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panes.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"panes":[{"id":"P1","conversation":"C1","since":1,"turned":3},{"id":"P2","conversation":"C1","since":5},
+		{"id":"P3","conversation":"C1","since":2}]}`), 0o600))
+	b := New(Params{Path: path, Now: store.Now})
+	require.Len(t, b.panes, 1)
+	assert.Contains(t, b.panes, "P2")
+}

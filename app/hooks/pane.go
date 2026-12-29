@@ -1,6 +1,8 @@
 package hooks
 
 import (
+	"maps"
+	"math"
 	"slices"
 
 	"github.com/umputun/agterm-hub/app/transcript"
@@ -18,32 +20,67 @@ const (
 // later.
 const startSeconds = 30
 
-// pane is the Claude in one pane. What has a name in JSON outlives the server.
-type pane struct {
-	ID           string            `json:"id"`
-	Window       string            `json:"window"`
-	Session      string            `json:"session"`
-	Slot         string            `json:"slot"`
-	Conversation string            `json:"conversation"`
-	Log          string            `json:"log"`
-	Since        float64           `json:"since"`  // when the conversation was first seen here
-	Busy         float64           `json:"busy"`   // when the turn began that was not seen to end, else 0
-	Turned       float64           `json:"turned"` // when a turn last began or ended
-	Status       string            `json:"status"`
-	Blocks       string            `json:"blocks,omitempty"` // the subagent whose prompt blocks it
-	Asked        *transcript.Asked `json:"asked,omitempty"`
-	Commands     []recorded        `json:"commands,omitempty"` // newest first
+// twinSeconds is how far apart the two hooks can begin that Claude Code starts for one event, a waiter and another.
+const twinSeconds = 5
 
-	cut    float64 // Busy of the turn that was last found to be cut off
+// pane is the Claude in one pane. What has a name in JSON outlives the server.
+//
+// The processes of its hooks run side by side, so their events come in any order. What an event changes goes by the
+// time it has.
+type pane struct {
+	ID           string             `json:"id"`
+	Window       string             `json:"window"`
+	Session      string             `json:"session"`
+	Slot         string             `json:"slot"`
+	Conversation string             `json:"conversation"`
+	Log          string             `json:"log"`
+	Since        float64            `json:"since"`             // when the conversation was first seen here
+	Busy         float64            `json:"busy"`              // when the turn began that was not seen to end, else 0
+	Turned       float64            `json:"turned"`            // when a turn was last seen to begin or end
+	Over         float64            `json:"over"`              // no question from before it is open
+	Status       string             `json:"status"`            // of the Claude itself, but for its prompts
+	Stated       float64            `json:"stated"`            // when the status became what it is
+	Blocks       map[string]float64 `json:"blocks,omitempty"`  // who has an open prompt since when, "" for the Claude itself
+	Allowed      float64            `json:"allowed,omitempty"` // the last prompt of a subagent that is known to be over
+	Asked        *transcript.Asked  `json:"asked,omitempty"`
+	Commands     []recorded         `json:"commands,omitempty"` // newest first
+
+	seen   float64            // the newest event
+	told   float64            // the newest event that said something of the status
+	worked float64            // the newest call that a subagent ended
+	went   map[string]float64 // the same for each subagent since then
+	ran    []ran
+	halves map[string]half // of the events with two hooks, the one that came without the other
+	cut    float64         // Busy of the turn that was last found to be cut off
 	waiter *waiter
 	held   *held
 	hands  chan struct{} // full while a hook of this pane shows mail
 }
 
-// late is whether something about a turn is older than what is known. After the clock was set back nothing is.
-func (p *pane) late(at, now float64) bool { return at < p.Turned && p.Turned <= now }
+// half is one of the two hooks of an event.
+type half struct {
+	waiter bool
+	at     float64
+}
+
+// before is whether something is older than what is known. After the clock was set back nothing is.
+func before(at, known, now float64) bool { return at < known && known <= now }
+
+// newest is the later one of a known time and that of an event.
+func newest(known, at, now float64) float64 {
+	if before(at, known, now) {
+		return known
+	}
+	return at
+}
+
+// late is whether something is from before the last begin or end of a turn.
+func (p *pane) late(at, now float64) bool { return before(at, p.Turned, now) }
 
 func (p *pane) turn(busy, at float64) { p.Busy, p.Turned = busy, at }
+
+// known is when the pane was last seen, as far as that outlives the server.
+func (p *pane) known() float64 { return max(p.Since, p.Turned, p.Busy, p.Stated) }
 
 // follows takes the conversation and the log of an event, and tells whether the event is of the present one. The waiter
 // of a cleared conversation asks again after a restart of the server and still names the old one.
@@ -52,14 +89,18 @@ func (p *pane) follows(e Event, in payload, now float64) bool {
 		return false
 	}
 	if in.Conversation != p.Conversation {
-		if e.At < p.Since && p.Since <= now {
+		if before(e.At, p.Since, now) {
 			return false
 		}
 		p.letGo()
-		p.Conversation, p.Log, p.Since, p.Busy, p.Asked, p.Commands = in.Conversation, "", e.At, 0, nil, nil
+		*p = pane{ID: p.ID, Conversation: in.Conversation, Since: e.At, waiter: p.waiter, hands: p.hands}
 	}
-	p.Window, p.Session, p.Slot = e.Window, e.Session, e.Slot
-	if in.Log != "" && (in.Agent == "" || p.Log == "") {
+	old := before(e.At, p.seen, now)
+	if !old {
+		p.seen = e.At
+		p.Window, p.Session, p.Slot = e.Window, e.Session, e.Slot
+	}
+	if in.Log != "" && (in.Agent == "" && !old || p.Log == "") {
 		p.Log = in.Log
 	}
 	return true
@@ -67,64 +108,153 @@ func (p *pane) follows(e Event, in payload, now float64) bool {
 
 // own is what an event of the Claude itself changes.
 func (p *pane) own(e Event, in payload, now float64) {
-	over := e.Hook == ToolDone || e.Hook == ToolFailed
-	if over && in.Tool == toolAsk || e.Hook == Interrupt {
-		p.answered(e.At)
+	if p.twin(e, in) {
+		return
 	}
 	if e.Hook == Interrupt {
 		// the turn stays marked as one that runs: only a text of the user may start work after he stopped it
-		p.Status, p.Blocks = statusIdle, ""
-	}
-	turn := e.change(in)
-	if turn == nothing || p.late(e.At, now) {
+		p.answered(e.At, now)
+		p.says(statusIdle, e.At, now)
 		return
 	}
-	p.Blocks = ""
-	if turn == runs {
-		if p.Busy == 0 {
-			p.turn(e.At, e.At)
+	if (e.Hook == ToolDone || e.Hook == ToolFailed) && in.Tool == toolAsk {
+		p.answered(e.At, now)
+	}
+	switch e.change(in) {
+	case nothing:
+	case begins:
+		p.bounds(e.At, e.At, now)
+		p.says(statusActive, e.At, now)
+	case ends:
+		busy := 0.0
+		if before(e.At, p.Busy, now) {
+			// a call of the turn after it came first
+			busy = p.Busy
 		}
-		p.Status = statusActive
+		p.bounds(busy, e.At, now)
+		p.says(ended(e, in), e.At, now)
+	case runs:
+		if !p.late(e.At, now) && (p.Busy == 0 || e.At < p.Busy) {
+			p.Busy = e.At
+		}
+		if e.Hook != Permission {
+			p.says(statusActive, e.At, now)
+		}
+	}
+}
+
+// twin is whether an event was told already by the other hook that Claude Code starts for it. Only one of them holds up
+// the session, so the other one can begin when the next turn runs.
+func (p *pane) twin(e Event, in payload) bool {
+	cause := e.cause(in)
+	if cause != Prompt && cause != Stop && cause != SessionStart {
+		return false
+	}
+	h := half{waiter: e.Hook == Wait, at: e.At}
+	first, ok := p.halves[cause]
+	if ok && first.waiter != h.waiter && math.Abs(first.at-h.at) <= twinSeconds {
+		delete(p.halves, cause)
+		return true
+	}
+	if p.halves == nil {
+		p.halves = map[string]half{}
+	}
+	p.halves[cause] = h
+	return false
+}
+
+// bounds is the begin or the end of a turn, with which the prompts of the Claude itself are over.
+func (p *pane) bounds(busy, at, now float64) {
+	if p.late(at, now) {
 		return
 	}
-	p.answered(e.At)
-	p.Commands = slices.DeleteFunc(p.Commands, func(c recorded) bool { return c.Agent == "" && c.At < e.At })
-	if turn == begins {
-		p.turn(e.At, e.At)
-		p.Status = statusActive
-		return
-	}
-	p.turn(0, e.At)
-	p.Status = ended(e, in)
+	p.turn(busy, at)
+	p.answered(at, now)
+	p.Commands = slices.DeleteFunc(p.Commands, func(c recorded) bool { return c.Agent == "" && (c.At < at || c.At > now) })
 }
 
 // ended is the status after a turn. A session whose subagents still work gets their reports in turns to come.
 func ended(e Event, in payload) string {
 	switch {
-	case e.Hook == SessionStart || in.Event == "SessionStart":
+	case e.cause(in) == SessionStart:
 		return statusIdle
-	case len(in.Background) > 0:
+	case slices.ContainsFunc(in.Background, task.works):
 		return statusActive
 	}
 	return statusCompleted
 }
 
-// agents is what an event of a subagent changes. Its work must not hide what the session itself waits with.
-func (p *pane) agents(e Event, in payload) {
-	if e.Hook != ToolDone && e.Hook != ToolFailed {
+// says takes the status the Claude itself has at a time, which hides the prompts from before it.
+func (p *pane) says(status string, at, now float64) {
+	maps.DeleteFunc(p.Blocks, func(_ string, asked float64) bool { return asked <= at || asked > now })
+	if before(at, max(p.Stated, p.told), now) {
 		return
 	}
-	if p.Status == "" || p.Status == statusIdle || p.Status == statusBlocked && p.Blocks == in.Agent {
-		p.Status, p.Blocks = statusActive, ""
+	p.told = at
+	if p.Allowed > now {
+		p.Allowed = 0
+	}
+	if p.worked > now {
+		p.worked = 0
+	}
+	maps.DeleteFunc(p.went, func(_ string, went float64) bool { return went <= at })
+	if p.Status != status || p.Stated > at {
+		p.Status, p.Stated = status, at
 	}
 }
 
+// blocked says that a prompt of the Claude itself or of a subagent opened.
+func (p *pane) blocked(agent string, at, now float64) {
+	if before(at, max(p.Stated, p.told), now) {
+		return
+	}
+	if before(at, p.went[agent], now) {
+		p.Allowed = newest(p.Allowed, at, now)
+		return
+	}
+	if p.Blocks == nil {
+		p.Blocks = map[string]float64{}
+	}
+	p.Blocks[agent] = newest(p.Blocks[agent], at, now)
+}
+
+// agents is what an event of a subagent changes. Its work must not hide what the session itself waits with.
+func (p *pane) agents(e Event, in payload, now float64) {
+	if e.Hook != ToolDone && e.Hook != ToolFailed {
+		return
+	}
+	p.worked = newest(p.worked, e.At, now)
+	if p.went == nil {
+		p.went = map[string]float64{}
+	}
+	p.went[in.Agent] = newest(p.went[in.Agent], e.At, now)
+	if asked, ok := p.Blocks[in.Agent]; ok && !before(e.At, asked, now) {
+		delete(p.Blocks, in.Agent)
+		p.Allowed = newest(p.Allowed, min(asked, e.At), now)
+	}
+}
+
+// status is what the session does, its subagents included.
+func (p *pane) status() string {
+	told := max(p.Stated, p.told)
+	switch {
+	case len(p.Blocks) > 0:
+		return statusBlocked
+	case p.Allowed > 0 && p.Allowed >= told:
+		return statusActive
+	case (p.Status == "" || p.Status == statusIdle) && p.worked > 0 && p.worked >= told:
+		return statusActive
+	}
+	return p.Status
+}
+
 // answered ends the question that was open before a time.
-func (p *pane) answered(at float64) {
-	if p.held != nil && p.held.At < at {
+func (p *pane) answered(at, now float64) {
+	p.Over = newest(p.Over, at, now)
+	if p.held != nil && (p.held.At < at || p.held.At > now) {
 		p.letGo()
 	}
-	if p.Asked != nil && p.Asked.At < at {
+	if p.Asked != nil && (p.Asked.At < at || p.Asked.At > now) {
 		p.Asked = nil
 	}
 }
@@ -221,12 +351,18 @@ func (b *Broker) Deliver(paneID string, wake bool) {
 func (b *Broker) Status(session string) string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	now := b.now()
+	var last *pane
 	for _, p := range b.panes {
-		if p.Session == session && p.Slot == left {
-			return p.Status
+		// a pane can be gone without a word
+		if p.Session == session && p.Slot == left && (last == nil || !before(p.seen, last.seen, now)) {
+			last = p
 		}
 	}
-	return ""
+	if last == nil {
+		return ""
+	}
+	return last.status()
 }
 
 // of is the pane a conversation runs in, nil for none.

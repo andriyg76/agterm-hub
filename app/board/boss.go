@@ -13,6 +13,7 @@ import (
 
 	"github.com/umputun/agterm-hub/app/agterm"
 	"github.com/umputun/agterm-hub/app/store"
+	"github.com/umputun/agterm-hub/app/words"
 )
 
 const (
@@ -286,7 +287,7 @@ func (w *Window) chat(ctx context.Context, c Call) (string, error) {
 	}
 	who, said := speakers(lines), make([]string, len(lines))
 	for i, e := range lines {
-		said[i] = fmt.Sprintf("entry %d, %s, %s:\n%s", e.ID, w.stamp(e.Created), who[i], quoted(e.Text))
+		said[i] = fmt.Sprintf("entry %d, %s, %s:\n%s", e.ID, w.stamp(e.Created), who[i], words.Quoted(e.Text))
 	}
 	return w.wholly(strings.Join(said, "\n\n")), nil
 }
@@ -503,14 +504,14 @@ func (w *Window) assign(ctx context.Context, c Call, t store.Task) (string, erro
 	if err != nil {
 		return "", fmt.Errorf("read entry %d: %w", n[0], err)
 	}
-	words := ""
+	part := ""
 	if len(c.Args) > 5 {
-		words = c.Args[5]
+		part = c.Args[5]
 	}
-	if words, err = w.share(e, words); err != nil {
+	if part, err = w.share(e, part); err != nil {
 		return "", err
 	}
-	made, isNew, err := w.Store.Assign(ctx, store.Assignment{Entry: e.ID, Part: int(n[1]), Task: t, Words: words,
+	made, isNew, err := w.Store.Assign(ctx, store.Assignment{Entry: e.ID, Part: int(n[1]), Task: t, Words: part,
 		Brief: strings.TrimSpace(strings.TrimSpace(c.Args[4]) + "\n\n" + w.Words.Report())})
 	if err != nil {
 		return "", err //nolint:wrapcheck // Command says it
@@ -522,17 +523,17 @@ func (w *Window) assign(ctx context.Context, c Call, t store.Task) (string, erro
 }
 
 // share is a text of the user, or the part of it that is one task's, copied exactly, with its pictures.
-func (w *Window) share(e store.Entry, words string) (string, error) {
+func (w *Window) share(e store.Entry, part string) (string, error) {
 	typed, names := w.Images.Split(e.Text)
-	if words != "" {
+	if part != "" {
 		// an apostrophe of the user cannot stand in the quotes of a command, so either form finds the text
 		plain := func(s string) string { return strings.ReplaceAll(s, "’", "'") }
-		at := strings.Index(plain(typed), plain(words))
+		at := strings.Index(plain(typed), plain(part))
 		if at < 0 {
 			return "", refuse("WORDS is copied from what the user typed exactly")
 		}
 		from := len([]rune(plain(typed)[:at]))
-		typed = string([]rune(typed)[from : from+len([]rune(words))])
+		typed = string([]rune(typed)[from : from+len([]rune(part))])
 	}
 	var res []string
 	if typed != "" {

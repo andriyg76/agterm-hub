@@ -13,12 +13,12 @@ import (
 	"github.com/umputun/agterm-hub/app/agterm"
 	"github.com/umputun/agterm-hub/app/sessions"
 	"github.com/umputun/agterm-hub/app/store"
+	"github.com/umputun/agterm-hub/app/words"
 )
 
 // what a session that takes over from one that is gone is told, and how much of its last word
 const (
 	startedBefore = "An earlier session worked on this and is gone. See what it left in the files before you start."
-	laterText     = "The user also wrote this to the earlier session. It is a record: ask again before anything approved there."
 	replyMax      = 600
 	unsure        = "The hub restarted while a session was opening for this. Look for that session before you start it again"
 )
@@ -89,7 +89,7 @@ func (w *Window) openAssigned(ctx context.Context) error {
 		w.small.Lock()
 		w.opening[t.ID] = w.now()
 		w.small.Unlock()
-		w.jobs.Go(func() { w.openTask(context.WithoutCancel(ctx), t) })
+		w.job(func() { w.openTask(context.WithoutCancel(ctx), t) })
 	}
 	return nil
 }
@@ -200,7 +200,7 @@ func (w *Window) StartAgain(ctx context.Context, task int64) error {
 		return w.Store.Restart(ctx, store.Again{Task: t.ID, Lost: line, Brief: w.Words.Continues(), Words: func(later []string, brief string) string {
 			parts := []string{before}
 			if len(later) > 0 {
-				parts = append(parts, laterText+"\n"+quoted(strings.Join(later, "\n")))
+				parts = append(parts, words.Later+"\n"+words.Quoted(strings.Join(later, "\n")))
 			}
 			return strings.TrimSpace(strings.Join(append(parts, brief), "\n\n"))
 		}})
@@ -290,6 +290,8 @@ func (w *Window) end(ctx context.Context, seen Stop, pick string) error {
 		return err
 	}
 	remove := pick == pickRemove || pick == pickStopRemove
+	// one saved from here on would have the task refuse its end once its session is closed
+	defer w.holdDrafts()()
 	if err = w.Store.CanEnd(ctx, t, remove); err != nil {
 		return w.replied(err)
 	}
@@ -317,6 +319,12 @@ func (w *Window) end(ctx context.Context, seen Stop, pick string) error {
 		return w.replied(w.Store.Pause(ctx, t, how))
 	}
 	return w.replied(w.Store.Halt(ctx, t, remove))
+}
+
+// holdDrafts keeps every unsent text from being saved until its result is called.
+func (w *Window) holdDrafts() (release func()) {
+	w.saving <- struct{}{}
+	return func() { <-w.saving }
 }
 
 // closeNow closes a session without undo, with which its shell would run on and could still push while the row says that
@@ -366,7 +374,6 @@ func (w *Window) fileNow(ctx context.Context) error {
 func (w *Window) TakeOff(ctx context.Context, done []Done, gone []int64) []Refusal {
 	w.busy.Lock()
 	defer w.busy.Unlock()
-	defer w.again(ctx)
 	res, tried := []Refusal{}, []int64{}
 	for _, d := range done {
 		if err := w.readAndLeave(ctx, d); err != nil {
@@ -380,10 +387,12 @@ func (w *Window) TakeOff(ctx context.Context, done []Done, gone []int64) []Refus
 			res = append(res, Refusal{Task: id, Error: err.Error()})
 		}
 	}
-	if len(tried) == 0 {
-		return res
+	// it closes the sessions that are ready for it, which would hold their results back
+	w.again(ctx)
+	var failed error
+	if slices.ContainsFunc(tried, func(id int64) bool { _, held := w.leaving[id]; return held }) {
+		failed = w.fileNow(ctx)
 	}
-	failed := w.fileNow(ctx)
 	for _, id := range tried {
 		_, held := w.leaving[id]
 		// one that cannot be filed now is not filed behind the user's back later

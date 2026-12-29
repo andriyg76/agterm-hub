@@ -12,11 +12,12 @@ import (
 
 func TestProgram(t *testing.T) {
 	for want, all := range map[string][][]string{
-		"":        {nil, {"/bin/sh", "-c", ""}, {"/bin/sh", "-c", "env A=1"}},
-		"claude2": {{"claude2"}, {"/bin/sh", "/usr/local/bin/claude2", "--resume", "x"}, {"/bin/bash", "-c", "exec env A=1 '/opt/claude2' --x"}},
-		"vim":     {{"/usr/bin/vim", "/home/user/claude"}},
-		"zsh":     {{"/bin/zsh"}},
-		"node":    {{"node", "claude"}},
+		"": {nil, {"/bin/sh", "-c", ""}, {"/bin/sh", "-c", "env A=1"}},
+		"claude2": {{"claude2"}, {"/bin/sh", "/usr/local/bin/claude2", "--resume", "x"}, {"/bin/bash", "-c", "exec env A=1 '/opt/claude2' --x"},
+			{"/bin/sh", "-c", `A="a b" '/opt/a folder/claude2' --x`}},
+		"vim":  {{"/usr/bin/vim", "/home/user/claude"}},
+		"zsh":  {{"/bin/zsh"}},
+		"node": {{"node", "claude"}},
 	} {
 		for _, args := range all {
 			assert.Equal(t, want, program(args), "%v", args)
@@ -29,11 +30,19 @@ func TestSessions_CommandsOfTheSettings(t *testing.T) {
 	r.set.Claude = []string{"claude", "claude2=~/.claude2", "/opt/bin/claude3 --effort=high = /srv/claude3", "claude4 --model=x"}
 	own, err := r.launchers()
 	require.NoError(t, err)
-	assert.Equal(t, []launcher{
-		{line: "claude", name: "claude", folder: r.p.Home + "/.claude"},
-		{line: "claude2", name: "claude2", folder: r.p.Home + "/.claude2"},
-		{line: "/opt/bin/claude3 --effort=high", name: "claude3", folder: "/srv/claude3"},
-		{line: "claude4 --model=x", name: "claude4", folder: r.p.Home + "/.claude"},
+	assert.Equal(t, []config.Account{
+		{Line: "claude", Name: "claude", Folder: r.p.Home + "/.claude"},
+		{Line: "claude2", Name: "claude2", Folder: r.p.Home + "/.claude2"},
+		{Line: "/opt/bin/claude3 --effort=high", Name: "claude3", Folder: "/srv/claude3"},
+		{Line: "claude4 --model=x", Name: "claude4", Folder: r.p.Home + "/.claude"},
+	}, own.claude)
+	// regression: the folder of an option was taken for the config folder, and a quote ended the name of the program
+	r.set.Claude = []string{"claude --settings=/etc/s.json", `A="a b" '/opt/a folder/claude2'=~/.claude2`}
+	own, err = r.launchers()
+	require.NoError(t, err)
+	assert.Equal(t, []config.Account{
+		{Line: "claude --settings=/etc/s.json", Name: "claude", Folder: r.p.Home + "/.claude"},
+		{Line: `A="a b" '/opt/a folder/claude2'`, Name: "claude2", Folder: r.p.Home + "/.claude2"},
 	}, own.claude)
 	r.set.Claude = nil
 	_, err = r.launchers()
@@ -61,7 +70,7 @@ func TestLaunchers_StartThePanesOfASessionAfresh(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			node := agterm.Session{Foreground: tt.left, SplitForeground: tt.right}
-			assert.Equal(t, tt.want, own.fresh(node).line)
+			assert.Equal(t, tt.want, own.fresh(node).Line)
 			assert.Equal(t, tt.peer, own.peer(node))
 		})
 	}

@@ -31,7 +31,8 @@ CREATE INDEX log_window ON log (window, view);
 CREATE TABLE messages (
     id TEXT PRIMARY KEY, machine TEXT NOT NULL, task INTEGER, kind TEXT NOT NULL, text TEXT NOT NULL,
     session TEXT NOT NULL, pane TEXT NOT NULL, conversation TEXT NOT NULL, created REAL NOT NULL, delivered REAL,
-    routes INTEGER, brief TEXT NOT NULL DEFAULT '', log INTEGER NOT NULL DEFAULT 0, need INTEGER NOT NULL DEFAULT 0
+    routes INTEGER, brief TEXT NOT NULL DEFAULT '', log INTEGER NOT NULL DEFAULT 0, need INTEGER NOT NULL DEFAULT 0,
+    out INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX message_waiting ON messages (session, pane) WHERE delivered IS NULL;
 

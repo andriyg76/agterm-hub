@@ -20,7 +20,7 @@ import (
 // aStarts makes the rounds in the background, and gives how they end.
 func (b *bench) aStarts() <-chan error {
 	over := make(chan error, 1)
-	b.jobs.Go(func() { over <- b.Run(b.ctx()) })
+	b.jobs.Go(func() { over <- b.Run(b.running) })
 	return over
 }
 
@@ -65,7 +65,22 @@ func TestWindow_ARoundThatFailsIsTriedAgain(t *testing.T) {
 	})
 }
 
+func TestWindow_APanicIsARoundThatFailed(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		b.task("fix the lexer")
+		b.aReads(func(string, transcript.Look) (transcript.Turn, error) { panic("oh") })
+		over := b.aStarts()
+		b.job(func() { panic("a job") })
+		time.Sleep(goneAfter - tick)
+		assert.Empty(t, over)
+		time.Sleep(3 * tick)
+		require.Len(t, over, 1)
+		assert.ErrorContains(t, <-over, "it broke: oh")
+	})
+}
+
 func TestWindow_ATaskOfAFlowShowsOnceItNeedsTheUser(t *testing.T) {
+	t.Parallel()
 	for name, act := range map[string]func(b *bench, t store.Task){
 		"a question":           func(b *bench, t store.Task) { b.aNeeds(t, "Approve it?") },
 		"a dialog":             func(b *bench, t store.Task) { b.aAsks(t, "Approve it?") },

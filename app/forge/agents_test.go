@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/forge/mocks"
 	"github.com/umputun/agterm-hub/app/forge/program"
 )
@@ -39,16 +40,15 @@ func TestAgent_StartsWithNoToolsInAnEmptyFolder(t *testing.T) {
 				assert.Empty(t, files)
 				return []byte(tc.out), nil
 			}}
-			a := agent{run: run, name: tc.name, command: []string{"my-" + tc.name, "--first"}, model: "small", prompt: "the prompt", schema: "{}"}
+			a := agent{run: run, name: tc.name, command: config.Account{Line: "my-" + tc.name + " --first", Folder: "/srv/own"}, model: "small", prompt: "the prompt", schema: "{}"}
 			said, err := a.ask(t.Context(), []byte(`{"b":2}`))
 			require.NoError(t, err)
 			assert.JSONEq(t, `{"a":1}`, string(said))
-			assert.Equal(t, []string{"my-" + tc.name, "--first"}, ran.Args[:2])
+			assert.Equal(t, config.Account{Line: "my-" + tc.name + " --first", Folder: "/srv/own"}, ran.Model)
 			for _, one := range tc.has {
 				assert.Contains(t, ran.Args, one)
 			}
 			assert.Equal(t, tc.input, string(ran.Input))
-			assert.True(t, ran.Own)
 			assert.NoDirExists(t, ran.Dir)
 		})
 	}
@@ -57,7 +57,7 @@ func TestAgent_StartsWithNoToolsInAnEmptyFolder(t *testing.T) {
 func TestAgent_WithoutAnAnswerItFailsAndQuotesNothing(t *testing.T) {
 	for _, out := range []string{"", "Execution error", `{"result":"a secret"}`, `{"is_error":true,"structured_output":{"a":1}}`, `{"structured_output":null}`} {
 		run := &mocks.RunnerMock{RunFunc: func(context.Context, program.Command) ([]byte, error) { return []byte(out), nil }}
-		_, err := agent{run: run, name: judgeClaude, command: []string{"claude"}}.ask(t.Context(), nil)
+		_, err := agent{run: run, name: judgeClaude, command: config.Account{Line: "claude"}}.ask(t.Context(), nil)
 		require.Error(t, err, out)
 		assert.NotContains(t, err.Error(), "secret")
 	}

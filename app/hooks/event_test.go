@@ -20,3 +20,10 @@ func TestEvent_TheWireKeepsItsNames(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"got":true}`, string(data))
 }
+
+func TestRead_ATaskOfAnotherShapeLeavesTheOthers(t *testing.T) {
+	in, ok := read([]byte(`{"background_tasks":[{"type":5,"status":"running"},7,{"type":"shell","status":"running"}],"cwd":"/p/app"}`))
+	require.True(t, ok)
+	assert.Equal(t, "/p/app", in.Folder)
+	assert.Equal(t, statusActive, ended(Event{Hook: Stop}, in))
+}

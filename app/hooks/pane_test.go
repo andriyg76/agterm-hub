@@ -1,6 +1,9 @@
 package hooks
 
 import (
+	"fmt"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -170,7 +173,11 @@ func TestBroker_Status(t *testing.T) {
 		{"started", []Event{event(SessionStart, now, fields{"source": "startup"})}, statusIdle},
 		{"at work", []Event{event(Prompt, now, nil)}, statusActive},
 		{"done", []Event{event(Prompt, now, nil), event(Stop, now, nil)}, statusCompleted},
-		{"done while a subagent works", []Event{event(Stop, now, fields{"background_tasks": []fields{{"id": "a1"}}})}, statusActive},
+		{"done while a subagent works", []Event{event(Stop, now, fields{"background_tasks": []fields{{"type": "monitor", "status": "running"}, {"type": "subagent", "status": "running"}}})}, statusActive},
+		{"done while a workflow runs", []Event{event(Stop, now, fields{"background_tasks": []fields{{"type": "workflow", "status": "running"}}})}, statusActive},
+		{"done while a command runs", []Event{event(Stop, now, fields{"background_tasks": []fields{{"type": "shell", "status": "running"}}})}, statusActive},
+		{"done beside a monitor", []Event{event(Stop, now, fields{"background_tasks": []fields{{"type": "monitor", "status": "running"}}})}, statusCompleted},
+		{"done with a subagent that is over", []Event{event(Stop, now, fields{"background_tasks": []fields{{"type": "subagent", "status": "completed"}}})}, statusCompleted},
 		{"compacted", []Event{event(Prompt, now, nil), event(SessionStart, now, fields{"source": "compact"})}, statusActive},
 		{"interrupted", []Event{event(Prompt, now, nil), event(Interrupt, now, nil)}, statusIdle},
 		{"asks", []Event{event(Prompt, now, nil), bash(Permission, nil)}, statusBlocked},
@@ -194,5 +201,161 @@ func TestBroker_Status(t *testing.T) {
 			assert.Equal(t, tt.want, e.Status("S1"))
 			assert.Empty(t, e.Status("S9"))
 		})
+	}
+}
+
+func TestBroker_AnotherConversationStartsFromNothing(t *testing.T) {
+	// regression: the last turn of the conversation before hid the first events of the new one
+	e := newEnv(t)
+	now := store.Now()
+	e.tell(event(Prompt, now-9, nil))
+	e.tell(bash(Permission, now-5, "make", nil))
+	e.tell(event(ToolDone, now-4, fields{"session_id": "C2"}))
+	e.tell(event(Stop, now-6, fields{"session_id": "C2"}))
+	assert.InDelta(t, now-4, e.busy(), 0.001)
+	assert.Equal(t, statusActive, e.Status("S1"))
+	assert.InDelta(t, now-6, e.panes["P1"].Turned, 0.001)
+}
+
+func TestBroker_AClockSetBackDoesNotHoldAStatusForGood(t *testing.T) {
+	e := newEnv(t)
+	now := store.Now()
+	agent := fields{"agent_id": "a1"}
+	e.tell(event(Prompt, now+3600, nil))
+	e.tell(bash(Permission, now+3600, "make", agent))
+	e.tell(bash(ToolDone, now+3600, "make", agent))
+	e.tell(bash(Permission, now+3600, "make", nil))
+	e.tell(event(Interrupt, now-2, nil))
+	assert.Equal(t, statusIdle, e.Status("S1"))
+	e.tell(event(Stop, now-1, nil))
+	assert.Equal(t, statusCompleted, e.Status("S1"))
+}
+
+func TestBroker_ALateEventDoesNotBringAnOldLogBack(t *testing.T) {
+	e := newEnv(t)
+	now := store.Now()
+	e.tell(event(Prompt, now-5, fields{"transcript_path": "/logs/worktree/C1.jsonl"}))
+	e.tell(event(Stop, now-9, nil))
+	assert.Equal(t, "/logs/worktree/C1.jsonl", e.Log("P1"))
+}
+
+// told is all that a pane says of itself.
+type told struct {
+	Status   string
+	Busy     bool
+	Asked    string
+	Held     string
+	Commands string
+}
+
+func (e *env) told() told {
+	res := told{Status: e.Status("S1"), Busy: e.busy() != 0, Commands: fmt.Sprint(e.commands())}
+	if a := e.Asked("C1"); a != nil {
+		res.Asked = a.ID
+	}
+	if h, ok := e.Held("C1"); ok {
+		res.Held = h.ID
+	}
+	return res
+}
+
+// takes has a server take in an event, whose hook can stay there.
+func (e *env) takes(ev Event) {
+	e.t.Helper()
+	over := make(chan struct{})
+	go func() {
+		defer close(over)
+		_, _ = e.handle(e.t.Context(), ev)
+	}()
+	e.eventually(func() bool {
+		select {
+		case <-over:
+			return true
+		default:
+		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		p := e.panes["P1"]
+		return p != nil && (p.held != nil && p.held.At == ev.At || p.waiter != nil && p.waiter.at == ev.At)
+	})
+}
+
+func TestBroker_TheEventsOfATurnSayTheSameInAnyOrder(t *testing.T) {
+	// regression: an event that came after a later one brought back a prompt or a turn that was over
+	start := store.Now() - 100
+	type step struct {
+		ev   Event
+		want told
+	}
+	a1, a2 := fields{"agent_id": "a1"}, fields{"agent_id": "a2"}
+	active := told{Status: statusActive, Busy: true, Commands: "[]"}
+	asks := func(commands string) told { return told{Status: statusBlocked, Busy: true, Commands: commands} }
+	begin := []step{
+		{event(Prompt, start+1, nil), active},
+		{event(Wait, start+1.1, fields{"hook_event_name": "UserPromptSubmit"}), active},
+	}
+	work := slices.Concat(begin, []step{
+		{ask(Tool, start+2, oneQuestion, nil), told{Status: statusActive, Busy: true, Asked: "t1", Commands: "[]"}},
+		{ask(Permission, start+3, oneQuestion, nil), told{Status: statusBlocked, Busy: true, Asked: "t1", Held: "t1", Commands: "[]"}},
+		{ask(ToolDone, start+4, oneQuestion, nil), active},
+		{bash(Permission, start+5, "make", nil), asks("[make]")},
+		{bash(ToolDone, start+6, "make", nil), active},
+		{bash(Permission, start+7, "ls", a1), asks("[ls]")},
+		{bash(ToolDone, start+8, "ls", a1), active},
+	})
+	tests := map[string][]step{
+		"a turn that ends": slices.Concat(work, []step{
+			{event(Stop, start+9, nil), told{Status: statusCompleted, Commands: "[]"}},
+			{event(Wait, start+9.1, fields{"hook_event_name": "Stop"}), told{Status: statusCompleted, Commands: "[]"}},
+			{event(Prompt, start+9.2, nil), active},
+		}),
+		"a turn the user ends": slices.Concat(work, []step{
+			{event(Interrupt, start+9, nil), told{Status: statusIdle, Busy: true, Commands: "[]"}},
+			{bash(ToolFailed, start+9.1, "rm x", fields{"is_interrupt": true}), told{Status: statusIdle, Busy: true, Commands: "[]"}},
+		}),
+		"a question the user ends": slices.Concat(work[:4], []step{
+			{event(Interrupt, start+9, nil), told{Status: statusIdle, Busy: true, Commands: "[]"}},
+		}),
+		"a question open at the end": slices.Concat(work[:4], []step{
+			{event(Stop, start+9, nil), told{Status: statusCompleted, Commands: "[]"}},
+		}),
+		"a subagent asks beside its session": slices.Concat(begin, []step{
+			{bash(Permission, start+2, "make", nil), asks("[make]")},
+			{bash(Permission, start+3, "ls", a1), asks("[ls make]")},
+			{bash(ToolDone, start+4, "ls", a1), asks("[make]")},
+			{bash(ToolDone, start+5, "make", nil), active},
+		}),
+		"two subagents ask": slices.Concat(begin, []step{
+			{bash(Permission, start+2, "ls", a1), asks("[ls]")},
+			{bash(Permission, start+3, "ls", a2), asks("[ls ls]")},
+			{bash(ToolFailed, start+4, "ls", a2), asks("[ls]")},
+			{bash(ToolDone, start+5, "ls", a1), active},
+		}),
+		"a subagent asks after the turn": {
+			{event(Stop, start+1, nil), told{Status: statusCompleted, Commands: "[]"}},
+			{bash(Permission, start+2, "ls", a1), told{Status: statusBlocked, Commands: "[ls]"}},
+			{bash(ToolDone, start+3, "ls", a1), told{Status: statusActive, Commands: "[]"}},
+		},
+	}
+	e := newEnv(t)
+	params := e.Params
+	for name, steps := range tests {
+		for last := range steps {
+			// late is the one that comes after all others, the last one for the usual order
+			for late := range last + 1 {
+				t.Run(fmt.Sprintf("%s/%d after %d", name, late+1, last+1), func(t *testing.T) {
+					params.Path = filepath.Join(t.TempDir(), "panes.json")
+					e.t, e.Broker = t, New(params)
+					e.takes(event(SessionStart, start, fields{"source": "startup"}))
+					for i, s := range steps[:last+1] {
+						if i != late {
+							e.takes(s.ev)
+						}
+					}
+					e.takes(steps[late].ev)
+					assert.Equal(t, steps[last].want, e.told())
+				})
+			}
+		}
 	}
 }

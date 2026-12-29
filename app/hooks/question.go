@@ -115,16 +115,16 @@ func (b *Broker) hold(ctx context.Context, e Event, in payload) (reply Reply, se
 	}
 	b.mu.Lock()
 	p := b.panes[e.PaneID]
-	if p == nil || p.Conversation != in.Conversation {
+	now := b.now()
+	// it can be over already, or a newer one is held
+	if p == nil || p.Conversation != in.Conversation || before(e.At, p.Over, now) || p.held != nil && before(e.At, p.held.At, now) {
 		b.mu.Unlock()
 		return Reply{}, nil
 	}
 	h.ID = rand.Text()
-	if p.Asked != nil && p.Asked.At <= e.At && slices.Equal(questionsOf(p.Asked.Input), h.questions()) {
-		h.ID = p.Asked.ID
-	}
 	p.letGo()
 	p.held = h
+	p.named()
 	b.mu.Unlock()
 
 	select {
@@ -140,6 +140,13 @@ func (b *Broker) hold(ctx context.Context, e Event, in payload) (reply Reply, se
 	b.mu.Unlock()
 	close(h.left)
 	return Reply{}, nil
+}
+
+// named gives a held question the id of its call, which only the hook before its dialog knows.
+func (p *pane) named() {
+	if p.held != nil && p.Asked != nil && p.Asked.At <= p.held.At && slices.Equal(questionsOf(p.Asked.Input), p.held.questions()) {
+		p.held.ID = p.Asked.ID
+	}
 }
 
 func (h Held) questions() []string { return questionsOf(h.Input) }

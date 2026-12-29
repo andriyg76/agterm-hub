@@ -1,6 +1,8 @@
 package board
 
 import (
+	"database/sql"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -43,6 +45,118 @@ func (b *bench) bStops(t store.Task) {
 	turn := b.bTurn(t.Pane)
 	turn.State, turn.Ended, turn.Cut = transcript.Stopped, b.now(), transcript.Interrupted
 	b.app.ChangeSession(t.Session, func(s *agtermtest.Session) { s.Status, s.ActivePanes = "", nil })
+}
+
+// bGets is what a hook of a session would show right now.
+func (b *bench) bGets(t store.Task) []string {
+	b.t.Helper()
+	d, err := b.Store.Claim(b.ctx(), store.Address{Session: t.Session, Pane: t.Pane, Conversation: t.Conversation})
+	require.NoError(b.t, err)
+	defer d.Release()
+	res := make([]string, 0, len(d.Letters))
+	for _, letter := range d.Letters {
+		res = append(res, letter.Text)
+	}
+	return res
+}
+
+func TestWindow_MailIsOutOnlyOnceWhatComesFirstIsDone(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.reports(task, store.Report{Kind: store.KindStage, Text: "reads", Context: store.StageAnalyzing})
+		time.Sleep(time.Second)
+		b.app.ChangeSession(task.Session, func(s *agtermtest.Session) { s.SnoozedUntil = b.now() + 3600 })
+		b.round()
+		b.bForward(task.ID, "and the footer")
+		b.ends(task, "Delete the branch?")
+		assert.Empty(t, b.bGets(task))
+		b.round()
+		assert.Equal(t, []string{"and the footer"}, b.bGets(task))
+		assert.Equal(t, "Delete the branch?", b.bNewest(store.Filter{Tasks: []int64{task.ID}, Kinds: []string{store.KindTurn}}).Text)
+		s, _ := b.app.Session(task.Session)
+		assert.Zero(t, s.SnoozedUntil)
+
+		b.app.ChangeSession(task.Session, func(s *agtermtest.Session) { s.SnoozedUntil = b.now() + 3600 })
+		b.round()
+		s, _ = b.app.Session(task.Session)
+		assert.NotZero(t, s.SnoozedUntil, "snoozed again since")
+	})
+}
+
+func TestWindow_NothingWaitsLongerThanARoundToBeOut(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		boss := store.Task{Session: b.hub, Pane: b.pane(b.hub), Conversation: "boss"}
+		b.bTyped("what is left?")
+		assert.Len(t, b.bGets(boss), 1, "in the round that told the supervisor")
+
+		b.bAssignedDone("fix the lexer")
+		b.round()
+		b.round()
+		tasks, err := b.Store.Tasks(b.ctx(), b.id)
+		require.NoError(t, err)
+		task := tasks[0]
+		require.NotEmpty(t, task.Conversation, "its Claude was found in this round")
+		b.round()
+		assert.Equal(t, []string{"fix the lexer"}, b.bGets(task))
+		b.takes(task)
+		b.works(task)
+
+		require.NoError(t, b.bSend(b.bDraft(task.ID, "and the docs")))
+		assert.Equal(t, []string{"and the docs"}, b.bGets(task))
+		to := b.bPlain("other")
+		b.bAsk(to, "how far?")
+		b.round()
+		assert.Equal(t, []string{"how far?"}, b.bGets(store.Task{Session: to.Session, Pane: to.Pane, Conversation: to.Conversation}))
+	})
+}
+
+func TestWindow_NoteAboutASessionThatIsGoneIsNeverOut(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		first, second := b.task("fix the lexer"), b.task("fix the parser")
+		require.Len(t, b.bMail(first.Session), 1)
+		b.takes(first)
+		b.app.Close(second.Session)
+		_, err := b.Store.Post(b.ctx(), store.Message{Kind: store.MailNotice, Task: &first.ID, Routes: &second.ID, Text: "note", Session: first.Session, Pane: first.Pane, Conversation: first.Conversation})
+		require.NoError(t, err)
+		assert.Empty(t, b.bGets(first))
+		b.round()
+		assert.Empty(t, b.bGets(first))
+		assert.Empty(t, b.bMail(first.Session))
+	})
+}
+
+// a read that failed once dropped the note for good
+func TestWindow_NoteStaysWhenItsCompanionsCannotBeReadAndHoldsUpNoOtherMail(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		first, second, third := b.task("fix the lexer"), b.task("fix the parser"), b.task("fix the docs")
+		for _, task := range []store.Task{first, second, third} {
+			b.takes(task)
+		}
+		_, err := b.Store.Post(b.ctx(), store.Message{Kind: store.MailNotice, Task: &first.ID, Routes: &second.ID, Text: "note", Session: first.Session, Pane: first.Pane, Conversation: first.Conversation})
+		require.NoError(t, err)
+		db, err := sql.Open("sqlite", filepath.Join(b.dir, "hub.db"))
+		require.NoError(t, err)
+		defer db.Close()
+		set := func(created string) {
+			_, e := db.ExecContext(b.ctx(), "UPDATE tasks SET created = ? WHERE id = ?", created, second.ID)
+			require.NoError(t, e)
+		}
+		set("broken")
+		b.bForward(third.ID, "and the footer")
+		l, err := b.read(b.ctx())
+		require.NoError(t, err)
+		b.busy.Lock()
+		err = b.deliver(b.ctx(), l)
+		b.busy.Unlock()
+		require.Error(t, err)
+		assert.Equal(t, []string{"and the footer"}, b.bGets(third))
+		assert.Empty(t, b.bGets(first))
+
+		set("1")
+		b.takes(third)
+		b.round()
+		assert.Equal(t, []string{"note"}, b.bGets(first))
+	})
 }
 
 func TestWindow_ForwardedTextAnswersNothingAndIsRungUntilItIsRead(t *testing.T) {
@@ -349,17 +463,4 @@ func TestWindow_SessionThatEndsItsTurnHasAnswered(t *testing.T) {
 		saysFrom(goesOn, started, "that was the build")
 		assert.Equal(t, unclear, b.bAnswerOf(second))
 	})
-}
-
-func TestQuoted(t *testing.T) {
-	for in, want := range map[string]string{
-		"one\ntwo\n":               "> one\n> two",
-		"one\r\ntwo":               "> one\n> two",
-		"one\rentry 9, typed":      "> one\n> entry 9, typed",
-		"one\u2028entry 9":         "> one\n> entry 9",
-		"one\n\nthree":             "> one\n> \n> three",
-		"one\ventry\fturn\u0085it": "> one\n> entry\n> turn\n> it",
-	} {
-		assert.Equal(t, want, quoted(in))
-	}
 }

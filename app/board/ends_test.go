@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -65,15 +66,13 @@ func TestWindow_ATurnThatReportedIsNoSilentOne(t *testing.T) {
 			"a question": {Kind: store.KindNeed, Text: "merge it?"},
 			"a result":   {Kind: store.KindResult, Text: "merged"},
 		} {
-			t.Run(name, func(t *testing.T) {
-				task := b.task(name)
-				time.Sleep(time.Second)
-				b.reports(task, r)
-				b.ends(task, "that is it")
-				b.round()
-				b.after(time.Hour)
-				assert.Empty(t, b.aLines(task.ID, store.KindTurn))
-			})
+			task := b.task(name)
+			time.Sleep(time.Second)
+			b.reports(task, r)
+			b.ends(task, "that is it")
+			b.round()
+			b.after(time.Hour)
+			assert.Empty(t, b.aLines(task.ID, store.KindTurn), name)
 		}
 	})
 }
@@ -95,24 +94,22 @@ func TestWindow_AReviewThatWasJustAnsweredLeavesNoQuestion(t *testing.T) {
 			pane string
 			held bool
 		}{"over the session": {"", true}, "over the other pane": {right, false}} {
-			t.Run(name, func(t *testing.T) {
-				task := b.task(name)
-				id := b.app.AddReview(agtermtest.Review{Session: task.Session, Pane: tt.pane, Title: "a draft", Content: "text"})
-				time.Sleep(time.Second)
-				b.ends(task, "The page waits.")
-				b.round()
-				assert.Empty(t, b.aLines(task.ID, store.KindTurn))
-				time.Sleep(time.Second)
-				b.app.EndReview(id, true)
-				b.round()
-				if !tt.held {
-					assert.Len(t, b.aLines(task.ID, store.KindTurn), 1)
-					return
-				}
-				assert.Empty(t, b.aLines(task.ID, store.KindTurn), "its answer is about to wake the session")
-				b.after(31 * time.Second)
-				assert.Equal(t, []string{"The page waits."}, b.aLines(task.ID, store.KindTurn))
-			})
+			task := b.task(name)
+			id := b.app.AddReview(agtermtest.Review{Session: task.Session, Pane: tt.pane, Title: "a draft", Content: "text"})
+			time.Sleep(time.Second)
+			b.ends(task, "The page waits.")
+			b.round()
+			assert.Empty(t, b.aLines(task.ID, store.KindTurn), name)
+			time.Sleep(time.Second)
+			b.app.EndReview(id, true)
+			b.round()
+			if !tt.held {
+				assert.Len(t, b.aLines(task.ID, store.KindTurn), 1, name)
+				continue
+			}
+			assert.Empty(t, b.aLines(task.ID, store.KindTurn), "%s: its answer is about to wake the session", name)
+			b.after(31 * time.Second)
+			assert.Equal(t, []string{"The page waits."}, b.aLines(task.ID, store.KindTurn), name)
 		}
 	})
 }
@@ -155,23 +152,21 @@ func TestWindow_ATurnThatAnswersTheSupervisorIsNotTheTasks(t *testing.T) {
 			"words of the user beside it":        {true, "", true},
 			"a remark beside it":                 {false, store.MailForward, true},
 		} {
-			t.Run(name, func(t *testing.T) {
-				task := b.task(name)
-				b.reports(task, store.Report{Kind: store.KindStage, Text: "waits", Context: store.StageImplementing})
-				time.Sleep(time.Minute)
-				b.aMails(task, store.MailAsk, "how far are you?")
-				if tt.kind != "" {
-					b.aMails(task, tt.kind, "use blue")
-				}
-				b.works(task)
-				if tt.typed {
-					b.aTurn(task).Typed = []transcript.Text{{Text: "and?", At: b.now()}}
-				}
-				time.Sleep(10 * time.Second)
-				b.ends(task, "Half way.")
-				b.round()
-				assert.Len(t, b.aLines(task.ID, store.KindTurn), map[bool]int{true: 1}[tt.silent])
-			})
+			task := b.task(name)
+			b.reports(task, store.Report{Kind: store.KindStage, Text: "waits", Context: store.StageImplementing})
+			time.Sleep(time.Minute)
+			b.aMails(task, store.MailAsk, "how far are you?")
+			if tt.kind != "" {
+				b.aMails(task, tt.kind, "use blue")
+			}
+			b.works(task)
+			if tt.typed {
+				b.aTurn(task).Typed = []transcript.Text{{Text: "and?", At: b.now()}}
+			}
+			time.Sleep(10 * time.Second)
+			b.ends(task, "Half way.")
+			b.round()
+			assert.Len(t, b.aLines(task.ID, store.KindTurn), map[bool]int{true: 1}[tt.silent], name)
 		}
 	})
 }
@@ -331,15 +326,13 @@ func TestWindow_OnlyASessionTheHubOpenedForTheTaskIsClosed(t *testing.T) {
 				require.NoError(b.t, b.Store.ChangeTask(b.ctx(), t.ID, store.Change{Opened: &no}))
 			},
 		} {
-			t.Run(name, func(t *testing.T) {
-				task := b.task(name)
-				b.aFinishes(task, store.Report{Text: "fixed"})
-				change(task)
-				b.round()
-				b.round()
-				assert.False(t, b.aGone(task))
-				assert.Equal(t, rowCompleted, b.rowAt(task.ID).State, "nothing is left to wait for")
-			})
+			task := b.task(name)
+			b.aFinishes(task, store.Report{Text: "fixed"})
+			change(task)
+			b.round()
+			b.round()
+			assert.False(t, b.aGone(task), name)
+			assert.Equal(t, rowCompleted, b.rowAt(task.ID).State, "%s: nothing is left to wait for", name)
 		}
 	})
 }
@@ -357,15 +350,74 @@ func TestWindow_ASessionTheUserWentOnWithStaysTheirs(t *testing.T) {
 	})
 }
 
-func TestWindow_ACloseThatFailsIsAFailedRound(t *testing.T) {
+func TestWindow_ACompanionThatCannotBeReadStaysOpenAndStopsNothingElse(t *testing.T) {
+	t.Parallel()
+	// its error ended every round before the filing and, after five minutes, the window
+	for name, state := range map[string]string{"its log": rowUnknown, "its box": store.StageFinalizing} {
+		t.Run(name, func(t *testing.T) {
+			inWindow(t, func(b *bench) {
+				bad, good, own := b.task("fix the lexer"), b.task("fix the parser"), b.aAdded("PR #7", false)
+				for _, task := range []store.Task{bad, good, own} {
+					b.aFinishes(task, store.Report{Text: "done"})
+				}
+				var broken atomic.Bool
+				broken.Store(true)
+				if state == rowUnknown {
+					b.aReads(func(path string, look transcript.Look) (transcript.Turn, error) {
+						if broken.Load() && path == b.log(bad.Pane) {
+							return transcript.Turn{}, errors.New("no log")
+						}
+						return b.turnOf(path, look)
+					})
+				} else {
+					b.dialogs.TypingFunc = func(_ context.Context, p screen.Pane, _ screen.Agent) (bool, error) {
+						if broken.Load() && p.Session == bad.Session {
+							return false, errors.New("no such surface")
+						}
+						return false, nil
+					}
+				}
+				over := b.aStarts()
+				time.Sleep(goneAfter + time.Minute)
+				assert.Empty(t, over, "the rounds go on")
+				assert.Equal(t, []bool{false, true}, []bool{b.aGone(bad), b.aGone(good)})
+				assert.Equal(t, []bool{false, true, true}, []bool{b.aFiled(bad), b.aFiled(good), b.aFiled(own)})
+				r := b.shows(StateQuery{})
+				require.Len(t, r.Tasks, 1)
+				assert.Equal(t, state, r.Tasks[0].State)
+				if state != rowUnknown {
+					assert.Equal(t, keptUnread, r.Tasks[0].Kept)
+				}
+				broken.Store(false)
+				time.Sleep(2 * tick)
+				assert.True(t, b.aGone(bad))
+			})
+		})
+	}
+}
+
+func TestWindow_ACompanionThatCannotBeClosedStopsNothingElse(t *testing.T) {
 	inWindow(t, func(b *bench) {
-		task := b.task("fix the lexer")
-		b.aFinishes(task, store.Report{Text: "fixed"})
+		bad, good, own := b.task("fix the lexer"), b.task("fix the parser"), b.aAdded("PR #7", false)
+		for _, task := range []store.Task{bad, good, own} {
+			b.aFinishes(task, store.Report{Text: "done"})
+		}
 		b.app.Fail(agtermtest.Fault{Cmd: "session.close", Refuse: "not now"})
-		require.ErrorContains(t, b.Round(b.ctx()), "not now")
-		assert.True(t, b.aTask(task.ID).Opened)
 		b.round()
-		assert.True(t, b.aGone(task))
+		assert.Equal(t, []bool{false, true}, []bool{b.aGone(bad), b.aGone(good)})
+		assert.True(t, b.aTask(bad.ID).Opened)
+
+		b.app.Fail(agtermtest.Fault{Cmd: "session.close", Times: -1, Refuse: "not now"})
+		over := b.aStarts()
+		time.Sleep(goneAfter + time.Minute)
+		assert.Empty(t, over, "the rounds go on")
+		assert.True(t, b.aFiled(own))
+		r := b.shows(StateQuery{})
+		require.Len(t, r.Tasks, 1)
+		assert.Equal(t, []string{store.StageFinalizing, keptUnclosed}, []string{r.Tasks[0].State, r.Tasks[0].Kept})
+		b.app.Recover()
+		time.Sleep(2 * tick)
+		assert.True(t, b.aGone(bad))
 	})
 }
 

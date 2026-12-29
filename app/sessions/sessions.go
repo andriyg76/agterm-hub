@@ -193,6 +193,16 @@ func (g gate) enter(ctx context.Context) error {
 	}
 }
 
+// try enters only when nobody is there.
+func (g gate) try() bool {
+	select {
+	case g <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
 func (g gate) leave() { <-g }
 
 // shell runs a command line of the settings and gives what it prints.
