@@ -78,6 +78,8 @@ linters:
       line-length: 140
     misspell:
       locale: US
+      ignore-rules:
+        - dialogue # an id of the page
     wrapcheck:
       extra-ignore-sigs:
         - store.RefusedError # words for the user, which nothing may stand before
