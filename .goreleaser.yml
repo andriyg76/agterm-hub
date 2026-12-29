@@ -1,0 +1,49 @@
+version: 2
+
+release:
+  name_template: Version {{ .Version }}
+
+builds:
+  - id: agterm-hub
+    main: ./app/agterm-hub
+    binary: agterm-hub
+    env:
+      - CGO_ENABLED=0
+    # it works inside agterm, which is an app for macOS
+    goos:
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.revision={{.Tag}}-{{.ShortCommit}}-{{ trimsuffix (replace (replace .CommitDate "-" "") ":" "") "Z" }}
+
+archives:
+  - id: agterm-hub
+    ids:
+      - agterm-hub
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+
+homebrew_casks:
+  - name: agterm-hub
+    ids:
+      - agterm-hub
+    repository:
+      owner: umputun
+      name: homebrew-apps
+    homepage: https://github.com/umputun/agterm-hub
+    description: agterm companion for working with high-level tasks
+    license: MIT
+    binaries:
+      - agterm-hub
+    # the release binaries are unsigned, so macOS quarantines what brew downloads.
+    # this is a custom_block rather than hooks.post.install because goreleaser wraps that hook
+    # in a `postflight do` stanza, which homebrew deprecated in favour of postflight_steps
+    custom_block: |
+      postflight_steps do
+        on_macos do
+          run "/usr/bin/xattr",
+              args: ["-dr", "com.apple.quarantine", "{{ `{{staged_path}}` }}/agterm-hub"]
+        end
+      end
