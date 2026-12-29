@@ -53,7 +53,8 @@ func TestCenter_CommandOfTheSupervisor(t *testing.T) {
 	for _, tt := range []struct{ launcher, command, model, effort, want string }{
 		{"claude2", "", "", "low", "claude2 --effort low"},
 		{"gone", "", "", "", "claude"},
-		{"claude2", "boss --fast", "opus[1m]", "medium", "boss --fast --model 'opus[1m]' --effort medium"},
+		{"claude2", "boss --fast", "opus[1m]", "medium", "boss --fast --model 'opus[1m]' --fallback-model sonnet --effort medium"},
+		{"claude2", "", "sonnet", "", "claude2 --model sonnet"},
 	} {
 		r.set.SupervisorCommand, r.set.SupervisorModel, r.set.SupervisorEffort = tt.command, tt.model, tt.effort
 		own, err := r.launchers()

@@ -50,7 +50,7 @@ What the hub tells the agents can be changed too, see [texts](texts.md).
 | Setting | Takes | Built in | What it is for |
 |---|---|---|---|
 | `supervisor-command` | text |  | Command that starts the Claude under the page. Empty for that of the session you press the key in, else the first one of Claude Code. |
-| `supervisor-model` | text |  | Model of that Claude. Empty for the default of the command. |
+| `supervisor-model` | text | `opus` | Model of that Claude. Sonnet takes its place while it cannot be used. Empty for the default of the command. |
 | `supervisor-effort` | `low`, `medium`, `high` | `low` | How much it thinks. Low is enough to sort what you type and to answer from looks. |
 
 ### Projects

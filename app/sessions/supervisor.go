@@ -21,6 +21,9 @@ import (
 // sets that of its own row, so this one does nothing. It has to be the path of a program: agterm gives it arguments.
 const noStatus = "/usr/bin/true"
 
+// fallbackModel is what Claude Code goes on with by itself for an account that cannot use the model of the settings.
+const fallbackModel = "sonnet"
+
 const oldRules = "The supervisor keeps its old rules: "
 
 // setup is all that a supervisor is started with.
@@ -66,6 +69,9 @@ func (c *Center) command(own launchers) string {
 	line = cmp.Or(set.SupervisorCommand, line)
 	if set.SupervisorModel != "" {
 		line += " --model " + quoted(set.SupervisorModel)
+		if set.SupervisorModel != fallbackModel {
+			line += " --fallback-model " + fallbackModel
+		}
 	}
 	if set.SupervisorEffort != "" {
 		line += " --effort " + quoted(set.SupervisorEffort)

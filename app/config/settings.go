@@ -27,7 +27,7 @@ type Settings struct {
 	AccountFull      int      `set:"account-full" group:"Agents" title:"Switch accounts at" default:"0" min:"0" max:"100" unit:"%" about:"A new task starts on the next Claude command once the week of the first one is used this far. 0 never switches."`
 
 	SupervisorCommand string `set:"supervisor-command" group:"Supervisor" title:"Command" about:"Command that starts the Claude under the page. Empty for that of the session you press the key in, else the first one of Claude Code."`
-	SupervisorModel   string `set:"supervisor-model" group:"Supervisor" title:"Model" about:"Model of that Claude. Empty for the default of the command."`
+	SupervisorModel   string `set:"supervisor-model" group:"Supervisor" title:"Model" default:"opus" about:"Model of that Claude. Sonnet takes its place while it cannot be used. Empty for the default of the command."`
 	SupervisorEffort  string `set:"supervisor-effort" group:"Supervisor" title:"Effort" kind:"choice" of:"low,medium,high" default:"low" about:"How much it thinks. Low is enough to sort what you type and to answer from looks."`
 
 	NewProjects    string   `set:"new-projects" group:"Projects" title:"Workspace for new sessions" default:"hub" about:"The workspace in agterm where a project without a session gets one."`
