@@ -1,0 +1,150 @@
+package sessions
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/umputun/agterm-hub/app/agterm"
+)
+
+// Checkout is the main checkout that holds a folder, also for one of its worktrees, "" outside of git.
+func Checkout(folder string) string {
+	for at := filepath.Clean(folder); ; at = filepath.Dir(at) {
+		git := filepath.Join(at, ".git")
+		if isDir(git) {
+			return at
+		}
+		if isFile(git) {
+			return linked(at, git)
+		}
+		if at == filepath.Dir(at) {
+			return ""
+		}
+	}
+}
+
+// linked is the checkout behind a .git that is a file: the main one of a worktree, while a submodule is one of its own.
+func linked(at, git string) string {
+	text, err := os.ReadFile(git) //nolint:gosec // the .git of a project
+	if err != nil {
+		return at
+	}
+	link := strings.TrimSpace(strings.TrimPrefix(string(text), "gitdir:"))
+	if !filepath.IsAbs(link) {
+		link = filepath.Join(at, link)
+	}
+	trees := filepath.Dir(filepath.Clean(link))
+	if repo := filepath.Dir(trees); filepath.Base(trees) == "worktrees" && filepath.Base(repo) == ".git" {
+		return filepath.Dir(repo)
+	}
+	return at
+}
+
+// projectOf is the checkout a session sits in, else its folder, since a project need not be a checkout.
+func projectOf(node agterm.Session) string {
+	cwd := node.Cwd
+	if cwd == "" {
+		cwd = "/"
+	}
+	if at := Checkout(cwd); at != "" {
+		return at
+	}
+	return cwd
+}
+
+// ProjectsOf is the project of each terminal of the window that stands under no other session, but for the hub and the
+// sessions of the workspaces to leave out.
+func ProjectsOf(tree agterm.Tree, hub string, leaveOut []string) map[string]string {
+	res := map[string]string{}
+	for _, node := range topLevel(tree, hub, leaveOut) {
+		res[node.ID] = projectOf(node)
+	}
+	return res
+}
+
+func topLevel(tree agterm.Tree, hub string, leaveOut []string) []agterm.Session {
+	return slices.DeleteFunc(tree.Sessions(), func(n agterm.Session) bool {
+		return n.ID == hub || !n.TopLevel() || slices.Contains(leaveOut, n.Workspace)
+	})
+}
+
+// Projects are the open projects, then the checkouts in the same folders and in those of the settings. The home folder
+// and those above it are left out: a look into all of it has macOS ask for permissions.
+func (s *Sessions) Projects(open []string) []string {
+	res, seen, folders := []string{}, map[string]bool{}, map[string]bool{}
+	add := func(at string) {
+		if !seen[at] {
+			seen[at] = true
+			res = append(res, at)
+		}
+	}
+	for _, at := range open {
+		add(at)
+		folders[filepath.Dir(at)] = true
+	}
+	for _, folder := range s.p.Settings().ProjectFolders {
+		folders[s.path(folder)] = true
+	}
+	for _, folder := range slices.Sorted(maps.Keys(folders)) {
+		if rel, err := filepath.Rel(folder, s.p.Home); err != nil || filepath.IsLocal(rel) {
+			continue
+		}
+		// one that cannot be read hides no other
+		entries, _ := os.ReadDir(folder)
+		for _, e := range entries {
+			// a link can lead to a project of another folder
+			if at := filepath.Join(folder, e.Name()); e.IsDir() && isFile(filepath.Join(at, ".git", "HEAD")) {
+				add(at)
+			}
+		}
+	}
+	return res
+}
+
+// path is a path of the settings with the home folder for ~.
+func (s *Sessions) path(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		p = filepath.Join(s.p.Home, p[1:])
+	}
+	return filepath.Clean(p)
+}
+
+// parent is the session a new one of the project goes under. When there is none, it opens a plain shell for it.
+func (s *Sessions) parent(ctx context.Context, w site, o Opening) (agterm.Session, error) {
+	turn := s.project(o.Window)
+	if err := turn.enter(ctx); err != nil {
+		return agterm.Session{}, err
+	}
+	defer turn.leave()
+	tree, err := w.Tree(ctx, w.window)
+	if err != nil {
+		return agterm.Session{}, fmt.Errorf("read what is open in agterm: %w", err)
+	}
+	set := s.p.Settings()
+	nodes := topLevel(tree, o.Hub, set.SkipWorkspaces)
+	// a session the user opened comes before a shell this one did
+	slices.SortStableFunc(nodes, func(a, b agterm.Session) int {
+		return rank(a.Workspace == set.NewProjects) - rank(b.Workspace == set.NewProjects)
+	})
+	if node, ok := firstOf(nodes, func(n agterm.Session) bool { return projectOf(n) == o.Project }); ok {
+		return node, nil
+	}
+	id, err := w.NewSession(ctx, agterm.NewSession{Window: w.window, Workspace: set.NewProjects, Cwd: o.Project,
+		Name: filepath.Base(o.Project)})
+	if err != nil {
+		return agterm.Session{}, fmt.Errorf("open a session for the project: %w", err)
+	}
+	return agterm.Session{ID: id}, nil
+}
+
+func rank(last bool) int {
+	if last {
+		return 1
+	}
+	return 0
+}

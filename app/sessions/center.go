@@ -1,0 +1,249 @@
+package sessions
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"sync/atomic"
+
+	log "github.com/go-pkgz/lgr"
+
+	"github.com/umputun/agterm-hub/app/agterm"
+	"github.com/umputun/agterm-hub/app/store"
+)
+
+const (
+	hubName  = "agterm-hub" // of the session with the page, and the title of what is told there
+	viewSize = 95           // percent of the session that a view over the page takes
+	// how agterm lists an overlay over all panes that is out of sight
+	wholeHidden = "session"
+)
+
+var errClosed = errors.New("the session of the hub is closed")
+
+// Center is the hub's own session in one window: the supervisor in its pane and the page over it.
+type Center struct {
+	sessions *Sessions
+	w        site
+	hub      store.Hub
+	url      string
+
+	showing atomic.Bool // Show is at work
+	placing gate        // for the one who puts the page there, so that the key and a launch at once open one
+	viewing gate        // for the one who opens or closes a view over the page
+
+	mu       sync.Mutex // guards what follows, never held during a call
+	stale    string     // address of the page of the server before this one, "" once that is closed
+	viewed   string     // id of the last view that was opened over the page
+	oldRules string     // why the supervisor still has the rules of its start, "" when it has the current ones
+	lent     bool       // the page is on another device, or a review of another session lies in its place
+}
+
+// Center is the hub of a window. Stale is the address of the page an earlier server left there, "" for none.
+func (s *Sessions) Center(h store.Hub, url, stale string) *Center {
+	return &Center{w: s.at(Place{Window: h.Window, Socket: h.Socket}), sessions: s, hub: h, url: url, stale: stale,
+		placing: newGate(), viewing: newGate()}
+}
+
+// Showing tells whether Show is at work, which can take minutes when Claude asks whether to trust its folder.
+func (c *Center) Showing() bool { return c.showing.Load() }
+
+// OldRules is why the supervisor goes on with the rules it was started with although there are newer ones, "" otherwise.
+func (c *Center) OldRules() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.oldRules
+}
+
+// Show puts the page over the session of the hub. Before that it starts the Claude there when the pane is at a shell,
+// or when that Claude was started with another setup. It tells the user why it could not.
+func (c *Center) Show(ctx context.Context) {
+	if !c.showing.CompareAndSwap(false, true) {
+		return
+	}
+	defer c.showing.Store(false)
+	if err := c.place(ctx); err != nil {
+		log.Printf("[WARN] show the page in window %s: %v", c.w.window, err)
+		c.tell(ctx, err.Error())
+	}
+}
+
+func (c *Center) tell(ctx context.Context, text string) {
+	err := c.w.Notify(ctx, agterm.Notice{Window: c.w.window, Session: c.hub.Session, Title: hubName, Body: text})
+	if err != nil {
+		log.Printf("[WARN] tell the user: %v", err)
+	}
+}
+
+func (c *Center) place(ctx context.Context) error {
+	if err := c.placing.enter(ctx); err != nil {
+		return err
+	}
+	defer c.placing.leave()
+	// a new pane first reports neither a program nor a shell
+	node, _, err := c.w.until(ctx, c.hub.Session, func(n agterm.Session) bool {
+		return len(n.Program(agterm.Left)) > 0 || n.Shell(agterm.Left) != ""
+	})
+	if err != nil {
+		return err
+	}
+	err = c.closeStale(ctx, node)
+	if err != nil {
+		return err
+	}
+	if node.Shell(agterm.Left) != "" || c.outdated(node) {
+		err = c.replace(ctx, node)
+		if err != nil {
+			return err
+		}
+	}
+	// a restart took the page of the pane with it
+	tree, err := c.w.Tree(ctx, c.w.window)
+	if err != nil {
+		return fmt.Errorf("read what is open in agterm: %w", err)
+	}
+	node, ok := tree.Session(c.hub.Session)
+	if !ok {
+		return errClosed
+	}
+	if err := c.clear(ctx, node); err != nil {
+		return err
+	}
+	return c.uncover(ctx, tree, node)
+}
+
+func (c *Center) closeStale(ctx context.Context, node agterm.Session) error {
+	c.mu.Lock()
+	stale := c.stale
+	c.mu.Unlock()
+	if stale == "" {
+		return nil
+	}
+	for _, p := range node.Pages {
+		if p.URL != stale {
+			continue
+		}
+		if err := c.w.CloseOverlay(ctx, c.w.window, node.ID, p.Pane); err != nil {
+			return fmt.Errorf("close the old page: %w", err)
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.stale = ""
+	return nil
+}
+
+// clear takes away what keeps the left pane out of sight or without the keyboard.
+func (c *Center) clear(ctx context.Context, node agterm.Session) error {
+	if node.ScratchShown {
+		if err := c.w.HideScratch(ctx, c.w.window, node.ID); err != nil {
+			return fmt.Errorf("hide the scratch pane: %w", err)
+		}
+	}
+	if node.HasSplit {
+		if err := c.w.FocusPane(ctx, c.w.window, node.ID, agterm.Left); err != nil {
+			return fmt.Errorf("go to the left pane: %w", err)
+		}
+	}
+	return nil
+}
+
+// uncover opens the page, or brings back what is out of sight.
+func (c *Center) uncover(ctx context.Context, tree agterm.Tree, node agterm.Session) error {
+	switch {
+	case slices.ContainsFunc(node.Pages, c.own):
+		if slices.Contains(node.HiddenOverlays, agterm.Left) {
+			return c.unhide(ctx, agterm.Left)
+		}
+	case tree.ReviewOver(node.ID) != "":
+		// it goes home by itself, and the page has to come then
+		c.lend(true)
+		if slices.Contains(node.HiddenOverlays, wholeHidden) {
+			return c.unhide(ctx, agterm.Whole)
+		}
+	default:
+		if err := c.CloseView(ctx, node); err != nil {
+			return err
+		}
+		return c.openPage(ctx)
+	}
+	return nil
+}
+
+func (c *Center) unhide(ctx context.Context, pane string) error {
+	if err := c.w.ShowOverlay(ctx, c.w.window, c.hub.Session, pane); err != nil {
+		return fmt.Errorf("show the page again: %w", err)
+	}
+	return nil
+}
+
+func (c *Center) openPage(ctx context.Context) error {
+	_, err := c.w.OpenOverlay(ctx, agterm.Overlay{Window: c.w.window, Session: c.hub.Session, Pane: agterm.Left, URL: c.url,
+		Chromeless: true, JavaScript: true})
+	if err != nil {
+		return fmt.Errorf("open the page: %w", err)
+	}
+	c.lend(false)
+	return nil
+}
+
+func (c *Center) own(p agterm.Page) bool { return p.URL == c.url }
+
+func (c *Center) lend(lent bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.lent = lent
+}
+
+func (c *Center) isLent() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.lent
+}
+
+// Restore opens the page after a launch of agterm, unless something is open there, and leaves the rest of the session as
+// it is.
+func (c *Center) Restore(ctx context.Context) {
+	if err := c.restore(ctx); err != nil {
+		log.Printf("[WARN] the page of window %s did not come back: %v", c.w.window, err)
+	}
+}
+
+func (c *Center) restore(ctx context.Context) error {
+	if err := c.placing.enter(ctx); err != nil {
+		return err
+	}
+	defer c.placing.leave()
+	node, ok, err := c.w.find(ctx, c.hub.Session)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errClosed
+	}
+	if !c.vacant(node) {
+		return nil
+	}
+	return c.openPage(ctx)
+}
+
+// vacant tells whether nothing is open over the session or its left pane, and no device that had the page leads that
+// pane, where it would open again.
+func (c *Center) vacant(node agterm.Session) bool {
+	return node.Vacant(agterm.Left) && (!c.isLent() || !node.LedElsewhere(agterm.Left))
+}
+
+// BringBack opens the page here again once it ended on another device that showed it, or once a review that lay in its
+// place went home. One that the user closed on this Mac stays closed. The node is that of the hub in this round.
+func (c *Center) BringBack(ctx context.Context, node agterm.Session) {
+	if i := slices.IndexFunc(node.Pages, c.own); i >= 0 {
+		c.lend(node.Pages[i].Remote)
+		return
+	}
+	// Show puts it there itself and can hold its turn for minutes
+	if c.isLent() && !c.Showing() && c.vacant(node) {
+		c.Restore(ctx)
+	}
+}

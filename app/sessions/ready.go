@@ -1,0 +1,144 @@
+package sessions
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	log "github.com/go-pkgz/lgr"
+
+	"github.com/umputun/agterm-hub/app/agterm"
+)
+
+const (
+	readyWait = 30 * time.Second
+	trustWait = 10 * time.Minute // the answer is the user's
+	boxLines  = 40
+	boxColumn = 2 // of the caret in an empty input box
+	trustNote = "Claude asks whether to trust the folder of the hub. Answer it, and the page opens after that"
+)
+
+var (
+	composer = regexp.MustCompile(`(?m)^\s*❯`)
+	notFound = regexp.MustCompile(`(?i)not found|unknown command|no such file`)
+)
+
+// starting is the supervisor from its start until its input box is on the screen.
+type starting struct {
+	session string
+	command string
+	runs    func(program string) bool // whether a program is Claude Code
+
+	asked    bool // Claude asked whether to trust the folder
+	deadline time.Time
+}
+
+// ready waits for the input box of a Claude that was just started. Its program alone says nothing: a script around it
+// runs before anything is drawn.
+func (w site) ready(ctx context.Context, s starting) error {
+	s.deadline = time.Now().Add(readyWait)
+	defer func() {
+		if s.asked {
+			w.unask(ctx, s.session)
+		}
+	}()
+	for {
+		node, ok, err := w.find(ctx, s.session)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errClosed
+		}
+		done, err := w.look(ctx, &s, node)
+		if err != nil || done {
+			return err
+		}
+		if !time.Now().Before(s.deadline) {
+			return s.late(node)
+		}
+		if err := pause(ctx); err != nil {
+			return err
+		}
+	}
+}
+
+func (w site) look(ctx context.Context, s *starting, node agterm.Session) (bool, error) {
+	runs := s.runs(program(node.Program(agterm.Left)))
+	if s.asked && !runs {
+		return false, errors.New("the supervisor ended at the question whether to trust the folder of the hub. Open the hub again and answer it with yes")
+	}
+	text, err := w.Text(ctx, agterm.TextRequest{Window: w.window, Session: s.session, Pane: agterm.Left, Lines: boxLines})
+	if err != nil {
+		return false, fmt.Errorf("read the screen of the supervisor: %w", err)
+	}
+	if !runs {
+		return false, s.missing(node, text)
+	}
+	// its answers have the mark of an input box, so it comes first
+	if strings.Contains(text, trusts) {
+		return false, w.ask(ctx, s)
+	}
+	if !composer.MatchString(text) {
+		return false, nil
+	}
+	column, err := w.Cursor(ctx, w.window, s.session, agterm.Left)
+	if err != nil {
+		return false, fmt.Errorf("read the caret of the supervisor: %w", err)
+	}
+	return column == boxColumn, nil
+}
+
+// ask brings the question whether to trust the folder in front of the user, once.
+func (w site) ask(ctx context.Context, s *starting) error {
+	if s.asked {
+		return nil
+	}
+	if err := w.SelectSession(ctx, w.window, s.session); err != nil {
+		return fmt.Errorf("the supervisor asks in the session %s whether to trust its folder. Answer it there, then open the hub again: %w", hubName, err)
+	}
+	s.asked, s.deadline = true, time.Now().Add(trustWait)
+	if err := w.OpenHUD(ctx, agterm.HUD{Window: w.window, Session: s.session, Message: hubName, Detail: trustNote}); err != nil {
+		log.Printf("[WARN] say what to answer: %v", err)
+	}
+	return nil
+}
+
+func (w site) unask(ctx context.Context, session string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupWait)
+	defer cancel()
+	if err := w.CloseHUD(ctx, w.window, session); err != nil {
+		log.Printf("[WARN] take the note about the folder away: %v", err)
+	}
+}
+
+// missing is an error once the shell says that it does not know the command. A shell that is still starting says other
+// things.
+func (s *starting) missing(node agterm.Session, text string) error {
+	if node.Shell(agterm.Left) == "" {
+		return nil
+	}
+	name := nameOf(s.command)
+	for line := range strings.Lines(text) {
+		if strings.Contains(line, name) && notFound.MatchString(line) {
+			return fmt.Errorf("there is no command %s in your shell. Install Claude Code, or name the command that starts it in the settings of the hub", name)
+		}
+	}
+	return nil
+}
+
+func (s *starting) late(node agterm.Session) error {
+	switch {
+	case s.asked:
+		return fmt.Errorf("the question whether to trust the folder of the hub was not answered within %.0f minutes. Answer it, then open the hub again",
+			trustWait.Minutes())
+	case node.Shell(agterm.Left) != "":
+		return fmt.Errorf("the supervisor did not start with %s. Try that command in a terminal, then open the hub again", s.command)
+	default:
+		return fmt.Errorf("the supervisor was not ready within %.0f seconds. Look at what it asks in the session %s, then open the hub again",
+			readyWait.Seconds(), hubName)
+	}
+}
