@@ -339,6 +339,17 @@ func TestGitHub_AnItemHasWhatThePageShows(t *testing.T) {
 		{Kind: saidComment, Author: "coveralls", At: day4, Body: "covered", URL: "https://github.com/c"}}, thread.Events)
 }
 
+func TestGitHub_AnOwnPRHasTheTimeOfWhatWasSaidOnTheItemItAnswers(t *testing.T) {
+	g := newGitHubTest(t)
+	app := g.hub.repo("owner/app")
+	issue := app.add(kindIssue, 5)
+	issue.comments = []object{comment("alice", day1, "it broke"), comment("bob", day3, "works for me"), comment("coveralls", day4, "covered")}
+	own := app.add(kindPR, 6)
+	own.author, own.body, own.created = "me", "fixes #5", day2
+	require.NoError(t, g.check("owner/app"))
+	assert.InDelta(t, seconds(day3), g.row(6).At, 0)
+}
+
 func TestGitHub_OnlyWhatChangedIsReadAgain(t *testing.T) {
 	g := newGitHubTest(t)
 	app, site := g.hub.repo("owner/app"), g.hub.repo("owner/site")

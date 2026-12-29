@@ -321,7 +321,7 @@ func (g *gitHub) found(ctx context.Context, one stock, cwd string) (res []entry,
 		if dropped {
 			continue
 		}
-		own.Forge, own.Host, own.Repo, own.Cwd = GitHub, githubHost, one.Name, cwd
+		own.Forge, own.Host, own.Repo, own.Cwd, own.At = GitHub, githubHost, one.Name, cwd, seconds(h.spoken(p, all))
 		if own.Thread, err = h.thread(p, all); err != nil {
 			return nil, "", err
 		}
@@ -394,8 +394,7 @@ func weigh(ctx context.Context, j *judge, repo string, c candidate) (said *verdi
 
 // row is a place as the page shows it, by its verdict if it has one.
 func (p place) row(said *verdict) (res entry, dropped bool) {
-	res = entry{Kind: p.Kind, Number: p.Number, Title: p.Title, URL: p.URL, Author: p.Author, Section: sectionNeeds, Reason: capital(p.Reason),
-		At: seconds(p.spoken()), Changed: p.UpdatedAt}
+	res = entry{Kind: p.Kind, Number: p.Number, Title: p.Title, URL: p.URL, Author: p.Author, Section: sectionNeeds, Reason: capital(p.Reason), Changed: p.UpdatedAt}
 	if p.waits() {
 		res.Section = sectionWaiting
 	}
@@ -412,10 +411,10 @@ func (p place) row(said *verdict) (res entry, dropped bool) {
 	return res, false
 }
 
-// spoken is when somebody last wrote on an item. Commits and bots do not count.
-func (i item) spoken() string {
-	res := i.CreatedAt
-	for _, one := range i.Said {
+// spoken is when somebody last wrote in the thread of an item. Commits and bots do not count.
+func (h hub) spoken(p place, all map[string]item) string {
+	res := p.CreatedAt
+	for _, one := range h.entries(p, all) {
 		if one.At != "" && !isBot(one.Author) {
 			res = max(res, one.At)
 		}
