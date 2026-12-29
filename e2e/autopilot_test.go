@@ -137,9 +137,8 @@ func TestPilot_ANewTaskGetsTheChoiceBesideItsText(t *testing.T) {
 	p.until(boxSent)
 	assert.Equal(t, 1, h.newest(store.AuthorUser).Pilot)
 	assert.False(t, p.is(byItselfOn))
-	h.boss.deaf()
 	p.click("#pilot")
-	p.until(byItselfOn)
+	p.until(byItselfOn + " && " + boxFree)
 	p.types("try a denser list")
 	p.click("#by-itself")
 	assert.False(t, p.is(byItselfOn))
@@ -148,7 +147,10 @@ func TestPilot_ANewTaskGetsTheChoiceBesideItsText(t *testing.T) {
 	entry := h.newest(store.AuthorUser)
 	assert.Equal(t, -1, entry.Pilot)
 	assert.True(t, p.is(byItselfOn))
-	h.sql("UPDATE log SET state = 'failed' WHERE id = ?", entry.ID)
+	h.change(func(ctx context.Context, s *store.Store) error {
+		_, err := s.FailEntry(ctx, h.window, entry.ID, "nobody took it")
+		return err
+	})
 	p.click(".unsent:has-text('try a denser list') >> text=Put in the box")
 	p.until("document.getElementById('box').value === 'try a denser list'")
 	assert.False(t, p.is(byItselfOn), "the choice comes back with its text")
