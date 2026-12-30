@@ -94,13 +94,13 @@ func read(data []byte) (payload, bool) {
 
 // command is that of a shell call, "" for any other.
 func (p payload) command() string {
-	var in struct {
-		Command string `json:"command"`
-	}
+	// a struct would take a Command as well, and this one decides what runs without a question
+	var in map[string]any
 	if p.Tool != toolBash || json.Unmarshal(p.Input, &in) != nil {
 		return ""
 	}
-	return in.Command
+	res, _ := in["command"].(string)
+	return res
 }
 
 // change is what an event says about the turn of its session.

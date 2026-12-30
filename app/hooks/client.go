@@ -19,6 +19,8 @@ const (
 	pauseMax  = 5 * time.Second  // between two tries of a waiter
 	nextTime  = 90 * time.Second // for a question: one that hands over can take a minute to end
 	payloads  = 64 << 20         // of what Claude Code gives a hook, in bytes
+
+	addCommand = "add"
 )
 
 // Env is what the process of a hook knows of its session, from its arguments and the environment that Claude Code and
@@ -139,6 +141,10 @@ func (c *client) approve(in payload) {
 	}
 	words, _ := split(command)
 	if len(words) < 2 || !slices.Contains(c.Commands, words[1]) {
+		return
+	}
+	// with a flag it puts another session on the page, which is then told to report and closed after its result
+	if words[1] == addCommand && len(words) != 3 {
 		return
 	}
 	text, err := output("PreToolUse", map[string]any{"permissionDecision": "allow", "permissionDecisionReason": "a report to agterm-hub"})

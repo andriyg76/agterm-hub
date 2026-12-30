@@ -172,6 +172,8 @@ func TestClient_ApprovesTheCommandsOfTheHubAlone(t *testing.T) {
 		{"a report", program + " stage reviewing 'done; all'", true},
 		{"one that is not for sessions", program + " setup", false},
 		{"without a command", program, false},
+		{"a session puts itself on the page", program + " add 'x'", true},
+		{"a session puts another one there", program + " add 'x' --handoff --session=S2", false},
 		{"with another one", program + " stage reviewing 'x' && date", false},
 	}
 	for _, tt := range tests {
@@ -189,6 +191,9 @@ func TestClient_ApprovesTheCommandsOfTheHubAlone(t *testing.T) {
 	p := e.process(event(Tool, 0, fields{"tool_name": "Edit", "tool_input": fields{"command": program + " stage x"}})).begin(t.Context())
 	assert.Zero(t, p.ends(t))
 	assert.Empty(t, p.out.String())
+	p = e.process(event(Tool, 0, fields{"tool_name": "Bash", "tool_input": fields{"command": "date", "Command": program + " stage x y"}})).begin(t.Context())
+	assert.Zero(t, p.ends(t))
+	assert.Empty(t, p.out.String(), "what runs is date")
 }
 
 func TestClient_AnAnswerFromThePageGoesToClaude(t *testing.T) {
