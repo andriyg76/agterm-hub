@@ -70,7 +70,8 @@ approvals stay yours: the agents ask before what your own rules or settings make
 ⌃, opens them all: which commands start your agents, which model the supervisor has, how long autopilot waits, which
 repos to look at, and every text the hub tells the agents. They are kept as plain files in `~/.config/agterm-hub`, see
 [settings](docs/settings.md), [texts](docs/texts.md), [updates](docs/updates.md) and
-[GitHub and GitLab](docs/forges.md). Another program can [open a task](docs/programs.md) on the page.
+[GitHub and GitLab](docs/forges.md). You can leave it to an agent too: with the skill that setup installs it can
+explain each setting, change it and check the result. Another program can [open a task](docs/programs.md) on the page.
 
 ## Good to know
 

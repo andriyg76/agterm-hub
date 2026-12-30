@@ -1,6 +1,6 @@
 ---
 name: agterm-hub
-description: Look up the tasks of agterm-hub, the page where the user gives work to agent sessions - list them, search them by words or by the link of a PR, issue or discussion, and read what was asked, decided and done in one - or put the work of an already open agterm session on that page. Use when the user names a hub task ("hub task 123", "task 563", "we did this in hub task N", "as in that hub task"), asks what was done before on the same or a similar PR, issue or topic, asks to list or search hub tasks, or when a prompt carries /agterm-hub along with other work such as a review. Also use when the user says "put this on agterm-hub", "add this to agterm-hub", "show this session in agterm-hub", "track this in agterm-hub", or when a script or scheduled job that opens a session should have it shown there. Not for giving agterm-hub new work to start, which the user types on its page.
+description: Look up the tasks of agterm-hub, the page where the user gives work to agent sessions - list them, search them by words or by the link of a PR, issue or discussion, and read what was asked, decided and done in one - or put the work of an already open agterm session on that page. Use when the user names a hub task ("hub task 123", "task 563", "we did this in hub task N", "as in that hub task"), asks what was done before on the same or a similar PR, issue or topic, asks to list or search hub tasks, or when a prompt carries /agterm-hub along with other work such as a review. Also use when the user says "put this on agterm-hub", "add this to agterm-hub", "show this session in agterm-hub", "track this in agterm-hub", or when a script or scheduled job that opens a session should have it shown there. Also use to set up or configure agterm-hub: install or remove its plugin, skills and key, explain or change a setting, a prompt or the list of GitHub and GitLab, or find out why something does not work. Not for giving agterm-hub new work to start, which the user types on its page.
 ---
 
 <!-- written by agterm-hub setup -->
@@ -61,6 +61,40 @@ apostrophe. Only the Claude in the left pane can add its own session.
   `stage waiting 'what it waits for'`, with the time when it is known, before the turn ends. Start a background command
   that watches for it where one can, since nothing else wakes the session.
 - **It prints nothing**: no agterm-hub runs in this window. Say so and go on with the work.
+
+## Set up and configure
+
+Everything the settings screen of the page has (⌃, there) is in plain files, so you can do it for the user. Change only
+what they asked for, and tell them the old and the new value.
+
+```bash
+{{.Hub}} doctor                   # what is missing or wrong, and what to do about it
+{{.Hub}} export "$(mktemp -d)"    # every setting and prompt with its built-in value, explained
+{{.Hub}} setup --yes              # install or renew the plugin, the skills and the key. --key ctrl+a>h for another key
+```
+
+- **Know the settings from `export`, never from memory.** The file `config` it writes has each one by group: its title
+  on the screen, what it does, the values it takes and the built-in one. The command says where it wrote it. Take a new
+  folder each time, since files that are there already stay as they are. Pages that a text names as `docs/...` are at
+  https://github.com/umputun/agterm-hub/tree/master/docs
+- **The user's own settings are in `~/.config/agterm-hub/config`**, or in the folder that `AGTERM_HUB_CONFIG` names. It
+  can be missing, and has only what differs from the built-in values: one `name = value` on a line, a list with commas,
+  no quotes around a value. Never copy the exported file there: add or change the one line, and leave the other lines
+  and the comments as they are. A line taken out brings the built-in value back.
+- **A change counts within seconds.** Then run `doctor`: it names an unknown setting or a wrong value, and until that is
+  corrected the hub goes on with the settings it had. What is about the supervisor counts once the user presses the
+  key of the page again, what is about new tasks from the next one on. `limits-command`, `autopilot-seconds` and
+  `gitea-hosts` show on an open page only once it is loaded again.
+- **A prompt of the user's own** is a file of the same name in `~/.config/agterm-hub/texts`. Start from the exported
+  one and keep its parts in double braces, which the hub fills in. `doctor` does not see an error in it: the settings
+  screen does, under “Prompts for the agents”.
+- **What users ask for most**: a second Claude account (`claude`), Codex beside Claude in each task (`peer-agent`), the
+  repos of the GitHub list (`github-repos`, after `gh auth login`), a GitLab server (`gitlab-hosts`, after
+  `glab auth login --hostname HOST`), projects with no open session (`project-folders`).
+- **Ask before `setup`, `setup remove`, `restart` and `stop`**, unless the user asked for that. `setup` without `--yes`
+  shows what it would change and waits for an answer. Sessions of Claude that are open get the plugin only once they
+  are started again.
+- Never print or copy a key: `jev-key-file` is the path of a file, and the user puts the key there.
 
 ## A session another script opened
 

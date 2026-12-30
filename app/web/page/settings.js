@@ -49,7 +49,11 @@
       }));
       const side = el('div', 'side');
       if (editing) drawEditor(side);
-      else side.append(...(group === TEXTS ? textRows() : had.options.filter((o) => o.group === group).map(settingRow)));
+      else if (group === TEXTS) side.append(...textRows());
+      else {
+        const own = had.options.filter((o) => o.group === group);
+        side.append(own[0].intro ? el('p', '', own[0].intro) : '', ...own.map(settingRow));
+      }
       prefs.replaceChildren(el('div', 'head', title, close), nav, side, el('div', 'foot', el('span', '', 'Saved in ', el('code', '', `${had.folder}/${group === TEXTS ? 'texts' : 'config'}`))));
     }
 
@@ -92,7 +96,7 @@
         field.spellcheck = false;
         field.autocomplete = 'off';
         if (o.kind === 'number') field.inputMode = 'numeric';
-        if (o.kind === 'list') field.placeholder = lines ? 'one\nanother' : 'one, another';
+        if (o.example) field.placeholder = `e.g. ${lines ? o.example.replaceAll(', ', '\n') : o.example}`;
         if (lines) { row.classList.add('lines'); field.rows = Math.min(Math.max(o.value.split(', ').length + 1, 4), 16); }
         // Enter and leaving the field both come here, and only one of them saves
         row.pending = () => {
@@ -128,9 +132,11 @@
         had = await call('/api/settings');
         renewRow();
       }, (e) => { err.textContent = e.message; ($(`set-${o.name}`)?.closest('.setting') ?? row).append(err); }));
-      row.append(name, el('p', '', o.about), value);
+      row.append(name, el('p', '', ...withDocs(o.about)), value);
       return row;
     }
+    // a page of the docs that a text names is a link to it
+    const withDocs = (about) => about.split(/(docs\/\w+\.md)/).map((part, i) => i % 2 ? plain('doc', () => change('/api/web', { url: `https://github.com/umputun/agterm-hub/blob/master/${part}` }), part) : part);
     // the cursor goes to the start, or a long text opens at its end
     function startIn(field) {
       field?.focus();

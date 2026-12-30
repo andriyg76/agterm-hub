@@ -12,57 +12,60 @@ import (
 // Settings are the values of the settings file, with the built-in one for each that it does not have.
 //
 // The tags are all there is to a setting: the file, its template and the settings screen are made from them. `set` is
-// the name in the file, `kind` how the screen asks for it (text, number, switch, list, choice), `of` the choices.
+// the name in the file, `kind` how the screen asks for it (text, number, switch, list, choice), `of` the choices. The first
+// setting of a group has in `intro` what the group is about. `example` stands in a field that is empty.
 type Settings struct {
-	UserName string `set:"user-name" group:"You" title:"Your name" about:"What the agents call you. Empty for “the user”."`
+	UserName string `set:"user-name" group:"You" title:"Your name" about:"What agents call you, for example in a question or a report. Empty: “the user”."`
 
-	Claude           []string `set:"claude" group:"Agents" title:"Claude Code" default:"claude" about:"Commands that start Claude Code. The first one is for new tasks. Add COMMAND=FOLDER when one uses another config folder than ~/.claude, in quotes when it has a space."`
-	Codex            string   `set:"codex" group:"Agents" title:"Codex" default:"codex" about:"Command that starts Codex."`
-	Agy              string   `set:"agy" group:"Agents" title:"Antigravity" default:"agy" about:"Command that starts the Antigravity CLI."`
-	PeerAgent        bool     `set:"peer-agent" group:"Agents" title:"Second agent" default:"false" about:"A new task gets the agent that runs beside Claude in the project’s own session."`
-	PermissionMode   string   `set:"permission-mode" group:"Agents" title:"Permission mode" kind:"choice" of:"own,default,acceptEdits,plan,auto" default:"own" about:"The mode a new Claude session starts in. Own is the one of your Claude settings."`
-	LimitsCommand    string   `set:"limits-command" group:"Agents" title:"Weekly limits" about:"A command that prints how much of its week each account has used, as docs/limits.md says. Empty for no limits on the page."`
-	DeliveredCommand string   `set:"delivered-command" group:"Agents" title:"After a delivery" about:"A command that runs after a session took a text from the page, as docs/programs.md says. Empty for none."`
-	AccountFull      int      `set:"account-full" group:"Agents" title:"Switch accounts at" default:"0" min:"0" max:"100" unit:"%" about:"A new task starts on the next Claude command once the week of the first one is used this far. 0 never switches."`
+	Claude           []string `set:"claude" group:"Agents" intro:"How the hub starts the agents that do your tasks." title:"Claude Code commands" default:"claude" example:"claude, claude2=~/.claude2" about:"What you type in a terminal to start Claude Code. List every command you use: the hub recognizes your Claude sessions by them. A new task takes the command its project’s session was started with, or the first one here. When a command of yours starts a second account, add the config folder of that account, as in claude2=~/.claude2, with quotes around a folder that has a space."`
+	Codex            string   `set:"codex" group:"Agents" title:"Codex command" default:"codex" about:"What you type in a terminal to start Codex. The hub starts it beside Claude, see “Start the second agent too”, and as a judge for the lists of GitHub and GitLab when you pick it there."`
+	Agy              string   `set:"agy" group:"Agents" title:"Antigravity command" default:"agy" about:"What you type in a terminal to start the Antigravity CLI. The hub uses it for the same two things as Codex."`
+	PeerAgent        bool     `set:"peer-agent" group:"Agents" title:"Start the second agent too" default:"false" about:"When your session of a project has a second agent in its right pane, such as Codex, a new task there gets one as well. Off: a new task has Claude alone."`
+	PermissionMode   string   `set:"permission-mode" group:"Agents" title:"Permission mode" kind:"choice" of:"own,default,acceptEdits,plan,auto" default:"own" about:"What Claude may do in a new task without asking you. “own” keeps the mode of your Claude Code settings. The others are the modes of Claude Code: “default” asks, “acceptEdits” edits files without asking, “plan” only makes a plan, “auto” lets Claude Code decide what is safe."`
+	LimitsCommand    string   `set:"limits-command" group:"Agents" title:"Weekly limits script" example:"~/bin/limits.sh" about:"A script of yours that prints how much of its week each account has used. With it the bar of the page gets a gauge that shows them. What it has to print: docs/limits.md. Empty: no gauge."`
+	AccountFull      int      `set:"account-full" group:"Agents" title:"Switch account at" default:"0" min:"0" max:"100" unit:"%" about:"Once the account of a project has used this much of its week, a new task starts on another one of your Claude Code commands. It needs the weekly limits script and two commands or more. 0: never switch."`
+	DeliveredCommand string   `set:"delivered-command" group:"Agents" title:"Script after each text" example:"~/bin/after-text.sh" about:"Runs a script of yours each time a session has read a text you typed on the page. What the script gets: docs/programs.md. Empty: nothing runs."`
 
-	SupervisorCommand string `set:"supervisor-command" group:"Supervisor" title:"Command" about:"Command that starts the Claude under the page. Empty for that of the session you press the key in, else the first one of Claude Code."`
-	SupervisorModel   string `set:"supervisor-model" group:"Supervisor" title:"Model" default:"opus" about:"Model of that Claude. Sonnet takes its place while it cannot be used. Empty for the default of the command."`
-	SupervisorEffort  string `set:"supervisor-effort" group:"Supervisor" title:"Effort" kind:"choice" of:"low,medium,high" default:"low" about:"How much it thinks. Low is enough to sort what you type and to answer from looks."`
+	SupervisorCommand string `set:"supervisor-command" group:"Supervisor" intro:"The supervisor is a Claude that runs behind this page. It reads what you type, starts a task for it or passes it to the task it belongs to, and answers your questions. It does none of the work itself." title:"Claude Code command" example:"claude2" about:"The command that starts the supervisor, for example one of another account. Empty: the one of the session you opened the page from, or the first of your Claude Code commands."`
+	SupervisorModel   string `set:"supervisor-model" group:"Supervisor" title:"Model" default:"opus" about:"The model the supervisor uses: opus, sonnet, haiku or the full name of a model. While your account cannot use it, sonnet takes over. Empty: the model Claude Code itself is set to."`
+	SupervisorEffort  string `set:"supervisor-effort" group:"Supervisor" title:"Effort" kind:"choice" of:"low,medium,high" default:"low" about:"How long the supervisor thinks before it acts. It only sorts your texts and looks things up, so low is enough, and it answers sooner."`
 
-	NewProjects    string   `set:"new-projects" group:"Projects" title:"Workspace for new sessions" default:"hub" about:"The workspace in agterm where a project without a session gets one."`
-	SkipWorkspaces []string `set:"skip-workspaces" group:"Projects" title:"Workspaces to leave out" about:"Sessions there get no tasks and give no project its name."`
-	ProjectFolders []string `set:"project-folders" group:"Projects" title:"More folders" about:"Git projects, or folders with some in them, that can get tasks too, beside those with an open session."`
-	ShownSources   []string `set:"shown-sources" group:"Projects" title:"Sources shown at once" about:"Tasks other programs add stay out of sight until they need you. Those of these sources show from their start."`
+	NewProjects    string   `set:"new-projects" group:"Projects" intro:"A project is a git checkout. Those with a session open in agterm can get tasks, and so can the checkouts next to them." title:"Workspace for new sessions" default:"hub" about:"A task can be for a project that has no session open. The hub then opens one for it in this workspace of agterm."`
+	SkipWorkspaces []string `set:"skip-workspaces" group:"Projects" title:"Workspaces to ignore" example:"scripts" about:"Workspaces of agterm whose sessions the hub leaves alone: no task starts under them, and they bring up no list of GitHub or GitLab. For example one where a script opens sessions of its own."`
+	ProjectFolders []string `set:"project-folders" group:"Projects" title:"More project folders" example:"~/code, ~/work" about:"Folders whose projects can get tasks with no session open. The hub takes the folder itself when it is a git checkout, and each checkout directly in it, as in ~/code."`
+	ShownSources   []string `set:"shown-sources" group:"Projects" title:"Scripts whose tasks show at once" example:"nightly-review" about:"A script can put a session on the page with “agterm-hub add --from NAME”. Such a task stays hidden until it needs you. For the names listed here it shows from the start."`
 
-	AutopilotSeconds int `set:"autopilot-seconds" group:"Tasks" title:"Autopilot waits" default:"10" min:"3" max:"600" unit:"s" about:"How long a question of a task on autopilot stays open before it gets the recommended answer."`
-	FileMinutes      int `set:"file-minutes" group:"Tasks" title:"Completed tasks stay" default:"5" min:"1" max:"1440" unit:"m" about:"How long a completed task you have not opened stays in the list of tasks."`
-	CompletedHours   int `set:"completed-hours" group:"Tasks" title:"Completed goes back" default:"24" min:"1" max:"720" unit:"h" about:"How far back Completed lists tasks. A button shows all of them."`
-	ChatAgents       int `set:"chat-agents" group:"Tasks" title:"Chats kept in mind" default:"8" min:"1" max:"30" about:"How many chats keep the agent that answered them, by when you last wrote there."`
+	AutopilotSeconds int `set:"autopilot-seconds" group:"Tasks" title:"Autopilot answers after" default:"10" min:"3" max:"600" unit:"s" about:"When a task on autopilot asks you something, you have this long to step in. Then it gets the answer its agent recommends."`
+	FileMinutes      int `set:"file-minutes" group:"Tasks" title:"Completed tasks move after" default:"5" min:"1" max:"1440" unit:"m" about:"A completed task you have not opened moves from Tasks to Done after this time. One you have read moves as you leave it."`
+	CompletedHours   int `set:"completed-hours" group:"Tasks" title:"Done goes back" default:"24" min:"1" max:"720" unit:"h" about:"How old the tasks in Done can be. The clock in the bar shows all older ones too."`
+	ChatAgents       int `set:"chat-agents" group:"Tasks" title:"Chats that keep their agent" default:"8" min:"1" max:"30" about:"Each chat has an agent of its own that remembers it. The chats you wrote in last keep theirs, this many of them. In an older one you can go on as well: a new agent reads the chat first."`
 
-	GithubRepos     []string `set:"github-repos" group:"GitHub and GitLab" title:"GitHub repos" about:"Repos to look at, as owner/name. Empty for those of the open sessions."`
-	GitlabHosts     []string `set:"gitlab-hosts" group:"GitHub and GitLab" title:"GitLab hosts" default:"gitlab.com" about:"Hosts that run GitLab."`
-	GiteaHosts      []string `set:"gitea-hosts" group:"GitHub and GitLab" title:"Gitea hosts" about:"Hosts that run Gitea or Forgejo."`
-	CheckoutFolders []string `set:"checkout-folders" group:"GitHub and GitLab" title:"Look for checkouts in" about:"Folders with git checkouts, also some levels down. An item whose checkout is there can be started with no session open near it. They are not offered for other tasks."`
-	ForgeMinutes    int      `set:"forge-minutes" group:"GitHub and GitLab" title:"Look every" default:"10" min:"2" max:"1440" unit:"m" about:"How often they are read. A press on the time of the last look reads them at once."`
-	Judge           string   `set:"judge" group:"GitHub and GitLab" title:"Judge" kind:"choice" of:"claude,codex,agy,jev,rules" default:"claude" about:"Who decides whether an item of a public repo at GitHub needs you. The agents read its thread on your subscription, jev is a service of typesafe.ai that needs a key, and rules go by who wrote last and send nothing anywhere."`
-	JudgePrivate    string   `set:"judge-private" group:"GitHub and GitLab" title:"Judge of private repos" kind:"choice" of:"same,claude,codex,agy,jev,rules" default:"same" about:"The same for private repos at GitHub. With jev as the judge, same is claude, so private threads go to jev only when you choose it here."`
-	JudgeGitlab     string   `set:"judge-gitlab" group:"GitHub and GitLab" title:"Judge of GitLab issues" kind:"choice" of:"same,claude,codex,agy,jev,rules" default:"same" about:"The same for GitLab. With jev as the judge, same is claude."`
-	JudgeModels     []string `set:"judge-models" group:"GitHub and GitLab" title:"Models of the judges" default:"claude=haiku" about:"AGENT=MODEL for each agent that shall not judge with its default model."`
-	JevKeyFile      string   `set:"jev-key-file" group:"GitHub and GitLab" title:"Key for jev" about:"Path of a file that holds a key from typesafe.ai and nothing else. jev can be chosen as a judge once the file is there."`
-	HiddenFolder    string   `set:"hidden-folder" group:"GitHub and GitLab" title:"Hidden items in" about:"Path of a folder where what you hide at GitHub is kept, one file for each repo, shared with other tools. Empty to keep it in the hub."`
+	GithubRepos     []string `set:"github-repos" group:"GitHub and GitLab" intro:"The lists of what needs you there. The hub reads them with gh and glab, so log in with these programs first." title:"GitHub repos" example:"owner/app, owner/web" about:"The repos whose PRs, issues and discussions the list looks at, as owner/name. Empty: the repos of your open sessions."`
+	GitlabHosts     []string `set:"gitlab-hosts" group:"GitHub and GitLab" title:"GitLab servers" default:"gitlab.com" example:"gitlab.example.com" about:"The GitLab servers you use, such as gitlab.example.com. The list has the open issues assigned to you there. It needs a session open in a checkout from that server."`
+	GiteaHosts      []string `set:"gitea-hosts" group:"GitHub and GitLab" title:"Gitea servers" example:"gitea.example.com" about:"The Gitea or Forgejo servers you use. There is no list for them, but a task about a PR or issue there shows its title."`
+	CheckoutFolders []string `set:"checkout-folders" group:"GitHub and GitLab" title:"Where your checkouts are" example:"~/code, ~/work" about:"To work on an item of the lists, the hub needs its repo on this Mac. It looks in your open sessions and in these folders, up to 5 levels down, as in ~/code. Tasks you type yourself do not use them, see “More project folders”."`
+	ForgeMinutes    int      `set:"forge-minutes" group:"GitHub and GitLab" title:"Check every" default:"10" min:"2" max:"1440" unit:"m" about:"How often GitHub and GitLab are asked for news. A press on “Checked” at the list does it at once."`
+	Judge           string   `set:"judge" group:"GitHub and GitLab" title:"Judge for public repos" kind:"choice" of:"claude,codex,agy,jev,rules" default:"claude" about:"Each time a PR, issue or discussion changes, the judge decides whether it needs you or waits for others. “claude”, “codex” and “agy” read it on your own subscription. “rules” only looks at who wrote last and sends nothing anywhere. “jev” sends the text to typesafe.ai, an outside service that needs a key."`
+	JudgePrivate    string   `set:"judge-private" group:"GitHub and GitLab" title:"Judge for private repos" kind:"choice" of:"same,claude,codex,agy,jev,rules" default:"same" about:"The same for your private repos at GitHub. “same” takes the judge for public repos, but “claude” when that is “jev”: private text goes to typesafe.ai only if you pick “jev” here."`
+	JudgeGitlab     string   `set:"judge-gitlab" group:"GitHub and GitLab" title:"Judge for GitLab" kind:"choice" of:"same,claude,codex,agy,jev,rules" default:"same" about:"The same for issues at GitLab. “same” takes the judge for public repos, but “claude” when that is “jev”."`
+	JudgeModels     []string `set:"judge-models" group:"GitHub and GitLab" title:"Models of the judges" default:"claude=haiku" example:"claude=haiku" about:"Which model a judge uses, as in claude=haiku. A judge that is not listed uses the model its own program is set to."`
+	JevKeyFile      string   `set:"jev-key-file" group:"GitHub and GitLab" title:"Key file for jev" example:"~/.config/jev.key" about:"Only for the judge “jev”: the path of a file that has your key from typesafe.ai and nothing else. Without it “jev” cannot be picked."`
+	HiddenFolder    string   `set:"hidden-folder" group:"GitHub and GitLab" title:"Share what you hide" example:"~/.local/state/hidden" about:"Only for sharing with another tool: the path of a folder where the hub keeps what you hide in the GitHub list. How the files look: docs/settings.md. Empty: the hub keeps it to itself."`
 
-	LookForUpdates bool `set:"look-for-updates" group:"Updates" title:"Look for a new version" default:"true" about:"Asks GitHub once a day for the latest release of agterm-hub. The request says nothing of you or this Mac."`
+	LookForUpdates bool `set:"look-for-updates" group:"Updates" title:"Look for a new version" default:"true" about:"Once a day the hub asks GitHub for its latest version. The request says nothing about you or this Mac."`
 
-	Summaries    bool   `set:"summaries" group:"Reviews" title:"Say what a review is about" default:"true" about:"A Claude without tools writes one or two sentences on the card of a review and of a long command. A draft can only be approved on its card with them."`
-	SummaryModel string `set:"summary-model" group:"Reviews" title:"Model" default:"sonnet" about:"Model that writes them. Empty for the default of the command."`
+	Summaries    bool   `set:"summaries" group:"Reviews" intro:"When an agent opens a review in agterm, such as a draft or a diff, the page shows a card for it." title:"Say what a review is about" default:"true" about:"Claude reads each review and each long command, and its card on the page starts with one or two sentences about it. Off: a text an agent wants to post can be approved only in the review itself, not on its card."`
+	SummaryModel string `set:"summary-model" group:"Reviews" title:"Model for these sentences" default:"sonnet" about:"The model that writes them: sonnet, haiku, opus or the full name of a model. Empty: the model Claude Code itself is set to."`
 }
 
 // Option is one setting as the settings screen shows it.
 type Option struct {
 	Name    string   `json:"name"`
 	Group   string   `json:"group"`
+	Intro   string   `json:"intro"` // what its group is about, only at the first one of it
 	Title   string   `json:"title"`
 	About   string   `json:"about"`
+	Example string   `json:"example"` // for a field that is empty
 	Kind    string   `json:"kind"`
 	Unit    string   `json:"unit"`
 	Choices []string `json:"choices"`
@@ -78,7 +81,7 @@ func options() []Option {
 	t := reflect.TypeFor[Settings]()
 	res := make([]Option, 0, t.NumField())
 	for f := range t.Fields() {
-		o := Option{Name: f.Tag.Get("set"), Group: f.Tag.Get("group"), Title: f.Tag.Get("title"), About: f.Tag.Get("about"),
+		o := Option{Name: f.Tag.Get("set"), Group: f.Tag.Get("group"), Intro: f.Tag.Get("intro"), Title: f.Tag.Get("title"), About: f.Tag.Get("about"), Example: f.Tag.Get("example"),
 			Kind: f.Tag.Get("kind"), Unit: f.Tag.Get("unit"), Default: f.Tag.Get("default"), Choices: split(f.Tag.Get("of"))}
 		if o.Kind == "" {
 			o.Kind = map[reflect.Kind]string{reflect.Int: "number", reflect.Bool: "switch", reflect.Slice: "list"}[f.Type.Kind()]
@@ -98,28 +101,28 @@ func options() []Option {
 func (o Option) clean(value string) (string, error) {
 	value = strings.TrimSpace(value)
 	if strings.ContainsFunc(value, func(r rune) bool { return r < ' ' || r == 0x7f }) {
-		return "", fmt.Errorf("%s has to be one line", o.Title)
+		return "", fmt.Errorf("“%s” has to be one line", o.Title)
 	}
 	// both would begin a value of several lines in the file, and no setting needs one
 	if strings.Contains(value, "`") || strings.HasPrefix(value, `"""`) {
-		return "", fmt.Errorf(`%s cannot have a backtick in it or begin with """`, o.Title)
+		return "", fmt.Errorf(`“%s” cannot have a backtick in it or begin with """`, o.Title)
 	}
 	switch o.Kind {
 	case "number":
 		n, err := strconv.Atoi(value)
 		if err != nil || n < o.Min || n > o.Max {
-			return "", fmt.Errorf("%s has to be a number from %d to %d", o.Title, o.Min, o.Max)
+			return "", fmt.Errorf("“%s” has to be a number from %d to %d", o.Title, o.Min, o.Max)
 		}
 		return strconv.Itoa(n), nil
 	case "switch":
 		b, err := strconv.ParseBool(value)
 		if err != nil {
-			return "", fmt.Errorf("%s is either true or false", o.Title)
+			return "", fmt.Errorf("“%s” is either true or false", o.Title)
 		}
 		return strconv.FormatBool(b), nil
 	case "choice":
 		if !slices.Contains(o.Choices, value) {
-			return "", fmt.Errorf("%s is one of %s", o.Title, strings.Join(o.Choices, ", "))
+			return "", fmt.Errorf("“%s” is one of %s", o.Title, strings.Join(o.Choices, ", "))
 		}
 	case "list":
 		entries := split(value)
@@ -146,19 +149,19 @@ func (o Option) takes(entry string) error {
 	switch o.Name {
 	case "claude":
 		if line, _ := takeFolder(entry); len(Command(line)) == 0 {
-			return fmt.Errorf("%s: no shell can start %q", o.Title, entry)
+			return fmt.Errorf("“%s”: no shell can start %q", o.Title, entry)
 		}
 	case "project-folders", "checkout-folders", "jev-key-file", "hidden-folder":
 		if !isFolder(entry) {
-			return fmt.Errorf("%s: %q does not begin with / or ~/", o.Title, entry)
+			return fmt.Errorf("“%s”: %q does not begin with / or ~/", o.Title, entry)
 		}
 	case "github-repos":
 		if !repoEntry.MatchString(entry) {
-			return fmt.Errorf("%s: %q is no owner/name", o.Title, entry)
+			return fmt.Errorf("“%s”: %q is no owner/name", o.Title, entry)
 		}
 	case "gitlab-hosts", "gitea-hosts":
 		if !hostEntry.MatchString(entry) {
-			return fmt.Errorf("%s: %q is no host such as git.example.com", o.Title, entry)
+			return fmt.Errorf("“%s”: %q is no host such as git.example.com", o.Title, entry)
 		}
 	}
 	return nil

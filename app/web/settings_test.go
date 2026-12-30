@@ -51,7 +51,7 @@ func TestSettings_AreShownChangedAndTakenBack(t *testing.T) {
 func TestSettings_SayWhatIsWrong(t *testing.T) {
 	s, cfg := withSettings(t)
 	for body, want := range map[string]string{
-		`{"name":"file-minutes","value":"soon"}`: "Completed tasks stay has to be a number from 1 to 1440",
+		`{"name":"file-minutes","value":"soon"}`: "“Completed tasks move after” has to be a number from 1 to 1440",
 		`{"name":"file-hours","value":"1"}`:      "there is no setting",
 	} {
 		w := ask(s, http.MethodPost, "/api/setting", body)
@@ -64,7 +64,7 @@ func TestSettings_SayWhatIsWrong(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(cfg.Dir(), config.File), []byte("file-minutes = soon\n"), 0o600))
 	w := ask(s, http.MethodGet, "/api/settings", "")
 	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Contains(t, w.Body.String(), "Completed tasks stay")
+	assert.Contains(t, w.Body.String(), "Completed tasks move after")
 }
 
 func TestSettings_ATextOfTheUserAndBack(t *testing.T) {

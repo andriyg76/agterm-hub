@@ -29,62 +29,70 @@ What the hub tells the agents can be changed too, see [texts](texts.md).
 
 | Setting | Takes | Built in | What it is for |
 |---|---|---|---|
-| `user-name` | text |  | What the agents call you. Empty for “the user”. |
+| `user-name` | text |  | What agents call you, for example in a question or a report. Empty: “the user”. |
 
 ### Agents
 
+How the hub starts the agents that do your tasks.
+
 | Setting | Takes | Built in | What it is for |
 |---|---|---|---|
-| `claude` | list | `claude` | Commands that start Claude Code. The first one is for new tasks. Add COMMAND=FOLDER when one uses another config folder than ~/.claude, in quotes when it has a space. |
-| `codex` | text | `codex` | Command that starts Codex. |
-| `agy` | text | `agy` | Command that starts the Antigravity CLI. |
-| `peer-agent` | `true`, `false` | `false` | A new task gets the agent that runs beside Claude in the project’s own session. |
-| `permission-mode` | `own`, `default`, `acceptEdits`, `plan`, `auto` | `own` | The mode a new Claude session starts in. Own is the one of your Claude settings. |
-| `limits-command` | text |  | A command that prints how much of its week each account has used, as docs/limits.md says. Empty for no limits on the page. |
-| `delivered-command` | text |  | A command that runs after a session took a text from the page, as docs/programs.md says. Empty for none. |
-| `account-full` | 0 to 100 % | `0` | A new task starts on the next Claude command once the week of the first one is used this far. 0 never switches. |
+| `claude` | list | `claude` | What you type in a terminal to start Claude Code. List every command you use: the hub recognizes your Claude sessions by them. A new task takes the command its project’s session was started with, or the first one here. When a command of yours starts a second account, add the config folder of that account, as in claude2=~/.claude2, with quotes around a folder that has a space. |
+| `codex` | text | `codex` | What you type in a terminal to start Codex. The hub starts it beside Claude, see “Start the second agent too”, and as a judge for the lists of GitHub and GitLab when you pick it there. |
+| `agy` | text | `agy` | What you type in a terminal to start the Antigravity CLI. The hub uses it for the same two things as Codex. |
+| `peer-agent` | `true`, `false` | `false` | When your session of a project has a second agent in its right pane, such as Codex, a new task there gets one as well. Off: a new task has Claude alone. |
+| `permission-mode` | `own`, `default`, `acceptEdits`, `plan`, `auto` | `own` | What Claude may do in a new task without asking you. “own” keeps the mode of your Claude Code settings. The others are the modes of Claude Code: “default” asks, “acceptEdits” edits files without asking, “plan” only makes a plan, “auto” lets Claude Code decide what is safe. |
+| `limits-command` | text |  | A script of yours that prints how much of its week each account has used. With it the bar of the page gets a gauge that shows them. What it has to print: docs/limits.md. Empty: no gauge. |
+| `account-full` | 0 to 100 % | `0` | Once the account of a project has used this much of its week, a new task starts on another one of your Claude Code commands. It needs the weekly limits script and two commands or more. 0: never switch. |
+| `delivered-command` | text |  | Runs a script of yours each time a session has read a text you typed on the page. What the script gets: docs/programs.md. Empty: nothing runs. |
 
 ### Supervisor
 
+The supervisor is a Claude that runs behind this page. It reads what you type, starts a task for it or passes it to the task it belongs to, and answers your questions. It does none of the work itself.
+
 | Setting | Takes | Built in | What it is for |
 |---|---|---|---|
-| `supervisor-command` | text |  | Command that starts the Claude under the page. Empty for that of the session you press the key in, else the first one of Claude Code. |
-| `supervisor-model` | text | `opus` | Model of that Claude. Sonnet takes its place while it cannot be used. Empty for the default of the command. |
-| `supervisor-effort` | `low`, `medium`, `high` | `low` | How much it thinks. Low is enough to sort what you type and to answer from looks. |
+| `supervisor-command` | text |  | The command that starts the supervisor, for example one of another account. Empty: the one of the session you opened the page from, or the first of your Claude Code commands. |
+| `supervisor-model` | text | `opus` | The model the supervisor uses: opus, sonnet, haiku or the full name of a model. While your account cannot use it, sonnet takes over. Empty: the model Claude Code itself is set to. |
+| `supervisor-effort` | `low`, `medium`, `high` | `low` | How long the supervisor thinks before it acts. It only sorts your texts and looks things up, so low is enough, and it answers sooner. |
 
 ### Projects
 
+A project is a git checkout. Those with a session open in agterm can get tasks, and so can the checkouts next to them.
+
 | Setting | Takes | Built in | What it is for |
 |---|---|---|---|
-| `new-projects` | text | `hub` | The workspace in agterm where a project without a session gets one. |
-| `skip-workspaces` | list |  | Sessions there get no tasks and give no project its name. |
-| `project-folders` | list |  | Git projects, or folders with some in them, that can get tasks too, beside those with an open session. |
-| `shown-sources` | list |  | Tasks other programs add stay out of sight until they need you. Those of these sources show from their start. |
+| `new-projects` | text | `hub` | A task can be for a project that has no session open. The hub then opens one for it in this workspace of agterm. |
+| `skip-workspaces` | list |  | Workspaces of agterm whose sessions the hub leaves alone: no task starts under them, and they bring up no list of GitHub or GitLab. For example one where a script opens sessions of its own. |
+| `project-folders` | list |  | Folders whose projects can get tasks with no session open. The hub takes the folder itself when it is a git checkout, and each checkout directly in it, as in ~/code. |
+| `shown-sources` | list |  | A script can put a session on the page with “agterm-hub add --from NAME”. Such a task stays hidden until it needs you. For the names listed here it shows from the start. |
 
 ### Tasks
 
 | Setting | Takes | Built in | What it is for |
 |---|---|---|---|
-| `autopilot-seconds` | 3 to 600 s | `10` | How long a question of a task on autopilot stays open before it gets the recommended answer. |
-| `file-minutes` | 1 to 1440 m | `5` | How long a completed task you have not opened stays in the list of tasks. |
-| `completed-hours` | 1 to 720 h | `24` | How far back Completed lists tasks. A button shows all of them. |
-| `chat-agents` | 1 to 30 | `8` | How many chats keep the agent that answered them, by when you last wrote there. |
+| `autopilot-seconds` | 3 to 600 s | `10` | When a task on autopilot asks you something, you have this long to step in. Then it gets the answer its agent recommends. |
+| `file-minutes` | 1 to 1440 m | `5` | A completed task you have not opened moves from Tasks to Done after this time. One you have read moves as you leave it. |
+| `completed-hours` | 1 to 720 h | `24` | How old the tasks in Done can be. The clock in the bar shows all older ones too. |
+| `chat-agents` | 1 to 30 | `8` | Each chat has an agent of its own that remembers it. The chats you wrote in last keep theirs, this many of them. In an older one you can go on as well: a new agent reads the chat first. |
 
 ### GitHub and GitLab
 
+The lists of what needs you there. The hub reads them with gh and glab, so log in with these programs first.
+
 | Setting | Takes | Built in | What it is for |
 |---|---|---|---|
-| `github-repos` | list |  | Repos to look at, as owner/name. Empty for those of the open sessions. |
-| `gitlab-hosts` | list | `gitlab.com` | Hosts that run GitLab. |
-| `gitea-hosts` | list |  | Hosts that run Gitea or Forgejo. |
-| `checkout-folders` | list |  | Folders with git checkouts, also some levels down. An item whose checkout is there can be started with no session open near it. They are not offered for other tasks. |
-| `forge-minutes` | 2 to 1440 m | `10` | How often they are read. A press on the time of the last look reads them at once. |
-| `judge` | `claude`, `codex`, `agy`, `jev`, `rules` | `claude` | Who decides whether an item of a public repo at GitHub needs you. The agents read its thread on your subscription, jev is a service of typesafe.ai that needs a key, and rules go by who wrote last and send nothing anywhere. |
-| `judge-private` | `same`, `claude`, `codex`, `agy`, `jev`, `rules` | `same` | The same for private repos at GitHub. With jev as the judge, same is claude, so private threads go to jev only when you choose it here. |
-| `judge-gitlab` | `same`, `claude`, `codex`, `agy`, `jev`, `rules` | `same` | The same for GitLab. With jev as the judge, same is claude. |
-| `judge-models` | list | `claude=haiku` | AGENT=MODEL for each agent that shall not judge with its default model. |
-| `jev-key-file` | text |  | Path of a file that holds a key from typesafe.ai and nothing else. jev can be chosen as a judge once the file is there. |
-| `hidden-folder` | text |  | Path of a folder where what you hide at GitHub is kept, one file for each repo, shared with other tools. Empty to keep it in the hub. |
+| `github-repos` | list |  | The repos whose PRs, issues and discussions the list looks at, as owner/name. Empty: the repos of your open sessions. |
+| `gitlab-hosts` | list | `gitlab.com` | The GitLab servers you use, such as gitlab.example.com. The list has the open issues assigned to you there. It needs a session open in a checkout from that server. |
+| `gitea-hosts` | list |  | The Gitea or Forgejo servers you use. There is no list for them, but a task about a PR or issue there shows its title. |
+| `checkout-folders` | list |  | To work on an item of the lists, the hub needs its repo on this Mac. It looks in your open sessions and in these folders, up to 5 levels down, as in ~/code. Tasks you type yourself do not use them, see “More project folders”. |
+| `forge-minutes` | 2 to 1440 m | `10` | How often GitHub and GitLab are asked for news. A press on “Checked” at the list does it at once. |
+| `judge` | `claude`, `codex`, `agy`, `jev`, `rules` | `claude` | Each time a PR, issue or discussion changes, the judge decides whether it needs you or waits for others. “claude”, “codex” and “agy” read it on your own subscription. “rules” only looks at who wrote last and sends nothing anywhere. “jev” sends the text to typesafe.ai, an outside service that needs a key. |
+| `judge-private` | `same`, `claude`, `codex`, `agy`, `jev`, `rules` | `same` | The same for your private repos at GitHub. “same” takes the judge for public repos, but “claude” when that is “jev”: private text goes to typesafe.ai only if you pick “jev” here. |
+| `judge-gitlab` | `same`, `claude`, `codex`, `agy`, `jev`, `rules` | `same` | The same for issues at GitLab. “same” takes the judge for public repos, but “claude” when that is “jev”. |
+| `judge-models` | list | `claude=haiku` | Which model a judge uses, as in claude=haiku. A judge that is not listed uses the model its own program is set to. |
+| `jev-key-file` | text |  | Only for the judge “jev”: the path of a file that has your key from typesafe.ai and nothing else. Without it “jev” cannot be picked. |
+| `hidden-folder` | text |  | Only for sharing with another tool: the path of a folder where the hub keeps what you hide in the GitHub list. How the files look: docs/settings.md. Empty: the hub keeps it to itself. |
 
 With `hidden-folder` the file of a repo is `github.com/OWNER/REPO.json` in that folder. Its object `hidden` has what is
 hidden there, and the hub leaves everything else in the file as it is:
@@ -107,11 +115,13 @@ again. What you hide at GitLab always stays in the hub.
 
 | Setting | Takes | Built in | What it is for |
 |---|---|---|---|
-| `look-for-updates` | `true`, `false` | `true` | Asks GitHub once a day for the latest release of agterm-hub. The request says nothing of you or this Mac. |
+| `look-for-updates` | `true`, `false` | `true` | Once a day the hub asks GitHub for its latest version. The request says nothing about you or this Mac. |
 
 ### Reviews
 
+When an agent opens a review in agterm, such as a draft or a diff, the page shows a card for it.
+
 | Setting | Takes | Built in | What it is for |
 |---|---|---|---|
-| `summaries` | `true`, `false` | `true` | A Claude without tools writes one or two sentences on the card of a review and of a long command. A draft can only be approved on its card with them. |
-| `summary-model` | text | `sonnet` | Model that writes them. Empty for the default of the command. |
+| `summaries` | `true`, `false` | `true` | Claude reads each review and each long command, and its card on the page starts with one or two sentences about it. Off: a text an agent wants to post can be approved only in the review itself, not on its card. |
+| `summary-model` | text | `sonnet` | The model that writes them: sonnet, haiku, opus or the full name of a model. Empty: the model Claude Code itself is set to. |

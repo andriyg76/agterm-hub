@@ -44,6 +44,8 @@
 .prefs [role=switch]::after { content:''; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:var(--ink); transition:left .12s }
 .prefs [role=switch][aria-checked=true] { background:var(--fill) }
 .prefs [role=switch][aria-checked=true]::after { left:19px; background:var(--on) }
+.prefs .doc { display:inline; font:inherit; color:var(--blue) }
+.prefs .doc:hover { text-decoration:underline }
 .prefs .back { font:12px var(--sans); color:var(--faint) }
 .prefs .back:hover { color:var(--ink); text-decoration:underline }
 .prefs .setting .value .back { flex-basis:100%; text-align:right }

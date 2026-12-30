@@ -29,24 +29,24 @@ func TestLoad_NeedsNoFolderAndWritesNothing(t *testing.T) {
 func TestLoad_RefusesWhatItCannotUse(t *testing.T) {
 	tests := []struct{ name, file, err string }{
 		{"unknown name", "autopilot = 5", `there is no setting "autopilot"`},
-		{"out of range", "autopilot-seconds = 0", "Autopilot waits has to be a number from 3 to 600"},
-		{"no number", "file-minutes = soon", "Completed tasks stay has to be a number"},
+		{"out of range", "autopilot-seconds = 0", "“Autopilot answers after” has to be a number from 3 to 600"},
+		{"no number", "file-minutes = soon", "“Completed tasks move after” has to be a number"},
 		{"no switch", "summaries = perhaps", "is either true or false"},
 		{"a section", "[page]\nfile-minutes = 9", "take [page] out"},
 		{"a backtick", "user-name = a`b", "cannot have a backtick"},
-		{"no such choice", "judge = me", "Judge is one of claude, codex, agy, jev, rules"},
-		{"an open quote", "claude = claude, claude-work='~/x", `Claude Code: no shell can start "claude-work='~/x"`},
+		{"no such choice", "judge = me", "“Judge for public repos” is one of claude, codex, agy, jev, rules"},
+		{"an open quote", "claude = claude, claude-work='~/x", `“Claude Code commands”: no shell can start "claude-work='~/x"`},
 		{"no program", "claude = FOO=1", "no shell can start"},
 		{"a folder alone", "claude = =/srv/x", "no shell can start"},
-		{"a repo by its address", "github-repos = owner/app, https://github.com/owner/site", `GitHub repos: "https://github.com/owner/site" is no owner/name`},
-		{"a folder with no beginning", "hidden-folder = state/hidden", `Hidden items in: "state/hidden" does not begin with / or ~/`},
-		{"a project folder with no beginning", "project-folders = ~/dev, work", `More folders: "work" does not begin with / or ~/`},
+		{"a repo by its address", "github-repos = owner/app, https://github.com/owner/site", `“GitHub repos”: "https://github.com/owner/site" is no owner/name`},
+		{"a folder with no beginning", "hidden-folder = state/hidden", `“Share what you hide”: "state/hidden" does not begin with / or ~/`},
+		{"a project folder with no beginning", "project-folders = ~/dev, work", `“More project folders”: "work" does not begin with / or ~/`},
 		{"a repo with its host", "github-repos = github.com/owner/app", "is no owner/name"},
-		{"a host by its address", "gitlab-hosts = https://git.example.com", `GitLab hosts: "https://git.example.com" is no host such as git.example.com`},
+		{"a host by its address", "gitlab-hosts = https://git.example.com", `“GitLab servers”: "https://git.example.com" is no host such as git.example.com`},
 		{"a repo above its owner", "github-repos = ../app", "is no owner/name"},
 		{"a repo without a name", "github-repos = owner/..", "is no owner/name"},
 		{"a host with a port", "gitea-hosts = git.example.com:3000", "is no host"},
-		{"a host with a path", "gitea-hosts = git.example.com/owner", "Gitea hosts"},
+		{"a host with a path", "gitea-hosts = git.example.com/owner", "Gitea servers"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -261,6 +261,9 @@ func TestOptions_EachIsComplete(t *testing.T) {
 		assert.NotEmpty(t, o.Group, o.Name)
 		assert.NotEmpty(t, o.Title, o.Name)
 		assert.NotEmpty(t, o.About, o.Name)
+		assert.True(t, o.Kind != "list" || o.Example != "", o.Name)
+		_, err := o.clean(o.Example)
+		assert.True(t, err == nil || o.Example == "", o.Name)
 		cleaned, err := o.clean(o.Default)
 		require.NoError(t, err, o.Name)
 		assert.Equal(t, o.Default, cleaned, o.Name)
@@ -314,6 +317,9 @@ func TestOptions_StandOnTheirPage(t *testing.T) {
 	rows := make([]string, 0, len(options()))
 	for _, o := range options() {
 		rows = append(rows, o.Group+" "+documentedRow(o))
+		if o.Intro != "" {
+			assert.Contains(t, string(page), "### "+o.Group+"\n\n"+o.Intro+"\n")
+		}
 	}
 	assert.Equal(t, strings.Join(rows, "\n"), strings.Join(documented, "\n"))
 }

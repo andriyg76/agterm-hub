@@ -244,8 +244,11 @@ func template() string {
 		if o.Group != group {
 			group = o.Group
 			fmt.Fprintf(&b, "\n# --- %s ---\n", group)
+			if o.Intro != "" {
+				fmt.Fprintf(&b, "# %s\n", o.Intro)
+			}
 		}
-		fmt.Fprintf(&b, "\n# %s\n", o.About)
+		fmt.Fprintf(&b, "\n# %s\n# %s\n", o.Title, o.About)
 		if len(o.Choices) > 0 {
 			fmt.Fprintf(&b, "# one of: %s\n", strings.Join(o.Choices, ", "))
 		}

@@ -1,5 +1,5 @@
   // the lists of the forges before their first check, and who judges them
-  const JUDGE_SETTING = { github: 'Judge', gitlab: 'Judge of GitLab issues' };
+  const JUDGE_SETTING = { github: 'Judge for public repos', gitlab: 'Judge for GitLab' };
   // those whose first check was asked for since the load
   const looksFirst = new Set();
   const checkTitle = () => `Check again now. Judged by ${state.attention.judge}`;

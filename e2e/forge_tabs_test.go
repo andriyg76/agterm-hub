@@ -46,7 +46,7 @@ func TestForgeTabs_NothingIsReadBeforeTheUserOpensOne(t *testing.T) {
 	p.click("#to-github")
 	p.untilHere("GitHub is read", func() bool { return reads(github) == 1 })
 	p.until("document.querySelector('.list-ends p')?.textContent === " + quoted("Looking here for the first time, which can take a while. "+
-		"Judged by Claude (haiku), private repos by plain rules, see the setting “Judge”."))
+		"Judged by Claude (haiku), private repos by plain rules, see the setting “Judge for public repos”."))
 	p.until("[...document.querySelectorAll('button')].some((b) => b.textContent === 'Checking…' && b.title === " +
 		quoted("Check again now. Judged by Claude (haiku), private repos by plain rules") + ")")
 	h.found(item{number: 5, title: "read already"})
