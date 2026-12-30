@@ -111,7 +111,7 @@
           if (err.isConnected || !prefs.open) return;
           if (lines) unfolded.delete(o.name); else unfolded.add(o.name);
           renewRow();
-          $(field.id)?.focus();
+          startIn($(field.id));
         };
       }
       value.append(field, ...(row.fold ? [foldButton(row.fold, lines)] : []), ...(o.unit ? [el('span', 'unit', o.unit)] : []));
@@ -130,6 +130,11 @@
       }, (e) => { err.textContent = e.message; ($(`set-${o.name}`)?.closest('.setting') ?? row).append(err); }));
       row.append(name, el('p', '', o.about), value);
       return row;
+    }
+    // the cursor goes to the start, or a long text opens at its end
+    function startIn(field) {
+      field?.focus();
+      field?.setSelectionRange(0, 0);
     }
     function foldButton(run, open) {
       const b = plain('tool unfold', run, '…');
@@ -168,7 +173,7 @@
       text = got;
       editing = name;
       drawPrefs();
-      prefs.querySelector('textarea').focus();
+      startIn(prefs.querySelector('textarea'));
     }
     function keepText() {
       const area = prefs.querySelector('.editing textarea');

@@ -77,7 +77,10 @@ func TestPrefs_AListOpensWithOneEntryOnEachLine(t *testing.T) {
 	p.click(unfold)
 	p.waitFor(lines)
 	p.settings("Prompts for the agents")
-	p.waitFor(".prefs .text")
+	p.click(".prefs .text >> text=supervisor.md")
+	p.waitFor(".editing textarea")
+	assert.True(t, p.is("((a) => a.scrollTop === 0 && a.offsetWidth > a.clientWidth)(document.querySelector('.editing textarea'))"), "a long text opens at its start, with a bar")
+	p.press("Escape")
 
 	p.settings("Projects")
 	p.click(".setting:has(#set-project-folders) .unfold")
