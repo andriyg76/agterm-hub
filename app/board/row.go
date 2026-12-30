@@ -478,7 +478,7 @@ func (w *Window) settleRow(ctx context.Context, t store.Task, s found, turn tran
 	}
 	r.Now = e.now
 	if turn.State == transcript.Stopped {
-		r.State, r.Why, r.Line = store.StageStopped, whyCut, "Its turn was cut off: "+cmp.Or(turn.Failure(), string(turn.Cut))
+		r.State, r.Why, r.Line = store.StageStopped, whyCut, "Its turn was cut off: "+cmp.Or(turn.Failure, string(turn.Cut))
 		if len(turn.Unanswered) > 0 {
 			r.Line = "Its question was closed without an answer"
 		}

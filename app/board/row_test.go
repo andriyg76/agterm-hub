@@ -267,7 +267,7 @@ func TestWindow_ATurnThatWasCutOff(t *testing.T) {
 			turn := b.aTurn(task)
 			turn.State, turn.Cut, turn.Ended, turn.Unanswered = transcript.Stopped, tt.cut, b.now(), tt.unanswered
 			if tt.cut == transcript.APIError {
-				turn.Said, turn.SaidAt = "Not logged in · Please run /login", turn.Ended
+				turn.Failure = "Not logged in · Please run /login"
 			}
 			b.aRests(task)
 			b.round()

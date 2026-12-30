@@ -34,6 +34,7 @@ type Turn struct {
 	Ended   float64 // 0 while it runs
 	Since   float64 // where the part of the log that was read begins, 0 for a log read whole
 	Cut     Cut     // "" for a turn that was not cut off
+	Failure string  // the start of Claude Code's own words of an API error, "" once its Claude went on
 	Noticed bool    // a note of the server was in the mail that started it
 
 	Said   string // the last words of this turn, "" for none
@@ -55,15 +56,6 @@ func (t Turn) LastTyped() Text {
 		return Text{}
 	}
 	return t.Typed[len(t.Typed)-1]
-}
-
-// Failure is what Claude Code said of the error that cut the turn off, such as a missing login or a limit that is used up.
-func (t Turn) Failure() string {
-	if t.Cut != APIError || t.SaidAt != t.Ended {
-		return ""
-	}
-	first, _, _ := strings.Cut(strings.TrimSpace(t.Said), "\n")
-	return first
 }
 
 // Answered tells whether the call with this id has its result.
@@ -164,14 +156,14 @@ func (f *folder) add(e event) {
 		t.Typed = append(t.Typed, *e.typed)
 	}
 	if e.starts {
-		t.Started, t.Noticed, t.Ended, t.Cut, t.Said, t.SaidAt, t.Unanswered = e.at, e.noted, 0, "", "", 0, nil
+		t.Started, t.Noticed, t.Ended, t.Cut, t.Failure, t.Said, t.SaidAt, t.Unanswered = e.at, e.noted, 0, "", "", "", 0, nil
 		f.open, f.said, f.refused, f.last = nil, nil, nil, Running
 	}
 	if e.ended {
 		t.Ended, f.open, f.last = e.at, nil, Ended
 	}
 	if e.claude {
-		f.refused = nil
+		f.refused, t.Failure = nil, ""
 	}
 	for _, p := range e.parts {
 		f.part(p, e.at)
@@ -206,7 +198,7 @@ func (f *folder) part(p part, at float64) {
 		}
 		f.open = append(f.open[:i:i], f.open[i+1:]...)
 	case partFailed:
-		t.Cut, t.Ended = APIError, at
+		t.Cut, t.Ended, t.Failure = APIError, at, p.text
 	case partCut, partCutAsked:
 		t.Cut, t.Ended, f.open = Interrupted, at, nil
 		// a check that refuses a question fails its call too, and this end only follows one that was on screen

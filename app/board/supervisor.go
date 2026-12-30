@@ -84,7 +84,7 @@ func (w *Window) tell(ctx context.Context, e store.Entry, b bossNow, l *look) er
 	}
 	switch {
 	case len(mail) >= jobTries:
-		return w.letGo(ctx, e, b.turn.Failure())
+		return w.letGo(ctx, e, b.turn.Failure)
 	case b.why == nil:
 		text, err := w.told(ctx, e, len(mail) > 0, l)
 		if err != nil {

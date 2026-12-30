@@ -21,6 +21,8 @@ type event struct {
 	words   bool // and it is a text and nothing else
 }
 
+const failureMax = 200
+
 type partKind int
 
 const (
@@ -66,11 +68,26 @@ func (m marks) event(r *row, off int64) (event, bool) {
 	return e, e.at > 0 || e.starts || e.ended || e.claude || e.work || len(e.parts) > 0
 }
 
+// failure is the start of the first line of an error, which can be a whole page of a proxy.
+func (r *row) failure() string {
+	for _, b := range r.Message.Content.blocks {
+		if b.Type != blockText {
+			continue
+		}
+		line, _, _ := strings.Cut(strings.TrimSpace(b.Text), "\n")
+		if text := []rune(line); len(text) > failureMax {
+			return string(text[:failureMax-1]) + "…"
+		}
+		return line
+	}
+	return ""
+}
+
 // said is what Claude wrote and called in a row.
 func said(r *row) []part {
 	var res []part
 	if r.APIError {
-		res = append(res, part{kind: partFailed})
+		res = append(res, part{kind: partFailed, text: r.failure()})
 	}
 	for _, b := range r.Message.Content.blocks {
 		switch b.Type {

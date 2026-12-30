@@ -106,7 +106,7 @@ func TestWindow_TheErrorOfTheSupervisorComesBackWithTheText(t *testing.T) {
 		for range jobTries {
 			b.bBossReads()
 			turn := b.bTurn(b.pane(b.hub))
-			turn.State, turn.Cut, turn.Said, turn.SaidAt = transcript.Stopped, transcript.APIError, "Not logged in · Please run /login", turn.Ended
+			turn.State, turn.Cut, turn.Failure = transcript.Stopped, transcript.APIError, "Not logged in · Please run /login"
 			b.round()
 		}
 		assert.Equal(t, supervisorDown+": Not logged in · Please run /login", b.bEntry(entry).Reason)
