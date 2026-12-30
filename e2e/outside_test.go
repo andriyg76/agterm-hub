@@ -45,14 +45,14 @@ func (p *page) wished(task int64, front bool) (code int) {
 func (p *page) wishedInVain(task int64, steps func(giveUp func())) {
 	p.t.Helper()
 	const state = "/api/state"
-	var told atomic.Bool
+	var told atomic.Value
 	p.h.front.edits(state, func(reply map[string]any) {
-		if reply["wish"] != nil {
-			told.Store(true)
+		// the page can still be told of the request before, and repeat that it opened that one
+		if wish, ok := reply["wish"].(map[string]any); ok && wish["task"] == float64(task) {
+			told.Store(wish["id"])
 		}
 	})
 	defer p.h.front.edits(state, nil)
-	was := len(p.h.front.posts("/api/opened"))
 	data, err := json.Marshal(map[string]any{"task": task})
 	require.NoError(p.t, err)
 	ctx, cancel := context.WithCancel(p.t.Context())
@@ -67,9 +67,9 @@ func (p *page) wishedInVain(task int64, steps func(giveUp func())) {
 	}()
 	giveUp := func() { cancel(); <-over }
 	defer giveUp()
-	p.untilHere("the page knows of the request", told.Load)
+	p.untilHere("the page knows of the request", func() bool { return told.Load() != nil })
 	steps(giveUp)
-	assert.Len(p.t, p.h.front.posts("/api/opened"), was)
+	assert.NotContains(p.t, p.h.front.posts("/api/opened"), map[string]any{"wish": told.Load()})
 }
 
 func TestOutside_ATaskOpensFromEverywhereWithItsBoxReady(t *testing.T) {
