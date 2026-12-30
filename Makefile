@@ -14,6 +14,7 @@ build:
 	mv -f .bin/agterm-hub.tmp .bin/agterm-hub
 
 test:
+	mkdir -p .bin
 	go test -race -coverprofile=.bin/coverage.out ./...
 	grep -v "/mocks/" .bin/coverage.out > .bin/coverage_no_mocks.out
 	go tool cover -func=.bin/coverage_no_mocks.out
