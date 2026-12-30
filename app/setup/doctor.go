@@ -14,6 +14,8 @@ import (
 // TriedClaude is the version of Claude Code the hooks were tried with.
 const TriedClaude = "2.1.358"
 
+const loginCheck = "Login in "
+
 // State is how a check came out.
 type State string
 
@@ -89,8 +91,17 @@ func (s *Setup) checkClaude(ctx context.Context, r receipt) []Check {
 	default:
 		res = append(res, ok(title, version))
 	}
-	for _, config := range s.configs() {
-		res = append(res, s.checkConfig(ctx, claude, config, r)...)
+	for i, config := range s.configs() {
+		all := s.checkConfig(ctx, claude, config, r)
+		if i > 0 {
+			// the hub itself runs on the first account, so without another one all but the tasks there work
+			for j, c := range all {
+				if c.State == Fail && strings.HasPrefix(c.Name, loginCheck) {
+					all[j].State = Warn
+				}
+			}
+		}
+		res = append(res, all...)
 	}
 	return res
 }
@@ -101,7 +112,7 @@ func (s *Setup) checkConfig(ctx context.Context, claude, config string, r receip
 		return []Check{fail("Plugin in "+dir, "the folder is not there", "Correct the setting “claude”, or start Claude Code once with this folder.")}
 	}
 	var res []Check
-	title := "Login in " + dir
+	title := loginCheck + dir
 	in, known := s.loggedIn(ctx, claude, config)
 	switch {
 	case !isFolder(dir):

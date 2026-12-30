@@ -121,6 +121,19 @@ func TestSetup_DoctorSaysWhatIsMissing(t *testing.T) {
 	}
 }
 
+func TestSetup_OnlyTheFirstAccountHasToBeLoggedIn(t *testing.T) {
+	d := newDesk(t)
+	dir := filepath.Join(d.Home, ".claude-2")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	d.claudes[dir] = &claudeState{out: "no"}
+	d.settings.Claude = []string{"claude", "claude=" + dir}
+	assert.Equal(t, OK, d.check(loginCheck+filepath.Join(d.Home, ".claude")).State)
+	second := d.check(loginCheck + dir)
+	assert.Equal(t, []any{Warn, "not logged in"}, []any{second.State, second.Found})
+	d.settings.Claude = []string{"claude=" + dir, "claude"}
+	assert.Equal(t, Fail, d.check(loginCheck+dir).State)
+}
+
 func TestSetup_DoctorWarnsOfAnOldClaude(t *testing.T) {
 	d := newDesk(t)
 	run := d.runner.RunFunc
