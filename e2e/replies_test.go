@@ -284,7 +284,7 @@ func TestQuestion_ThatCameWhileTheUserReadAboveIsBroughtIntoView(t *testing.T) {
 	p.fillsTalk("one")
 	p.scrollsUp()
 	h.claude("S1").permits("touch made.txt", "Create an empty file")
-	p.until(formOn + " && document.getElementById('jump-to').textContent === 'Needs your answer ↓'")
+	p.until(formOn + " && document.getElementById('jump-to').textContent === 'Needs your input ↓'")
 	p.press("Alt+Digit1")
 	assert.True(t, p.is(askSeen))
 	assert.Empty(t, get[[]string](p, ticked), "the press only shows it")

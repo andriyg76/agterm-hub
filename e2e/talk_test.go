@@ -655,7 +655,7 @@ func TestReply_AQuestionItsSessionAsksComesBeforeTheWordAnswered(t *testing.T) {
 	c := h.claude("S1")
 	c.run("finish", "Every 10 minutes.", "--answer")
 	c.permits("make test", "Run the tests")
-	p.until("document.querySelector('.task.needs .phase')?.textContent === 'Needs your answer'")
+	p.until("document.querySelector('.task.needs .phase')?.textContent === 'Needs your input'")
 }
 
 func TestReply_TabDoesNotLeadBackToOneTheUserJustRead(t *testing.T) {

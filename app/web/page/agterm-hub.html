@@ -54,7 +54,7 @@ kbd { font-size:11px; color:var(--faint) }
 .close { width:25px; justify-content:center; padding:0 }
 
 .app { height:100vh; container:app / inline-size; display:flex; flex-direction:column }
-header { position:relative; display:flex; align-items:center; gap:18px; height:36px; padding:0 18px; flex:none; background:var(--head); border-bottom:1px solid var(--hair); white-space:nowrap }
+header { position:relative; display:flex; align-items:center; gap:18px; height:36px; padding:0 10px 0 18px; flex:none; background:var(--head); border-bottom:1px solid var(--hair); white-space:nowrap }
 header h1 { font-weight:600; font-size:13.5px }
 header button { flex:none; height:25px; padding:0 11px; border-radius:7px; font:500 12.5px/1 var(--sans) }
 .window { font-size:12px; color:var(--faint) }
@@ -346,7 +346,8 @@ div.code { --names:108px; display:grid; grid-template-columns:var(--names) auto 
 .inspect { grid-area:1 / 2 }
 .tasks { border-right:1px solid var(--hair) }
 .about { flex:none; padding:12px 18px 10px; border-bottom:1px solid var(--hair) }
-.about .top { display:flex; align-items:flex-start; gap:8px }
+/* its cross ends where the buttons of the bar over it do */
+.about .top { display:flex; align-items:flex-start; gap:8px; margin-right:-8px }
 .about h2 { flex:1; min-width:0; font-weight:600; font-size:15.5px; line-height:1.4; overflow-wrap:anywhere }
 #chat h2 { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
 .about .act { font-size:12px }
@@ -599,6 +600,8 @@ legend { width:100%; padding:0 }
 :is(.row, .go) .note.err { color:var(--yellow) }
 .send { padding:5px 14px; border-radius:7px; background:var(--fill); color:var(--on) }
 .send kbd { color:color-mix(in srgb, currentcolor 70%, transparent); margin-left:3px }
+/* as high as the buttons beside it */
+:is(.acts, .picks) .send { height:25px; padding-block:0 }
 .send:hover { color:var(--on); filter:brightness(1.08) }
 .send:disabled { opacity:.5; cursor:default }
 .ask .send { background:var(--blocked-fill); font:600 13px/1.5 var(--sans) }
@@ -1034,7 +1037,7 @@ code { font-family:var(--mono); font-size:.92em }
   .list-ends button { min-width:44px; min-height:44px }
   .about { padding:4px 12px 10px 4px }
   .about > :not(.top) { margin-left:12px }
-  .about .top { align-items:center; gap:4px }
+  .about .top { align-items:center; gap:4px; margin-right:0 }
   .about h2 { font-size:16px; padding:6px 0 }
   .about .close { order:-1; background:none }
   .about .close svg { display:none }
@@ -1619,7 +1622,7 @@ code { font-family:var(--mono); font-size:.92em }
   const toCome = ({ choice }) => choice === AS_IT_IS ? 'Submits it as it is' : choice === DECIDES ? 'Lets the session decide' : `Takes “${choice}”`;
   const putAside = (t) => `Put aside${t.notes ? ` · ${t.notes} note${t.notes === 1 ? '' : 's'}` : ''}`;
   const PHASES = { assigning: 'Assigning', working: 'Working', analyzing: 'Analyzing', planning: 'Planning', implementing: 'Implementing',
-    reviewing: 'In review', finalizing: 'Finalizing', waiting: 'Waiting', paused: 'Paused', needs: 'Needs your answer', completed: 'Completed', moved: 'Moved', stopped: 'Stopped', unknown: 'Not known' };
+    reviewing: 'In review', finalizing: 'Finalizing', waiting: 'Waiting', paused: 'Paused', needs: 'Needs your input', completed: 'Completed', moved: 'Moved', stopped: 'Stopped', unknown: 'Not known' };
   const STATUSES = ['needs', 'aside', 'working', 'analyzing', 'planning', 'implementing', 'reviewing', 'finalizing', 'waiting', 'paused', 'completed', 'ended', 'snoozed'];
   const statusName = (status) => ({ needs: 'Needs you', aside: 'Put aside', ended: 'Ended', snoozed: 'Snoozed' })[status] || PHASES[status];
   // every row has one of STATUSES, or a filter would hide it under all of them
@@ -2734,7 +2737,7 @@ code { font-family:var(--mono); font-size:.92em }
       // one that went and comes back is not on screen until it is seen again
       if (!now) askSeen = '';
       at.dataset.review = now && !asks && t.review || '';
-      at.dataset.name = t && t.aside ? putAside(t) : t && t.review ? 'Review waiting' : 'Needs your answer';
+      at.dataset.name = t && t.aside ? putAside(t) : t && t.review ? 'Review waiting' : 'Needs your input';
       const parts = !now ? [] : asks ? questionParts(t, asks) : t.decisions ? [el('div', 'opens', el('div', '', ...reviewTitle(t.line)), reviewButton(t)), reviewForm(t)]
         : t.preview ? previewParts(t) : t.review ? [...reviewTitle(t.line), el('div', 'row', reviewButton(t),
         t.notes ? el('span', 'hint', 'It opens with the notes you made here') : '')]

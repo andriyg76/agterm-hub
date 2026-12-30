@@ -347,7 +347,7 @@ func TestReading_AQuestionLeavesWhatTheUserReadsInPlace(t *testing.T) {
 	p.until("document.querySelector('#ask .choice') !== null")
 	p.quiet()
 	assert.InDelta(t, before, p.topOf("#lines .turn:nth-child(7)"), 2)
-	assert.Equal(t, "Needs your answer ↓", p.text("#jump-to"))
+	assert.Equal(t, "Needs your input ↓", p.text("#jump-to"))
 }
 
 func TestReading_TheEndComesBackOnceAQuestionWent(t *testing.T) {
@@ -433,7 +433,7 @@ func TestReading_AQuestionThatBecameALineIsNoNewReply(t *testing.T) {
 	p.longTalk("one", "S1")
 	p.scrolls(100)
 	h.claude("S1").run("need", "Push it?")
-	p.until("document.getElementById('jump-to').checkVisibility() && document.getElementById('jump-to').textContent === 'Needs your answer ↓'")
+	p.until("document.getElementById('jump-to').checkVisibility() && document.getElementById('jump-to').textContent === 'Needs your input ↓'")
 	h.claude("S1").run("answered", strconv.FormatInt(h.task(one).Asked, 10))
 	p.until(talkSays + ".includes('Push it?')")
 	assert.False(t, p.sees("#jump-to"))
