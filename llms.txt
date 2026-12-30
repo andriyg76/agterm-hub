@@ -1,0 +1,33 @@
+# agterm-hub
+
+> A page inside the terminal app agterm for giving work to coding agents and following it. Each task runs in a terminal session of its own with Claude Code, and the page shows what every one does, asks and has done.
+
+One program for one user on macOS: it is the server of the page, and with other arguments the command that sessions and hooks run. The page is served on 127.0.0.1 only. A supervisor, itself a Claude Code session, sorts what the user types and starts tasks.
+
+## Install
+
+Needs macOS, agterm 0.50.0 or later and Claude Code, logged in. `gh` and `glab` are only for the lists of GitHub and GitLab. In a terminal of agterm:
+
+```sh
+brew install umputun/apps/agterm-hub
+agterm-hub open
+```
+
+The page says what is missing, and its button installs the rest. `agterm-hub setup` does the same in the terminal, `agterm-hub setup remove` takes it back. Sessions of Claude that were open before have to be started again. When something does not work, run `agterm-hub doctor`: it checks all that the hub needs and says what to do.
+
+## Set up and configure
+
+Settings and texts are plain files in `~/.config/agterm-hub`, tasks are in `~/Library/Application Support/agterm-hub`. Setup installs the skill `agterm-hub`, which explains each setting, changes it and checks the result.
+
+- [Skill](https://raw.githubusercontent.com/umputun/agterm-hub/master/app/setup/files/SKILL.md): how an agent works with the hub and configures it. `{{.Hub}}` in it stands for the program
+- [Settings](https://raw.githubusercontent.com/umputun/agterm-hub/master/docs/settings.md): every setting with its default
+- [Texts](https://raw.githubusercontent.com/umputun/agterm-hub/master/docs/texts.md): every text the hub tells the agents, and how to replace one
+- [GitHub and GitLab](https://raw.githubusercontent.com/umputun/agterm-hub/master/docs/forges.md): what the lists show and who judges it
+
+## More
+
+- [README](https://raw.githubusercontent.com/umputun/agterm-hub/master/README.md): what it does, the first task, the keys, what to know about autopilot
+- [Programs](https://raw.githubusercontent.com/umputun/agterm-hub/master/docs/programs.md): open a task on the page from another program
+- [Limits](https://raw.githubusercontent.com/umputun/agterm-hub/master/docs/limits.md): the weekly limits of the agents
+- [Updates](https://raw.githubusercontent.com/umputun/agterm-hub/master/docs/updates.md): how the hub looks for a new version and installs it
+- [Rules of the code](https://github.com/umputun/agterm-hub/tree/master/.claude/rules): packages, style and tests, for a change to the hub itself
