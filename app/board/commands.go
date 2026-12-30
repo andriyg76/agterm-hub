@@ -432,7 +432,7 @@ func (w *Window) open(ctx context.Context, c Call) (string, error) {
 	if err = checkTitle(c.Args[1]); err != nil {
 		return "", err
 	}
-	text, err := prose(c.Args[2], sayMax)
+	text, err := w.typedTo(ctx, c, c.Args[2])
 	if err != nil {
 		return "", err
 	}
@@ -442,6 +442,28 @@ func (w *Window) open(ctx context.Context, c Call) (string, error) {
 		return "", err //nolint:wrapcheck // Command says it
 	}
 	return fmt.Sprintf("ok, task %d is on the user's page and starts in a session of its own. Go on with yours", t.ID), nil
+}
+
+// typedTo is a part of what the user typed for the caller's task, with its pictures. The new task reads it as the user's
+// words, and what a session writes by itself can come from a stranger whose text it read.
+func (w *Window) typedTo(ctx context.Context, c Call, copied string) (string, error) {
+	part, err := prose(copied, sayMax)
+	if err != nil {
+		return "", err
+	}
+	lines, err := w.Store.Told(ctx, c.Caller)
+	if err != nil {
+		return "", err //nolint:wrapcheck // Command says it
+	}
+	for _, e := range slices.Backward(lines) {
+		if e.Author != store.AuthorUser || e.Kind != store.KindText {
+			continue
+		}
+		if text, err := w.share(e, part); err == nil {
+			return text, nil
+		}
+	}
+	return "", refuse("WORDS is one part of a text the user typed for this task, copied exactly. The history command prints them")
 }
 
 // startsIn is a project that work can start in, given by its folder.

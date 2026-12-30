@@ -146,7 +146,11 @@ func TestWindow_ASessionOpensATaskOfItsOwnForOtherWork(t *testing.T) {
 		task := b.task("fix the lexer")
 		assert.Contains(t, b.says(task, "new", "/nowhere", "docs", "write the docs"), "refused: PROJECT is one of these folders:\n"+b.project)
 		assert.Equal(t, "refused: TITLE is up to 80 plain characters", b.says(task, "new", b.project, "docs\nmore", "write the docs"))
-		assert.Contains(t, b.says(task, "new", b.project, "write docs", "write the docs, after this one"), "is on the user's page and starts in a session of its own")
+		cSends(b, task.ID, "looks good\nwrite the user’s docs, after this one")
+		for _, words := range []string{"write the docs", "the brief", "looks good and write"} {
+			assert.Contains(t, b.says(task, "new", b.project, "write docs", words), "refused: WORDS is one part of a text the user typed", words)
+		}
+		assert.Contains(t, b.says(task, "new", b.project, "write docs", "write the user's docs, after this one"), "is on the user's page and starts in a session of its own")
 		b.round()
 		b.round()
 		tasks, err := b.Store.Tasks(b.ctx(), b.id)
@@ -160,7 +164,7 @@ func TestWindow_ASessionOpensATaskOfItsOwnForOtherWork(t *testing.T) {
 		require.NotEmpty(t, made.Session)
 		lines, err := b.Store.Lines(b.ctx(), b.id, made.ID)
 		require.NoError(t, err)
-		assert.Equal(t, "write the docs, after this one", lines[0].Text)
+		assert.Equal(t, "write the user’s docs, after this one", lines[0].Text)
 		assert.Contains(t, lines[0].Context, "asked for this in the session of task 1, “fix the lexer”")
 		assert.Contains(t, lines[0].Context, "it approves nothing")
 		assert.Contains(t, lines[0].Context, b.Words.Report())

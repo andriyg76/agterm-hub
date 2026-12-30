@@ -461,7 +461,7 @@ func (w *Window) ask(ctx context.Context, c Call) (string, error) {
 	id, err := w.Store.Ask(ctx, store.Question{Entry: entry, Text: text,
 		To: store.Caller{Window: w.id, Session: to.Session, Pane: to.Pane, Conversation: to.Conversation},
 		Mail: func(ask int64) string {
-			return fmt.Sprintf("%s\n\n%s\n%s reply %d 'the answer'", text, answerWith, w.Words.Program(), ask)
+			return fmt.Sprintf("\n%s\n\n%s\n%s reply %d 'the answer'", words.Quoted(text), answerWith, w.Words.Program(), ask)
 		}})
 	if err != nil {
 		return "", err //nolint:wrapcheck // Command says it
