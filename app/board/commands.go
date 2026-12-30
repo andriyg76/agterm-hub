@@ -447,7 +447,7 @@ func (w *Window) open(ctx context.Context, c Call) (string, error) {
 // typedTo is a part of what the user typed for the caller's task, with its pictures. The new task reads it as the user's
 // words, and what a session writes by itself can come from a stranger whose text it read.
 func (w *Window) typedTo(ctx context.Context, c Call, copied string) (string, error) {
-	part, err := prose(copied, sayMax)
+	part, err := textOf(copied, sayMax)
 	if err != nil {
 		return "", err
 	}
@@ -455,15 +455,20 @@ func (w *Window) typedTo(ctx context.Context, c Call, copied string) (string, er
 	if err != nil {
 		return "", err //nolint:wrapcheck // Command says it
 	}
-	for _, e := range slices.Backward(lines) {
-		if e.Author != store.AuthorUser || e.Kind != store.KindText {
+	// what the task began with is its own work, and for one about a PR it names what a stranger wrote
+	for _, e := range slices.Backward(lines[min(1, len(lines)):]) {
+		if e.Author != store.AuthorUser || e.Kind != store.KindText || e.State == store.StateFailed || e.State == store.StateDropped {
 			continue
 		}
-		if text, err := w.share(e, part); err == nil {
-			return text, nil
+		// a \n is a line break of the command, or the user typed it so
+		for _, form := range []string{part, strings.ReplaceAll(part, `\n`, "\n")} {
+			if text, err := w.share(e, form); err == nil {
+				return text, nil
+			}
 		}
 	}
-	return "", refuse("WORDS is one part of a text the user typed for this task, copied exactly. The history command prints them")
+	return "", refuse("WORDS is one part, copied exactly, of a text the user typed for this task after its first one. " +
+		"The history command prints them")
 }
 
 // startsIn is a project that work can start in, given by its folder.

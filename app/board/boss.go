@@ -525,6 +525,11 @@ func (w *Window) assign(ctx context.Context, c Call, t store.Task) (string, erro
 // share is a text of the user, or the part of it that is one task's, copied exactly, with its pictures.
 func (w *Window) share(e store.Entry, part string) (string, error) {
 	typed, names := w.Images.Split(e.Text)
+	// a session copies the paths of the pictures along
+	part, copied := w.Images.Split(part)
+	if slices.ContainsFunc(copied, func(name string) bool { return !slices.Contains(names, name) }) {
+		return "", refuse("A picture in WORDS is not one of that text")
+	}
 	if part != "" {
 		// an apostrophe of the user cannot stand in the quotes of a command, so either form finds the text
 		plain := func(s string) string { return strings.ReplaceAll(s, "’", "'") }

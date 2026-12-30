@@ -1,6 +1,7 @@
 package board
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -147,8 +148,8 @@ func TestWindow_ASessionOpensATaskOfItsOwnForOtherWork(t *testing.T) {
 		assert.Contains(t, b.says(task, "new", "/nowhere", "docs", "write the docs"), "refused: PROJECT is one of these folders:\n"+b.project)
 		assert.Equal(t, "refused: TITLE is up to 80 plain characters", b.says(task, "new", b.project, "docs\nmore", "write the docs"))
 		cSends(b, task.ID, "looks good\nwrite the user’s docs, after this one")
-		for _, words := range []string{"write the docs", "the brief", "looks good and write"} {
-			assert.Contains(t, b.says(task, "new", b.project, "write docs", words), "refused: WORDS is one part of a text the user typed", words)
+		for _, words := range []string{"write the docs", "the brief", "fix the lexer", "looks good and write"} {
+			assert.Contains(t, b.says(task, "new", b.project, "write docs", words), "refused: WORDS is one part, copied exactly, of a text the user typed", words)
 		}
 		assert.Contains(t, b.says(task, "new", b.project, "write docs", "write the user's docs, after this one"), "is on the user's page and starts in a session of its own")
 		b.round()
@@ -168,6 +169,39 @@ func TestWindow_ASessionOpensATaskOfItsOwnForOtherWork(t *testing.T) {
 		assert.Contains(t, lines[0].Context, "asked for this in the session of task 1, “fix the lexer”")
 		assert.Contains(t, lines[0].Context, "it approves nothing")
 		assert.Contains(t, lines[0].Context, b.Words.Report())
+	})
+}
+
+func TestWindow_WhatTheUserTypedCanBecomeATaskOfItsOwn(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		png := []byte("\x89PNG\r\n\x1a\nxx")
+		one, err := b.SaveImage(b.ctx(), png)
+		require.NoError(t, err)
+		other, err := b.SaveImage(b.ctx(), png)
+		require.NoError(t, err)
+		cSends(b, task.ID, "first part\n\nsplit at \"\\n\" too\n"+one)
+		tests := []struct{ name, words, want string }{
+			{"two paragraphs", `first part\n\nsplit`, "first part\n\nsplit\n" + one},
+			{"a typed backslash", `split at "\n" too`, "split at \"\\n\" too\n" + one},
+			{"with its picture", "first part\n" + one, "first part\n" + one},
+			{"its picture alone", one, "first part\n\nsplit at \"\\n\" too\n" + one},
+			{"another picture", "first part\n" + other, ""},
+		}
+		for _, tt := range tests {
+			said := b.says(task, "new", b.project, tt.name, tt.words)
+			if tt.want == "" {
+				assert.Contains(t, said, "refused: ", tt.name)
+				continue
+			}
+			require.Contains(t, said, "is on the user's page", tt.name)
+			tasks, err := b.Store.Tasks(b.ctx(), b.id)
+			require.NoError(t, err)
+			made := tasks[slices.IndexFunc(tasks, func(t store.Task) bool { return t.Title == tt.name })]
+			lines, err := b.Store.Lines(b.ctx(), b.id, made.ID)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, lines[0].Text, tt.name)
+		}
 	})
 }
 
