@@ -3925,11 +3925,12 @@ code { font-family:var(--mono); font-size:.92em }
     return el('div', 'by', el('b', '', author), ' · ', time, ...more);
   }
   const POSTS = { review: ' · review', inline: ' · on the code', reply: ' · reply' }, DID = { commit: 'pushed ', pr_commit: 'pushed ', label: '', system: '' };
+  const POST_MAX = 20000;
   function drawPost(e, i) {
     const source = e.source && el('a', '', e.source);
     if (source) Object.assign(source, { href: e.url, title: e.url, target: '_blank', rel: 'noopener noreferrer' });
     const n = e.kind in DID ? el('div', 'happened', `${e.author} ${DID[e.kind]}${e.body.split('\n', 1)[0]}`)
-      : el('div', `post${e.isViewer ? ' own' : ''}`, byLine(e.author, e.at, i ? POSTS[e.kind] || '' : ' · description', source ? ' · in ' : '', source), postText(e.body));
+      : el('div', `post${e.isViewer ? ' own' : ''}`, byLine(e.author, e.at, i ? POSTS[e.kind] || '' : ' · description', source ? ' · in ' : '', source), postText(e.body.slice(0, POST_MAX)), e.body.length > POST_MAX ? el('p', 'happened', `There is more of it on ${forge()}.`) : '');
     if (e.kind in DID && e.at) n.title = when(seconds(e.at));
     // what he opened is found by it, in this item alone and also after an entry came in before it
     n.dataset.id = `${read.id} ${e.at} ${e.author}`;

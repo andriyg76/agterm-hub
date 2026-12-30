@@ -210,7 +210,7 @@ func TestThread_APartTheUserOpenedStaysOpenAndIsReadToItsEnd(t *testing.T) {
 func TestThread_APostMadeToStopThePageOpens(t *testing.T) {
 	h := newHub(t)
 	bodies := []string{strings.Repeat("<summary></summary>", 60) + "x", strings.Repeat("<details>\n", 3000), strings.Repeat("<summary>", 7000)[:60000],
-		strings.Repeat("<img src=x>", 3000), "```ini\n" + strings.Repeat("a", 59000)}
+		strings.Repeat("<img src=x>", 3000), "```ini\n" + strings.Repeat("a", 59000), strings.Repeat("<!---", 13000)}
 	for n, body := range bodies {
 		h.found(item{number: n + 1, title: fmt.Sprintf("post %d", n+1), thread: opening(body, thread())})
 	}
@@ -218,11 +218,13 @@ func TestThread_APostMadeToStopThePageOpens(t *testing.T) {
 	for range 12 {
 		slow = append(slow, "```sh\n"+strings.Repeat("if.", 1660)+"=", "```html\n"+strings.Repeat("<script>", 250)+strings.Repeat("a", 2990))
 	}
-	h.found(item{number: 6, title: "post 6", thread: thread(slow...)})
+	h.found(item{number: 7, title: "post 7", thread: thread(slow...)})
 	p := h.attention()
-	for n := range 6 {
+	for n := range 7 {
 		p.openItem(fmt.Sprintf("post %d", n+1))
 	}
+	p.openItem("post 5")
+	assert.True(t, p.is("document.querySelector('#thread').textContent.includes('There is more of it on GitHub.')"))
 }
 
 func TestThread_AFoldedPartOfAPostStaysOpenWhileNothingChanges(t *testing.T) {
