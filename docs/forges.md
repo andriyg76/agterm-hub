@@ -46,8 +46,8 @@ the two others stay with Claude until you choose something else there.
 Review starts a task that looks into the item, at GitLab one that works on the issue. Words typed beside an open item
 start one that does what they say, with the link of the item. The item needs a checkout on this Mac: that of an open session, or one in `checkout-folders`.
 
-What Review sends is yours to change, for example to a review skill of your own: `review-item.md` for GitHub and
-`work-item.md` for GitLab in the [texts](texts.md).
+What Review sends is yours to change, for example to a review skill of your own: “Review at GitHub” and “Review at
+GitLab” in the settings, `review-item.md` and `work-item.md` in the [texts](texts.md).
 
 ## Hide
 

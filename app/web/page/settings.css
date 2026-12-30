@@ -52,12 +52,18 @@
 .prefs .err { color:var(--yellow); font-size:12.5px }
 .prefs .setting .err { grid-column:1 / -1 }
 .prefs .side > p { padding:12px 0 4px; color:var(--dim) }
+.prefs .side > p strong { color:var(--ink) }
 .prefs h3 { margin:16px 0 4px; font:600 12px var(--sans); color:var(--faint) }
 .prefs .text { display:grid; grid-template-columns:190px minmax(0,1fr) auto; gap:14px; width:calc(100% + 20px); margin:0 -10px; padding:6px 10px; border-radius:7px; font:13px/1.45 var(--sans); text-align:left; white-space:normal }
+.prefs .text strong { font-weight:500; color:var(--ink) }
+.prefs .inner { margin-top:22px; padding-top:14px; border-top:1px solid var(--line) }
+.prefs .inner summary { cursor:pointer; color:var(--dim); font-size:13px }
+.prefs .inner summary:hover { color:var(--ink) }
+.prefs .inner p { margin-top:10px; color:var(--dim) }
 .prefs .text:hover { background:var(--raised) }
 .prefs .text code { font:12.5px var(--mono); color:var(--ink) }
-.prefs .text b { font:12px var(--sans); color:var(--blue) }
-.prefs .text b.err { color:var(--yellow) }
+.prefs :is(.text, .setting .value) b { font:12px var(--sans); color:var(--blue) }
+.prefs :is(.text, .setting .value) b.err { color:var(--yellow) }
 .prefs .side.editing { display:flex; flex-direction:column; gap:10px; padding-top:14px }
 .prefs .editing textarea { flex:1; height:auto; min-height:120px; padding:10px 12px; resize:none; line-height:1.55; white-space:pre-wrap; tab-size:2 }
 .prefs .editing .below { display:flex; align-items:center; gap:10px }

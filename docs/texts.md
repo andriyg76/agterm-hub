@@ -32,6 +32,22 @@ Two limits to know:
 - The labels that start a mail, such as “From the user, typed in agterm-hub:”, are no texts of this list. The hub finds
   its own mail in the transcripts by them.
 
+## Most likely yours to change
+
+These are a matter of taste. The settings screen has them on top, by a plain name, and the first
+two also under the settings of their lists in “GitHub and GitLab”. A text you changed yourself stands with them.
+
+| Text | What it is for |
+|---|---|
+| `review-item.md` | what the button Review tells a new task. It can call a skill of yours: `/my-review {{.Link}}` |
+| `work-item.md` | what the button Review tells a new task about an issue at GitLab |
+| `judge-github.md` | how an agent decides which PRs, issues and discussions are listed under “Needs you” |
+| `judge-gitlab.md` | how it decides that for the issues at GitLab |
+| `decide.md` | what autopilot answers when the agent recommended nothing |
+
+All others below are the inner workings: how the agents report to the page and to each other. The hub counts on them, and
+most people never change one.
+
 ## The supervisor
 
 | Text | What it is for |
@@ -51,7 +67,6 @@ Two limits to know:
 | `resumed.md` | a paused task that goes on in the same conversation |
 | `past.md` | stands before the record of another task that a session looks up |
 | `read-all.md` | stands before a record too long to be shown at once |
-| `decide.md` | what autopilot answers when the session recommended nothing |
 
 ## With a text you type
 
@@ -78,15 +93,15 @@ that reads it. Its first line has to say which task it is about. Blank lines in 
 
 ## A task from GitHub, GitLab or Gitea
 
-These have two more placeholders: `{{.Link}}` is the address of the item, `{{.About}}` its short name, such as “app PR 5”.
+This one, `review-item.md` and `work-item.md` have two more placeholders: `{{.Link}}` is the address of the item,
+`{{.About}}` its short name, such as “app PR 5”.
 
 | Text | What it is for |
 |---|---|
-| `review-item.md` | what a task starts with that reviews a PR. It stands there as your words, so it can call a skill of yours: `/my-review {{.Link}}` |
-| `work-item.md` | the same for an issue to work on |
 | `typed-item.md` | goes with words you typed at an item. Ends with `report.md` |
 
-Keep `{{.Link}}` in the first two, since the session gets the address from nowhere else.
+What the other two say stands at the start of the task as your words. Keep `{{.Link}}` in them, since the session gets
+the address from nowhere else.
 
 ## The card of a review and of a long command
 
@@ -102,11 +117,9 @@ and for a file you emptied yourself the built-in one is used.
 
 | Text | What it is for |
 |---|---|
-| `judge-github.md` | how an agent decides whether an item at GitHub needs you |
-| `judge-gitlab.md` | the same for an issue at GitLab |
 | `judge-jev.yaml` | the questions the service jev answers in place of an agent |
 
-The placeholders above do not work here. These do, and no others:
+The general placeholders do not work in this one, `judge-github.md` and `judge-gitlab.md`. These do, and no others:
 
 | Placeholder | Where | What it gives |
 |---|---|---|
@@ -118,7 +131,7 @@ The placeholders above do not work here. These do, and no others:
 In `judge-jev.yaml` only `instructions` are filled, and a value that a question has no use for is empty. The names of
 its questions and criteria are fixed.
 
-An error in one of these texts, such as another placeholder or a `{{` that is meant as text, does not bring the
+An error in one of these three, such as another placeholder or a `{{` that is meant as text, does not bring the
 built-in one back. Until it is mended the check of that forge fails, and the page says that the text for the judge
 cannot be read. With a wrong placeholder in `judge-jev.yaml` the items are read and stay unjudged.
 

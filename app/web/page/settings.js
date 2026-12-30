@@ -37,8 +37,8 @@
       title.id = 'prefs-title';
       const nav = el('nav', '', ...groups.map((name) => {
         const b = plain(name === TEXTS ? 'apart' : '', async () => {
-          opening = '';
           if (!await saved()) return;
+          opening = '';
           keepText();
           [group, editing] = [name, ''];
           drawPrefs();
@@ -52,9 +52,9 @@
       else if (group === TEXTS) side.append(...textRows());
       else {
         const own = had.options.filter((o) => o.group === group);
-        side.append(own[0].intro ? el('p', '', own[0].intro) : '', ...own.map(settingRow));
+        side.append(own[0].intro ? el('p', '', own[0].intro) : '', ...own.flatMap((o) => [settingRow(o), ...had.texts.filter((t) => t.with === o.name).map(textSetting)]));
       }
-      prefs.replaceChildren(el('div', 'head', title, close), nav, side, el('div', 'foot', el('span', '', 'Saved in ', el('code', '', `${had.folder}/${group === TEXTS ? 'texts' : 'config'}`))));
+      prefs.replaceChildren(el('div', 'head', title, close), nav, side, el('div', 'foot', el('span', '', 'Saved in ', el('code', '', `${had.folder}/${editing || group === TEXTS ? 'texts' : 'config'}`))));
     }
 
     function settingRow(o) {
@@ -159,18 +159,36 @@
     }
     async function leave() { if (await saved()) prefs.close(); }
 
+    const textWord = (t) => had.problems[t.name] ? ['Has an error', 'err'] : t.name in begun ? ['Not saved', 'err'] : had.drifts[t.name] ? ['Built-in one changed', 'err'] : t.own ? ['Yours', ''] : null;
+    // a prompt that stands under a setting it belongs to
+    function textSetting(t) {
+      const word = textWord(t), b = plain('tool', async () => { if (await saved()) openText(t.name); }, 'Edit prompt');
+      b.dataset.name = t.name;
+      b.setAttribute('aria-label', `Edit the prompt “${t.title}”`);
+      return el('div', 'setting', el('label', '', t.title), el('p', '', aboutText(t)[0].toUpperCase() + aboutText(t).slice(1)), el('div', 'value', word ? el('b', word[1], word[0]) : '', b));
+    }
+    function textRow(t) {
+      const word = textWord(t), row = plain('text', () => openText(t.name), t.title ? el('strong', '', t.title) : el('code', '', t.name.replace('texts/', '')),
+        el('span', '', aboutText(t)), word ? el('b', word[1], word[0]) : '');
+      row.dataset.name = t.name;
+      return row;
+    }
     function textRows() {
-      const rows = [el('p', '', 'What the hub tells the agents. Your own prompt takes the place of the built-in one.')];
+      // one he changed is out of the fold, or he would have to look for it
+      const first = had.texts.filter((t) => t.title || textWord(t)), others = had.texts.filter((t) => !first.includes(t)), rows = [];
       let last = '';
-      for (const t of had.texts) {
+      for (const t of others) {
         if (t.group !== last) rows.push(el('h3', '', last = t.group));
-        const [word, cls] = had.problems[t.name] ? ['Has an error', 'err'] : t.name in begun ? ['Not saved', 'err'] : had.drifts[t.name] ? ['Built-in one changed', 'err'] : t.own ? ['Yours', ''] : ['', ''];
-        rows.push(plain('text', () => openText(t.name), el('code', '', t.name.replace('texts/', '')), el('span', '', aboutText(t)), word ? el('b', cls, word) : ''));
+        rows.push(textRow(t));
       }
-      return rows;
+      const fold = el('details', 'inner', el('summary', '', `Inner workings, ${others.length} more prompts`),
+        el('p', '', 'How the agents report to the page and to each other. The hub counts on these, and most people never change one.'), ...rows);
+      fold.open = innerOpen;
+      fold.ontoggle = () => { innerOpen = fold.open; };
+      return [el('p', '', 'What the hub tells the agents. The built-in prompts work as they are, and one of your own takes the place of a built-in one.'), el('h3', '', had.texts[0].group), ...first.map(textRow), fold];
     }
     const aboutText = (t) => t.about.replaceAll('`', '');
-    let text = null;
+    let text = null, innerOpen = false;
     async function openText(name) {
       opening = name;
       const got = await call('/api/settings-text', null, `&name=${encodeURIComponent(name)}`).catch((e) => ({ text: '', builtin: '', error: e.message }));
@@ -194,7 +212,18 @@
     }
     function drawTexts(name) {
       drawPrefs();
-      [...prefs.querySelectorAll('.text')].find((b) => b.querySelector('code').textContent === name.replace('texts/', ''))?.focus();
+      const row = [...prefs.querySelectorAll('[data-name]')].find((b) => b.dataset.name === name), fold = row?.closest('details');
+      if (fold) fold.open = true;
+      row?.focus();
+    }
+    // under a setting only its own row is new, since he can be typing in another one
+    function renewText(name) {
+      if (group === TEXTS) { drawTexts(name); return; }
+      const old = [...prefs.querySelectorAll('.setting [data-name]')].find((b) => b.dataset.name === name)?.closest('.setting');
+      if (!old) return;
+      const now = textSetting(had.texts.find((t) => t.name === name)), here = old.contains(document.activeElement);
+      old.replaceWith(now);
+      if (here) now.querySelector('[data-name]').focus();
     }
     // what is new in the built-in text since his took its place
     function driftOf(name) {
@@ -219,14 +248,14 @@
           if (value === null || begun[name] === value) delete begun[name];
           // he can have left it meanwhile, for the list or for another text
           if (editing === name && area.isConnected) leaveText();
-          else if (prefs.open && group === TEXTS && !editing) drawTexts(name);
+          else if (prefs.open && !editing) renewText(name);
         } catch (e) {
           err.textContent = e.message;
         }
       };
       area.onkeydown = (e) => { if (e.key === 'Enter' && e.metaKey) { e.preventDefault(); save(area.value); } };
       side.classList.add('editing');
-      side.append(el('p', '', el('code', '', name.replace('texts/', '')), `: ${aboutText(own)}`), driftOf(name), area,
+      side.append(el('p', '', own.title ? el('strong', '', `${own.title}, `) : '', el('code', '', name.replace('texts/', '')), `: ${aboutText(own)}`), driftOf(name), area,
         el('div', 'below', err, plain('tool', leaveText, 'Back'), own.own ? plain('tool', () => save(null), 'Use the built-in prompt') : '', was.error ? '' : plain('tool', () => save(area.value), 'Save', el('kbd', '', '⌘↵'))));
     }
 
