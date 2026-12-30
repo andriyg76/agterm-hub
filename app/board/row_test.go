@@ -257,7 +257,7 @@ func TestWindow_ATurnThatWasCutOff(t *testing.T) {
 			said       []string
 		}{
 			"by the user":     {transcript.Interrupted, nil, "Its turn was cut off: interrupted", []string{"Reads it."}},
-			"by an error":     {transcript.APIError, nil, "Its turn was cut off: API error", []string{}},
+			"by an error":     {transcript.APIError, nil, "Its turn was cut off: Not logged in · Please run /login", []string{}},
 			"with a question": {transcript.Interrupted, []transcript.Question{{Text: "How is it?", Options: []transcript.Option{{Label: "Good"}, {Label: "Bad"}}}}, "Its question was closed without an answer", []string{"Reads it.", "**Question closed without an answer:** How is it?\n\n- Good\n- Bad"}},
 		} {
 			task := b.task(name)
@@ -266,6 +266,9 @@ func TestWindow_ATurnThatWasCutOff(t *testing.T) {
 			time.Sleep(time.Second)
 			turn := b.aTurn(task)
 			turn.State, turn.Cut, turn.Ended, turn.Unanswered = transcript.Stopped, tt.cut, b.now(), tt.unanswered
+			if tt.cut == transcript.APIError {
+				turn.Said, turn.SaidAt = "Not logged in · Please run /login", turn.Ended
+			}
 			b.aRests(task)
 			b.round()
 			r := b.aRow(task)

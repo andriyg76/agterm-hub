@@ -84,7 +84,7 @@ func (w *Window) tell(ctx context.Context, e store.Entry, b bossNow, l *look) er
 	}
 	switch {
 	case len(mail) >= jobTries:
-		return w.letGo(ctx, e)
+		return w.letGo(ctx, e, b.turn.Failure())
 	case b.why == nil:
 		text, err := w.told(ctx, e, len(mail) > 0, l)
 		if err != nil {
@@ -171,8 +171,8 @@ func (w *Window) waitsForAnswer(ctx context.Context, e store.Entry) (bool, error
 	return false, nil
 }
 
-// letGo ends a line the supervisor left open twice.
-func (w *Window) letGo(ctx context.Context, e store.Entry) error {
+// letGo ends a line the supervisor left open twice. failure is the error that ended its last turn, "" for none.
+func (w *Window) letGo(ctx context.Context, e store.Entry, failure string) error {
 	if e.Kind == store.KindTurn {
 		t, err := w.task(ctx, e.Task)
 		if err != nil {
@@ -188,6 +188,9 @@ func (w *Window) letGo(ctx context.Context, e store.Entry) error {
 		return fmt.Errorf("read what came of line %d: %w", e.ID, err)
 	}
 	reason := supervisorSilent
+	if failure != "" {
+		reason = supervisorDown + ": " + failure
+	}
 	if slices.ContainsFunc(about, func(a store.Entry) bool {
 		return a.Task > 0 || a.Author == store.AuthorClaude && a.Kind == store.KindText
 	}) {

@@ -57,6 +57,15 @@ func (t Turn) LastTyped() Text {
 	return t.Typed[len(t.Typed)-1]
 }
 
+// Failure is what Claude Code said of the error that cut the turn off, such as a missing login or a limit that is used up.
+func (t Turn) Failure() string {
+	if t.Cut != APIError || t.SaidAt != t.Ended {
+		return ""
+	}
+	first, _, _ := strings.Cut(strings.TrimSpace(t.Said), "\n")
+	return first
+}
+
 // Answered tells whether the call with this id has its result.
 func (t Turn) Answered(id string) bool { return t.results[id] }
 

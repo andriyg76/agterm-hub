@@ -156,10 +156,14 @@ func TestTurn_NewOneDropsWhatTheLastOneSaid(t *testing.T) {
 }
 
 func TestTurn_CutOffByAnAPIError(t *testing.T) {
-	failed := saidAt(2, "API Error: overloaded")
+	failed := saidAt(2, "API Error: overloaded\nTry again later")
 	failed["isApiErrorMessage"] = true
-	got := turnFrom(t, false, nil, userAt(0, "go"), failed)
-	assert.Equal(t, []any{Stopped, APIError, base + 2.0}, []any{got.State, got.Cut, got.Ended})
+	got := turnFrom(t, false, nil, userAt(0, "go"), saidAt(1, "I look"), failed)
+	assert.Equal(t, []any{Stopped, APIError, base + 2.0, "API Error: overloaded"}, []any{got.State, got.Cut, got.Ended, got.Failure()})
+	silent := saidAt(2, "")
+	silent["isApiErrorMessage"] = true
+	assert.Empty(t, turnFrom(t, false, nil, userAt(0, "go"), saidAt(1, "I look"), silent).Failure())
+	assert.Empty(t, turnFrom(t, false, nil, userAt(0, "go"), saidAt(1, "I look"), userAt(2, "[Request interrupted by user]")).Failure())
 	assert.Equal(t, Ended, turnFrom(t, false, nil, userAt(0, "go"), failed, endedAt(3)).State)
 	assert.Equal(t, Running, turnFrom(t, false, nil, userAt(0, "go"), failed, userAt(3, "again")).State)
 }

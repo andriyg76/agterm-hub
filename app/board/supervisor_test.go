@@ -100,6 +100,19 @@ func TestWindow_SupervisorIsToldTwiceThenTheTextGoesBack(t *testing.T) {
 	})
 }
 
+func TestWindow_TheErrorOfTheSupervisorComesBackWithTheText(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		entry := b.bTyped("fix the page")
+		for range jobTries {
+			b.bBossReads()
+			turn := b.bTurn(b.pane(b.hub))
+			turn.State, turn.Cut, turn.Said, turn.SaidAt = transcript.Stopped, transcript.APIError, "Not logged in · Please run /login", turn.Ended
+			b.round()
+		}
+		assert.Equal(t, supervisorDown+": Not logged in · Please run /login", b.bEntry(entry).Reason)
+	})
+}
+
 func TestWindow_NewSupervisorIsToldAllThatIsOpen(t *testing.T) {
 	inWindow(t, func(b *bench) {
 		b.bTyped("fix the lexer")
