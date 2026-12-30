@@ -99,21 +99,25 @@ func TestManager_AToolIsLookedAtRarely(t *testing.T) {
 	assert.ElementsMatch(t, []string{githubHost, labHost}, m.looked())
 }
 
-func TestManager_NamedReposGiveAListWithNoSession(t *testing.T) {
+func TestManager_NamedReposGiveAListOnlyToAWindowAtNoForge(t *testing.T) {
 	m := newManagerTest(t)
-	lab := m.checkout("lab", labHost+"/group/app")
-	m.Settle(t.Context(), "w1", View{Sessions: []string{lab}})
 	set := m.set
 	set.Repos = []string{"owner/app"}
 	m.Set(set)
+	m.Settle(t.Context(), "w1", View{})
+	m.tick()
+	assert.Equal(t, []string{GitHub}, forgesOf(m.state()))
+	lab := m.checkout("lab", labHost+"/group/app")
 	m.Settle(t.Context(), "w1", View{Sessions: []string{lab}})
 	m.tick()
-	assert.Equal(t, []string{GitLab, GitHub}, forgesOf(m.state()))
+	assert.Equal(t, []string{GitLab}, forgesOf(m.state()))
+	app := m.checkout("app", "github.com/owner/other")
+	m.Settle(t.Context(), "w1", View{Sessions: []string{lab, app}})
+	m.tick()
+	assert.ElementsMatch(t, []string{GitLab, GitHub}, forgesOf(m.state()))
 	set.Repos = nil
-	set.Hosts = Hosts{}
 	m.Set(set)
-	assert.Equal(t, []string{GitHub}, forgesOf(m.state()))
-	m.Settle(t.Context(), "w1", View{Sessions: []string{lab}})
+	m.Settle(t.Context(), "w1", View{})
 	assert.Empty(t, m.state())
 }
 

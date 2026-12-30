@@ -132,7 +132,8 @@ func Missing(ctx context.Context, run Runner, set Settings, folders []string) []
 	return res
 }
 
-// hostsOf are the hosts of these addresses that have a list, those of the forge with most of them first.
+// hostsOf are the hosts of these addresses that have a list, those of the forge with most of them first. The repos of the
+// settings are for all windows, so with an address at another forge they give no list: it can be a window for work.
 func (s Settings) hostsOf(addresses []string) []string {
 	count := map[string]int{}
 	var res []string
@@ -148,8 +149,8 @@ func (s Settings) hostsOf(addresses []string) []string {
 		}
 	}
 	slices.SortStableFunc(res, func(a, b string) int { return count[s.Hosts.forge(b)] - count[s.Hosts.forge(a)] })
-	if len(s.Repos) > 0 && !slices.Contains(res, githubHost) {
-		res = append(res, githubHost)
+	if len(s.Repos) > 0 && len(res) == 0 {
+		return []string{githubHost}
 	}
 	return res
 }

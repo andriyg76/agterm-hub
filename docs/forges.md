@@ -1,0 +1,55 @@
+# GitHub and GitLab
+
+The hub can list what needs you there, and start a task from an item with one press. It writes nothing to either of
+them. What a task posts there, its agent does, by your rules.
+
+## Set it up
+
+1. Log in with the program of the forge: `gh auth login`, or `glab auth login --hostname git.example.com`. The hub has
+   no login and no token of its own.
+2. For a GitLab of your own, add its host in the settings, under “GitHub and GitLab”.
+3. Open a session in agterm in a git checkout from there. The button of the list shows in the bar within two minutes.
+   With repos in `github-repos` a window with no session from GitHub or GitLab has the one of GitHub too.
+4. Open the list. Nothing is read before that. From then on the hub looks every 10 minutes, and at once when you press
+   the time of the last check.
+
+`agterm-hub doctor` says which list is missing and why.
+
+## What is on the list
+
+| | GitHub | GitLab |
+|---|---|---|
+| Items | open PRs, issues and discussions | open issues assigned to you |
+| Where | the repos in the setting `github-repos`, or those of the open sessions when it is empty | all projects of each host in `gitlab-hosts` that a session is at |
+
+For Gitea and Forgejo there is no list. With the host in `gitea-hosts` the page shows the titles of the items your tasks
+are named by.
+
+## Who decides what needs you
+
+A judge reads the thread of each item that changed and puts it under Needs you or under Waiting, with the reason. An
+item that did not change is not judged again. These are the judges:
+
+| Judge | What it reads, and where that goes |
+|---|---|
+| `claude`, `codex`, `agy` | the thread, on your own subscription, with no tools |
+| `jev` | the thread, which goes to typesafe.ai. It needs a key in a file of its own |
+| `rules` | only who wrote last. Nothing leaves this Mac |
+
+There is one setting for public repos at GitHub, one for private ones and one for GitLab. With jev for the public repos
+the two others stay with Claude until you choose something else there.
+
+`agterm-hub judge LINK` tries your judge on one item, see [texts](texts.md), and changes nothing.
+
+## Start a task from an item
+
+Review starts a task that looks into the item, at GitLab one that works on the issue. Words typed beside an open item
+start one that does what they say, with the link of the item. The item needs a checkout on this Mac: that of an open session, or one in `checkout-folders`.
+
+What Review sends is yours to change, for example to a review skill of your own: `review-item.md` for GitHub and
+`work-item.md` for GitLab in the [texts](texts.md).
+
+## Hide
+
+Hide takes an item off the list until it changes. This is kept in the hub and not at the forge. Another tool can share
+it for GitHub, see `hidden-folder` in the [settings](settings.md).
