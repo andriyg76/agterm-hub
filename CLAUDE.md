@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-agterm-hub is a page inside agterm where the user gives work to coding agents and follows it. Each task runs in a
+agterm-hub is a session in agterm where the user gives work to coding agents and follows it. Each task runs in a
 terminal session of its own, and the page shows what each one does, asks and has done. macOS, one user, local.
 
 This file only points to the rules. Keep it short.
