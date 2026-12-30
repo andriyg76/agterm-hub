@@ -42,9 +42,6 @@ How the hub starts the agents that do your tasks.
 | `agy` | text | `agy` | What you type in a terminal to start the Antigravity CLI. The hub uses it for the same two things as Codex. |
 | `peer-agent` | `true`, `false` | `false` | When your session of a project has a second agent in its right pane, such as Codex, a new task there gets one as well. Off: a new task has Claude alone. |
 | `permission-mode` | `own`, `default`, `acceptEdits`, `plan`, `auto` | `own` | What Claude may do in a new task without asking you. “own” keeps the mode of your Claude Code settings. The others are the modes of Claude Code: “default” asks, “acceptEdits” edits files without asking, “plan” only makes a plan, “auto” lets Claude Code decide what is safe. |
-| `limits-command` | text |  | A script of yours that prints how much of its week each account has used. With it the bar of the page gets a gauge that shows them. What it has to print: docs/limits.md. Empty: no gauge. |
-| `account-full` | 0 to 100 % | `0` | Once the account of a project has used this much of its week, a new task starts on another one of your Claude Code commands. It needs the weekly limits script and two commands or more. 0: never switch. |
-| `delivered-command` | text |  | Runs a script of yours each time a session has read a text you typed on the page. What the script gets: docs/programs.md. Empty: nothing runs. |
 
 ### Supervisor
 
@@ -65,7 +62,6 @@ A project is a git checkout. Those with a session open in agterm can get tasks, 
 | `new-projects` | text | `hub` | A task can be for a project that has no session open. The hub then opens one for it in this workspace of agterm. |
 | `skip-workspaces` | list |  | Workspaces of agterm whose sessions the hub leaves alone: no task starts under them, and they bring up no list of GitHub or GitLab. For example one where a script opens sessions of its own. |
 | `project-folders` | list |  | Folders whose projects can get tasks with no session open. The hub takes the folder itself when it is a git checkout, and each checkout directly in it, as in ~/code. |
-| `shown-sources` | list |  | A script can put a session on the page with “agterm-hub add --from NAME”. Such a task stays hidden until it needs you. For the names listed here it shows from the start. |
 
 ### Tasks
 
@@ -125,3 +121,14 @@ When an agent opens a review in agterm, such as a draft or a diff, the page show
 |---|---|---|---|
 | `summaries` | `true`, `false` | `true` | Claude reads each review and each long command, and its card on the page starts with one or two sentences about it. Off: a text an agent wants to post can be approved only in the review itself, not on its card. |
 | `summary-model` | text | `sonnet` | The model that writes them: sonnet, haiku, opus or the full name of a model. Empty: the model Claude Code itself is set to. |
+
+### Your scripts
+
+For scripts you write yourself. Most people have none and leave all of this as it is: the hub works the same without it.
+
+| Setting | Takes | Built in | What it is for |
+|---|---|---|---|
+| `limits-command` | text |  | A script of yours that prints how much of its week each account has used. With it the bar of the page gets a gauge that shows them. What it has to print: docs/limits.md. Empty: no gauge. |
+| `account-full` | 0 to 100 % | `0` | Once the account of a project has used this much of its week, a new task starts on another one of your Claude Code commands. It needs the weekly limits script and two commands or more. 0: never switch. |
+| `delivered-command` | text |  | Runs a script of yours when you typed a text to a session on the page and the session has read it. For example to make a sound, or to end a mode of your own in that session. What the script gets: docs/programs.md. Empty: nothing runs. |
+| `shown-sources` | list |  | A script can put a session on the page with “agterm-hub add --from NAME”. Such a task stays hidden until it needs you. For the names listed here it shows from the start. |
