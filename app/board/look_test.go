@@ -251,7 +251,7 @@ func TestWindow_WhyASessionTakesNoText(t *testing.T) {
 
 		log := b.logs[task.Pane]
 		b.logs[task.Pane] = ""
-		assert.Equal(t, errNotListening, obstacle(task), "no hook told of it yet")
+		assert.Equal(t, errUnheard, obstacle(task), "no hook told of it yet")
 		for _, conversation := range []string{"", store.NeverStarted} {
 			other := task
 			other.Conversation = conversation

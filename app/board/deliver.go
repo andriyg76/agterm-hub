@@ -83,7 +83,7 @@ func (w *Window) ready(ctx context.Context, m store.Message, l *look) (bool, err
 				// a Claude that starts again is told of within seconds
 				return false, nil
 			}
-			return false, w.giveUp(ctx, m, errNotListening)
+			return false, w.giveUp(ctx, m, errUnheard)
 		}
 		return false, w.giveUp(ctx, m, errEnded)
 	}

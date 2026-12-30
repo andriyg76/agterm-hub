@@ -197,7 +197,7 @@ func TestWindow_TextForASessionNoHookToldOfComesBackWithTheReason(t *testing.T) 
 		b.after(2 * time.Second)
 		row := b.rowAt(task.ID)
 		require.Len(t, row.Unsent, 1)
-		assert.Equal(t, errNotListening.Error(), row.Unsent[0].Reason)
+		assert.Equal(t, errUnheard.Error(), row.Unsent[0].Reason)
 	})
 }
 

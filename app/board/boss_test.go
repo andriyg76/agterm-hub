@@ -161,7 +161,7 @@ func TestWindow_TheSupervisorForwards(t *testing.T) {
 		gone := b.types(store.ViewTasks, "one more thing")
 		log := b.logs[task.Pane]
 		b.logs[task.Pane] = ""
-		assert.Equal(t, "refused: "+errNotListening.Error(), b.boss("forward", num(gone.ID), num(task.ID)))
+		assert.Equal(t, "refused: "+errUnheard.Error(), b.boss("forward", num(gone.ID), num(task.ID)))
 		b.logs[task.Pane] = log
 		b.app.Close(task.Session)
 		assert.Equal(t, "refused: "+errGone.Error(), b.boss("forward", num(gone.ID), num(task.ID)))

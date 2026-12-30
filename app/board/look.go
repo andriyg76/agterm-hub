@@ -323,7 +323,7 @@ func (w *Window) obstacle(ctx context.Context, t store.Task, l *look) error {
 			return errUnreadable
 		}
 		if w.unheard(t, l) {
-			return errNotListening
+			return errUnheard
 		}
 		return errEnded
 	}
