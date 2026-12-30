@@ -79,7 +79,7 @@ func TestProgress_AResultWhoseSessionIsStillOpenIsNotCompleted(t *testing.T) {
 	h.app.Select("S1")
 	c := h.claude("S1")
 	c.run("finish", "fixed")
-	c.adds(said("fixed", 0), ended(-1)) // the transcript has no microseconds, the report has
+	c.adds(said("fixed", 0), ended(0))
 	p.openTask("one")
 	p.until("document.querySelector('#about .state')?.textContent.includes('is open on screen')")
 	assert.Equal(t, "Finalizing", p.text("#about .phase.works"))

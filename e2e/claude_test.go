@@ -77,9 +77,10 @@ func (h *hub) newClaude(session, conversation string) *claude {
 	return c
 }
 
-// ago is when something was, as a transcript has it.
+// ago is when something was, as a transcript has it but with the microseconds of the record: cut down to a millisecond it
+// could be from before a task that just began.
 func ago(seconds float64) string {
-	return time.Now().Add(-time.Duration(seconds * float64(time.Second))).UTC().Format("2006-01-02T15:04:05.000Z")
+	return time.Now().Add(-time.Duration(seconds * float64(time.Second))).UTC().Format("2006-01-02T15:04:05.000000Z")
 }
 
 func timed(kind string, seconds float64, more row) row {

@@ -92,8 +92,8 @@ func TestOutside_ATaskOpensFromEverywhereWithItsBoxReady(t *testing.T) {
 		assert.Equal(t, []string{"x", "one", ""}, []string{p.box(), p.title(), p.str("document.getElementById('query').value")}, step.where)
 		p.press("Backspace")
 	}
-	p.until(boxFree)
-	p.untilHere("the text for chat is saved", func() bool { return h.draft(store.ViewChat, 0, 0) == "for chat" })
+	p.quiet()
+	assert.Equal(t, "for chat", h.draft(store.ViewChat, 0, 0))
 	assert.Equal(t, map[int64]string{two: "for two"}, h.taskDrafts())
 }
 
