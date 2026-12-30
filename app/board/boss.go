@@ -422,6 +422,8 @@ func (w *Window) takes(ctx context.Context, t store.Task) (brief string, err err
 		}
 	}
 	switch {
+	case t.Result == 0 && w.unheard(t, l):
+		return "", errNotListening
 	case gone:
 		return "", errGone
 	case closed:

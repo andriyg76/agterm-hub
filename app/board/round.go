@@ -249,7 +249,7 @@ func (w *Window) settled(ctx context.Context, r *Row, l *look) (*Row, error) {
 		return nil, fmt.Errorf("read task %d: %w", r.ID, err)
 	}
 	switch {
-	case r.State == rowNeeds, r.State == store.StageStopped && !r.Again, len(r.Unsent) > 0:
+	case r.State == rowNeeds, r.State == store.StageStopped && !r.Again && r.Why != whyUnheard, len(r.Unsent) > 0:
 		no := false
 		if err := w.Store.ChangeTask(ctx, r.ID, store.Change{Quiet: &no}); err != nil {
 			return nil, fmt.Errorf("show task %d: %w", r.ID, err)

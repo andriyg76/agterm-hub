@@ -78,6 +78,13 @@ func (w *Window) ready(ctx context.Context, m store.Message, l *look) (bool, err
 		if m.Conversation == store.NeverStarted {
 			return false, w.giveUp(ctx, m, store.RefusedError(store.ReasonUnstarted))
 		}
+		if w.unheard(to, l) {
+			if w.now() <= max(m.Created+startSeconds, w.Since+waiterBackSeconds) {
+				// a Claude that starts again is told of within seconds
+				return false, nil
+			}
+			return false, w.giveUp(ctx, m, errNotListening)
+		}
 		return false, w.giveUp(ctx, m, errEnded)
 	}
 	if m.Kind != store.MailJob && w.now() > m.Created+startSeconds {
@@ -275,13 +282,14 @@ func (w *Window) leftUnanswered(ctx context.Context, ask store.Entry, l *look) (
 		return nil, fmt.Errorf("read the mail of a question: %w", err)
 	}
 	to := ask.Asked()
-	s, ok := w.live(store.Task{Window: w.id, Session: to.Session, Pane: to.Pane, Conversation: to.Conversation}, l)
+	at := store.Task{Window: w.id, Session: to.Session, Pane: to.Pane, Conversation: to.Conversation}
+	s, ok := w.live(at, l)
 	switch {
-	case !ok:
+	case !ok && !w.unheard(at, l):
 		return nil, w.answerFor(ctx, ask, "(that session ended before it answered)")
 	case len(mail) == 0:
 		return nil, w.answerFor(ctx, ask, "(it could not be delivered)")
-	case mail[0].Delivered == nil:
+	case mail[0].Delivered == nil, !ok:
 		return nil, nil //nolint:nilnil // nothing to say about it yet
 	}
 	came := *mail[0].Delivered

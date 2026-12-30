@@ -36,6 +36,7 @@ const (
 	whyUnstarted    = "unstarted"
 	whyClosed       = "closed"
 	whyConversation = "conversation"
+	whyUnheard      = "unheard"
 	whyCut          = "cut"
 )
 
@@ -355,6 +356,8 @@ func (w *Window) endedRow(t store.Task, l *look, lines []store.Entry, r *Row) {
 		r.Why, r.Line = whyUnstarted, handed.Reason
 	case !r.There:
 		r.Why, r.Line = whyClosed, "Its session was closed"
+	case w.unheard(t, l):
+		r.Again, r.Why, r.Line = false, whyUnheard, "Its session is open. Type a prompt in it or restart its Claude, and it shows here again"
 	default:
 		r.Why, r.Line = whyConversation, "Its session runs another conversation now"
 	}

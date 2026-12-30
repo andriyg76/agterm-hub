@@ -249,7 +249,17 @@ func TestWindow_WhyASessionTakesNoText(t *testing.T) {
 		assert.Equal(t, errWaitsThere, obstacle(task), "a prompt no hook tells of")
 		b.dialogs.UnsaidFunc = func(context.Context, screen.Status) bool { return false }
 
-		log := b.logs[done.Pane]
+		log := b.logs[task.Pane]
+		b.logs[task.Pane] = ""
+		assert.Equal(t, errNotListening, obstacle(task), "no hook told of it yet")
+		for _, conversation := range []string{"", store.NeverStarted} {
+			other := task
+			other.Conversation = conversation
+			assert.False(t, b.unheard(other, b.aLook()), "a Claude that starts, or never did")
+		}
+		b.logs[task.Pane] = log
+
+		log = b.logs[done.Pane]
 		b.logs[done.Pane] = ""
 		assert.Equal(t, errUnreadable, obstacle(b.aTask(done.ID)), "its status line rewrites the file that names the conversation")
 		b.logs[done.Pane] = filepath.Join(b.dir, "another.jsonl")

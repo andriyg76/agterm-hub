@@ -185,6 +185,22 @@ func TestWindow_ForwardedTextAnswersNothingAndIsRungUntilItIsRead(t *testing.T) 
 	})
 }
 
+func TestWindow_TextForASessionNoHookToldOfComesBackWithTheReason(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.ends(task, "ok")
+		b.deaf[task.Pane] = true
+		b.bForward(task.ID, "make the title shorter")
+		b.logs[task.Pane] = ""
+		b.after(29 * time.Second)
+		assert.Empty(t, b.rowAt(task.ID).Unsent, "its Claude may only be starting again")
+		b.after(2 * time.Second)
+		row := b.rowAt(task.ID)
+		require.Len(t, row.Unsent, 1)
+		assert.Equal(t, errNotListening.Error(), row.Unsent[0].Reason)
+	})
+}
+
 func TestWindow_TextNobodyListensForComesBackWithTheReason(t *testing.T) {
 	inWindow(t, func(b *bench) {
 		task := b.task("fix the lexer")
@@ -471,6 +487,15 @@ func TestWindow_SessionThatEndsItsTurnHasAnswered(t *testing.T) {
 		b.app.Close(closes.Session)
 		b.round()
 		assert.Equal(t, "(that session ended before it answered)", b.bAnswerOf(ask))
+
+		unheard := b.bPlain("unheard")
+		ask = b.bAsk(unheard, "done?")
+		b.logs[unheard.Pane] = ""
+		b.after(29 * time.Second)
+		assert.Empty(t, b.bAnswerOf(ask))
+		b.after(2 * time.Second)
+		b.round()
+		assert.Equal(t, "(it could not be delivered)", b.bAnswerOf(ask))
 
 		twice := b.bPlain("twice")
 		first, second := b.bAsk(twice, "done?"), b.bAsk(twice, "stuck?")

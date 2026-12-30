@@ -373,6 +373,21 @@ func TestWindow_ATaskWhoseSessionIsGoneSaysWhy(t *testing.T) {
 	})
 }
 
+func TestWindow_AnOpenSessionNoHookToldOfHasNotEnded(t *testing.T) {
+	// it said that another conversation runs there and offered to start the task again, beside the session it had
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.logs[task.Pane] = ""
+		b.round()
+		r := b.rowAt(task.ID)
+		assert.Equal(t, []any{store.StageStopped, whyUnheard, false, true}, []any{r.State, r.Why, r.Again, r.There})
+		b.app.ChangeSession(task.Session, func(s *agtermtest.Session) { s.Left.Foreground, s.Left.Shell = nil, "zsh" })
+		b.round()
+		r = b.rowAt(task.ID)
+		assert.Equal(t, []any{whyConversation, true}, []any{r.Why, r.Again}, "its Claude has ended")
+	})
+}
+
 func TestWindow_ATaskThatWaitsShowsItsWorkWhileATurnRuns(t *testing.T) {
 	inWindow(t, func(b *bench) {
 		task := b.task("fix the lexer")

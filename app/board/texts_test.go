@@ -216,6 +216,7 @@ func TestWindow_TextIsRefusedWhileItsSessionCannotTakeIt(t *testing.T) {
 				b.app.AddReview(agtermtest.Review{Session: task.Session, Pane: left, Kind: "document", Title: "Plan"})
 			}},
 			{"nobody listens", errNotListening.Error(), func() { b.ends(task, "ok"); b.deaf[task.Pane] = true }},
+			{"no hook told of it yet", errNotListening.Error(), func() { b.logs[task.Pane] = "" }},
 			{"another conversation", errEnded.Error(), func() { b.runs(task.Session, "else") }},
 			{"a shell", errEnded.Error(), func() {
 				b.app.ChangeSession(task.Session, func(s *agtermtest.Session) { s.Left.Foreground, s.Left.Shell = nil, "zsh" })

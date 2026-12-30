@@ -136,6 +136,11 @@ func TestWindow_AQuietTaskThatEndedIsForgotten(t *testing.T) {
 		b.aFinishes(kept, store.Report{Text: "read"})
 		b.round()
 		assert.False(t, forgotten(kept), "a text of the user is under it")
+
+		unheard := b.aAdded("PR #11", true)
+		b.logs[unheard.Pane] = ""
+		b.round()
+		assert.True(t, b.taskAt(unheard.ID).Quiet, "no hook told of it, so nothing is known that needs the user")
 	})
 }
 

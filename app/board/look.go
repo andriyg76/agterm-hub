@@ -192,6 +192,16 @@ func (w *Window) left(t store.Task, l *look) bool {
 	return log != "" && stem(log) != t.Conversation && w.claude(s)
 }
 
+// unheard tells whether a Claude is open in the task's pane that no hook has told of yet, as one from before the plugin
+// was installed. It can still have the task's conversation, so the task has not ended.
+func (w *Window) unheard(t store.Task, l *look) bool {
+	if t.Conversation == "" || t.Conversation == store.NeverStarted {
+		return false
+	}
+	s := l.sessions[t.Session]
+	return w.claude(s) && s.PaneID(left) == t.Pane && w.Hooks.Log(t.Pane) == ""
+}
+
 // closed tells whether a task is completed and its session gone, so that a text about it has it go on in a new one.
 func (w *Window) closed(t store.Task, l *look) bool { return t.Result > 0 && !moved(t) && w.left(t, l) }
 
@@ -311,6 +321,9 @@ func (w *Window) obstacle(ctx context.Context, t store.Task, l *look) error {
 	if !ok {
 		if t.Result > 0 && !w.left(t, l) {
 			return errUnreadable
+		}
+		if w.unheard(t, l) {
+			return errNotListening
 		}
 		return errEnded
 	}
