@@ -46,6 +46,18 @@ func accounts(t *testing.T, settings map[string]string, all ...account) *hub {
 	return h
 }
 
+func TestLimits_FitANarrowWindow(t *testing.T) {
+	h := accounts(t, map[string]string{"account-full": "95"}, account{"full", 99, 3, 0}, account{"fast", 61, 115, 0}, account{"lasts", 18, 128, 5})
+	h.work("S1", "one", "app")
+	p := h.open(look{width: 400})
+	p.press("Control+g")
+	p.until("document.querySelectorAll('.limit').length === 3")
+	assert.True(t, p.is(`((n) => {
+		const at = n.getBoundingClientRect();
+		return at.left >= 0 && at.right <= innerWidth && n.scrollWidth <= n.clientWidth;
+	})(document.getElementById('limits'))`))
+}
+
 func TestLimits_SayWhatThePaceOfEachAccountMeans(t *testing.T) {
 	const date = `\w{3}, \w{3} \d{1,2} \d\d:\d\d`
 	const soon = `(today \d\d:\d\d|` + date + `)`
