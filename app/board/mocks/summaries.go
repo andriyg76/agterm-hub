@@ -16,7 +16,7 @@ import (
 //			CommandFunc: func(text string, folder string) *string {
 //				panic("mock out the Command method")
 //			},
-//			ReviewFunc: func(id string, title string, text string, pinned []string) *string {
+//			ReviewFunc: func(id string, title string, text string, pinned []string, whole bool) *string {
 //				panic("mock out the Review method")
 //			},
 //		}
@@ -30,7 +30,7 @@ type SummariesMock struct {
 	CommandFunc func(text string, folder string) *string
 
 	// ReviewFunc mocks the Review method.
-	ReviewFunc func(id string, title string, text string, pinned []string) *string
+	ReviewFunc func(id string, title string, text string, pinned []string, whole bool) *string
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -51,6 +51,8 @@ type SummariesMock struct {
 			Text string
 			// Pinned is the pinned argument value.
 			Pinned []string
+			// Whole is the whole argument value.
+			Whole bool
 		}
 	}
 	lockCommand sync.RWMutex
@@ -94,7 +96,7 @@ func (mock *SummariesMock) CommandCalls() []struct {
 }
 
 // Review calls ReviewFunc.
-func (mock *SummariesMock) Review(id string, title string, text string, pinned []string) *string {
+func (mock *SummariesMock) Review(id string, title string, text string, pinned []string, whole bool) *string {
 	if mock.ReviewFunc == nil {
 		panic("SummariesMock.ReviewFunc: method is nil but Summaries.Review was just called")
 	}
@@ -103,16 +105,18 @@ func (mock *SummariesMock) Review(id string, title string, text string, pinned [
 		Title  string
 		Text   string
 		Pinned []string
+		Whole  bool
 	}{
 		ID:     id,
 		Title:  title,
 		Text:   text,
 		Pinned: pinned,
+		Whole:  whole,
 	}
 	mock.lockReview.Lock()
 	mock.calls.Review = append(mock.calls.Review, callInfo)
 	mock.lockReview.Unlock()
-	return mock.ReviewFunc(id, title, text, pinned)
+	return mock.ReviewFunc(id, title, text, pinned, whole)
 }
 
 // ReviewCalls gets all the calls that were made to Review.
@@ -124,12 +128,14 @@ func (mock *SummariesMock) ReviewCalls() []struct {
 	Title  string
 	Text   string
 	Pinned []string
+	Whole  bool
 } {
 	var calls []struct {
 		ID     string
 		Title  string
 		Text   string
 		Pinned []string
+		Whole  bool
 	}
 	mock.lockReview.RLock()
 	calls = mock.calls.Review

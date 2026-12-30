@@ -176,7 +176,7 @@ func (b *bench) stub() {
 	}
 	none := ""
 	b.sums = &mocks.SummariesMock{
-		ReviewFunc:  func(string, string, string, []string) *string { return &none },
+		ReviewFunc:  func(string, string, string, []string, bool) *string { return &none },
 		CommandFunc: func(string, string) *string { return &none },
 	}
 }

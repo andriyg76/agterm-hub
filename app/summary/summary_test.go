@@ -47,7 +47,7 @@ func TestWriter_AReviewIsSummedUpOnce(t *testing.T) {
 		runner := &mocks.RunnerMock{RunFunc: says(" One `job` now \n does both. " + strings.Repeat("word ", 200))}
 		w := running(t, runner, on())
 		ask := func() *string {
-			return w.Review("R1", "Decision: PR 70", strings.Repeat("lóng ", 9000), []string{"why"})
+			return w.Review("R1", "Decision: PR 70", strings.Repeat("lóng ", 9000), []string{"why"}, false)
 		}
 		assert.Nil(t, ask())
 		assert.Nil(t, ask())
@@ -96,10 +96,10 @@ func TestWriter_AFailureIsNotTriedAgain(t *testing.T) {
 			return nil, errors.New("exit status 1")
 		}}
 		w := running(t, runner, on())
-		assert.Nil(t, w.Review("R1", "a", "b", nil))
+		assert.Nil(t, w.Review("R1", "a", "b", nil, false))
 		synctest.Wait()
 		for range 3 {
-			assert.Equal(t, new(""), w.Review("R1", "a", "b", nil))
+			assert.Equal(t, new(""), w.Review("R1", "a", "b", nil, false))
 			synctest.Wait()
 		}
 		assert.Len(t, runner.RunCalls(), 1)
@@ -112,9 +112,9 @@ func TestWriter_TurnedOffAsksNobody(t *testing.T) {
 		runner := &mocks.RunnerMock{}
 		runner.RunFunc = says("fine")
 		w := New(runner, prompts(), func() Settings { return *set })
-		assert.Nil(t, w.Review("R1", "a", "b", nil))
+		assert.Nil(t, w.Review("R1", "a", "b", nil, false))
 		set.On = false
-		assert.Equal(t, new(""), w.Review("R2", "a", "b", nil))
+		assert.Equal(t, new(""), w.Review("R2", "a", "b", nil, false))
 		assert.Equal(t, new(""), w.Command("make", "/w"))
 
 		ctx, cancel := context.WithCancel(t.Context())
@@ -124,9 +124,9 @@ func TestWriter_TurnedOffAsksNobody(t *testing.T) {
 		assert.Empty(t, runner.RunCalls())
 
 		set.On = true
-		assert.Nil(t, w.Review("R1", "a", "b", nil))
+		assert.Nil(t, w.Review("R1", "a", "b", nil, false))
 		synctest.Wait()
-		assert.Equal(t, new("fine"), w.Review("R1", "a", "b", nil))
+		assert.Equal(t, new("fine"), w.Review("R1", "a", "b", nil, false))
 	})
 }
 
@@ -142,34 +142,21 @@ func TestWriter_OneKindDoesNotWaitForTheOther(t *testing.T) {
 			return nil, ctx.Err()
 		}}
 		w := running(t, runner, on())
-		assert.Nil(t, w.Review("R1", "a", "b", nil))
+		assert.Nil(t, w.Review("R1", "a", "b", nil, false))
 		assert.Nil(t, w.Command("make", "/w"))
 		synctest.Wait()
-		assert.Nil(t, w.Review("R1", "a", "b", nil))
+		assert.Nil(t, w.Review("R1", "a", "b", nil, false))
 		assert.Equal(t, new("done"), w.Command("make", "/w"))
 
 		time.Sleep(callTime)
 		synctest.Wait()
-		assert.Equal(t, new(""), w.Review("R1", "a", "b", nil))
+		assert.Equal(t, new(""), w.Review("R1", "a", "b", nil, false))
 	})
 }
 
-func TestAtAGlance_CountsTheRowsOfTheCard(t *testing.T) {
-	tests := []struct {
-		name string
-		text string
-		want bool
-	}{
-		{"one row", "make", true},
-		{"eight rows", strings.Repeat("a\n", 7) + "a", true},
-		{"nine rows", strings.Repeat("a\n", 8) + "a", false},
-		{"one line of eight rows", strings.Repeat("é", 8*rowRunes), true},
-		{"one line of nine rows", strings.Repeat("é", 8*rowRunes+1), false},
-		{"empty rows", strings.Repeat("\n", 8), false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, AtAGlance(tt.text))
-		})
-	}
+func TestWriter_ReviewThatHasToBeReadWhole(t *testing.T) {
+	c := &Writer{settings: func() Settings { return Settings{On: true} }, reviews: newWorker[string]("review", nil)}
+	assert.Nil(t, c.Review("R1", "a", strings.Repeat("é", readMax), nil, true))
+	assert.Equal(t, new(""), c.Review("R2", "a", strings.Repeat("é", readMax+1), nil, true))
+	assert.Nil(t, c.Review("R3", "a", strings.Repeat("é", readMax+1), nil, false))
 }

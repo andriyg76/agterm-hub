@@ -24,9 +24,6 @@ const (
 	reviewMax = 300
 	// a sentence cut short could lose the part that matters, so this is far over the words it is asked for
 	commandMax = 600
-
-	// a command of more rows is not read at a glance, at about so many characters in a row of the card
-	glanceRows, rowRunes = 8, 80
 )
 
 // Settings are those of the user about these texts.
@@ -83,9 +80,9 @@ func (w *Writer) Run(ctx context.Context) {
 }
 
 // Review is what a review is about, by its id, since its text never changes. It is nil while that is written and ""
-// when there is none.
-func (w *Writer) Review(id, title, text string, pinned []string) *string {
-	if !w.settings().On {
+// when there is none. With whole there is none for a text too long to be read to its end.
+func (w *Writer) Review(id, title, text string, pinned []string, whole bool) *string {
+	if !w.settings().On || whole && utf8.RuneCountInString(text) > readMax {
 		return new("")
 	}
 	return w.reviews.want(id, func() any {
@@ -101,22 +98,6 @@ func (w *Writer) Command(text, folder string) *string {
 	}
 	key := command{Command: text, Folder: folder}
 	return w.commands.want(key, func() any { return key })
-}
-
-// AtAGlance tells whether a command is short enough to say itself what it does.
-func AtAGlance(text string) bool {
-	rows, width := 1, 0
-	for _, r := range text {
-		if r == '\n' {
-			rows, width = rows+1, 0
-			continue
-		}
-		if width == rowRunes {
-			rows, width = rows+1, 0
-		}
-		width++
-	}
-	return rows <= glanceRows
 }
 
 // head is the first runes of a text.

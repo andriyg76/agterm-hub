@@ -26,7 +26,7 @@ func cPicks() map[string]CardAnswer {
 // cSummed has each review summed up already.
 func cSummed(b *bench) {
 	works := "It works."
-	b.sums.ReviewFunc = func(string, string, string, []string) *string { return &works }
+	b.sums.ReviewFunc = func(string, string, string, []string, bool) *string { return &works }
 }
 
 // cDid is what was done to the reviews.
@@ -116,7 +116,10 @@ func TestWindow_OnlyADraftWithoutQuestionsNotesAndDoubtsIsApprovedFromItsCard(t 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			inWindow(t, func(b *bench) {
-				b.sums.ReviewFunc = func(string, string, string, []string) *string { return tt.summary }
+				b.sums.ReviewFunc = func(_, _, _ string, _ []string, whole bool) *string {
+					assert.Equal(t, tt.review.Tag == "draft", whole)
+					return tt.summary
+				}
 				task := b.task("fix the lexer")
 				id := cReview(b, task, tt.review)
 				require.ErrorIs(t, b.Approve(b.ctx(), OnReview{Task: task.ID, Review: id, Seen: tt.seen}), review.ErrOnItsPage)

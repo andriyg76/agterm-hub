@@ -111,7 +111,8 @@ func (w *Window) summaryOf(o review.Open) *string {
 	if o.Text == nil {
 		return nil
 	}
-	return w.Summaries.Review(o.ID, o.Title, o.Text.Words, o.Text.Pinned)
+	// a draft can be approved by its summary alone, which then has to know its end
+	return w.Summaries.Review(o.ID, o.Title, o.Text.Words, o.Text.Pinned, o.Draft())
 }
 
 // waiting is the review a task waits with, false once that is no longer the one the user was shown.

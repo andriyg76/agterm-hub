@@ -153,7 +153,7 @@ type Items interface {
 
 // Summaries are short texts for a card. Each is nil until it is there.
 type Summaries interface {
-	Review(id, title, text string, pinned []string) *string
+	Review(id, title, text string, pinned []string, whole bool) *string
 	Command(text, folder string) *string
 }
 
