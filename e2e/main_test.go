@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"testing"
+	"time"
 
 	log "github.com/go-pkgz/lgr"
 )
@@ -27,6 +28,17 @@ func TestMain(m *testing.M) {
 		out = os.Stderr
 	}
 	log.Setup(log.Debug, log.Msec, log.Out(out), log.Err(out))
+	// the server has no zone of its own, and one that is not that of its pages can be at another day
+	here, err := time.LoadLocation(midday())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "find the zone of the tests:", err)
+		os.Exit(1)
+	}
+	time.Local = here
+	if err := os.Setenv("TZ", midday()); err != nil { // the hub follows the Mac without it
+		fmt.Fprintln(os.Stderr, "set the zone of the tests:", err)
+		os.Exit(1)
+	}
 	pages = newPool(*drivers)
 	turns = make(chan struct{}, *atOnce)
 	code := m.Run()

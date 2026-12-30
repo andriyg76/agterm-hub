@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -93,7 +94,7 @@ func (h *hub) open(looks ...look) *page {
 	if l.height == 0 {
 		l.height = 760
 	}
-	one, err := pages.take(kind{zone: l.zone, touch: l.touch})
+	one, err := pages.take(kind{zone: cmp.Or(l.zone, midday()), touch: l.touch})
 	require.NoError(h.t, err)
 	p := &page{tab: one, t: h.t, h: h}
 	h.t.Cleanup(p.back)

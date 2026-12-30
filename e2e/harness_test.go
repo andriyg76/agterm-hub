@@ -167,7 +167,7 @@ func TestTask_ShowsTheTitleOfThePRItIsNamedBy(t *testing.T) {
 func TestCalm_AnEmptyListTellsTheDay(t *testing.T) {
 	h := newHub(t)
 	h.calm(ran{"Fix the lexer", "app", []spent{{3, 2, "implementing"}, {2, 1, "reviewing"}}}, ran{"Read the docs", "docs", []spent{{1.5, 1, "analyzing"}}})
-	p := h.open(look{zone: midday()})
+	p := h.open(look{})
 	p.waitFor(".calm")
 	assert.Equal(t, []string{"2done today", "2h 30mof work", "2h 0mthe longest task", "2at once at most"}, p.texts(".figures div"))
 	assert.Equal(t, []string{"app", "docs"}, p.texts(".hours .own .place"))

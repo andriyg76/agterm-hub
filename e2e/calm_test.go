@@ -4,7 +4,7 @@ package e2e
 
 import (
 	"fmt"
-	"time"
+	"sync"
 
 	"github.com/umputun/agterm-hub/app/store"
 )
@@ -45,7 +45,6 @@ func (h *hub) calm(tasks ...ran) (ids []int64) {
 	return ids
 }
 
-// midday is a zone in which it is about three in the afternoon now, so that the last hours are all of one day.
-func midday() string {
-	return fmt.Sprintf("Etc/GMT%+d", (time.Now().UTC().Hour()-15+11+24)%24-11)
-}
+// midday is the zone of the server and of the pages without one of their own. It was three in the afternoon there as the
+// tests began, so that the last hours are all of one day.
+var midday = sync.OnceValue(func() string { return zoneAt(15) })

@@ -81,7 +81,7 @@ func TestDay_TellsWhatWasDone(t *testing.T) {
 	ids := h.calm(ran{"Fix the hook", "app", []spent{{6, 5, "analyzing"}, {5, 2, "implementing"}}}, ran{"Read the docs", "docs", []spent{{2.5, 2, "reviewing"}, {2, 1.5, "waiting"}}},
 		building("Draw it", "app", 2.75, 1), ran{"From yesterday", "old", []spent{{20, 19, "planning"}}})
 	h.stood(ids[0], 4, 3)
-	p := h.open(look{zone: midday()})
+	p := h.open(look{})
 	p.waitFor("div.code")
 	assert.Equal(t, []string{"3done today", "5h 45mof work", "3h 0mthe longest task", "3at once at most"}, p.texts(".figures div"))
 	assert.Equal(t, "the last task ended 1h ago", p.text(".calm > h2 span"))
@@ -132,7 +132,7 @@ func TestDay_ABusyOneFitsTheListAtAnyHeight(t *testing.T) {
 		}
 	}
 	h.calm(tasks...)
-	p := h.open(look{width: 1700, zone: midday()})
+	p := h.open(look{width: 1700})
 	p.until("document.querySelectorAll('.offer').length === 6")
 	const seen = `[[...document.querySelectorAll('.offer')].filter((n) => n.checkVisibility()).map((n) => n.querySelector('b').textContent.split('#')[1]).join(''),
   ((b) => b.scrollHeight - b.clientHeight)(document.getElementById('board')), ...['.split', 'div.code', '.year'].map((name) => document.querySelector(name).checkVisibility())]`
@@ -194,7 +194,7 @@ func TestDay_EachPressOnBarsThatOverlapOpensTheNextTask(t *testing.T) {
 		h.commits(nil)
 		ids := h.calm(building("Short", "app", 3, 2.985), building("Long", "app", 4, 2))
 		h.stood(ids[0], 2.995, 2.99)
-		p := h.open(look{zone: midday()})
+		p := h.open(look{})
 		p.waitFor(".calm")
 		for _, name := range []string{"Short", "Long", "Short"} {
 			p.click(".hours .runs i:last-child")
@@ -256,7 +256,7 @@ func TestDay_IsThatOfTheNewestResult(t *testing.T) {
 		ids := h.calm(building("Fix the hook", "app", 20, 0.1))
 		h.stood(ids[0], 19, 0.2)
 		h.sql("UPDATE tasks SET reported = ? WHERE id = ?", store.Now()-19*3600, ids[0])
-		p := h.open(look{zone: midday()})
+		p := h.open(look{})
 		p.waitFor(".calm")
 		assert.Equal(t, []string{"1done yesterday", "1h 0mof work", "1h 0mthe longest task", "1at once at most"}, p.texts(".figures div"))
 		assert.Equal(t, "the last task ended 19h ago", p.text(".calm > h2 span"))

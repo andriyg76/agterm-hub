@@ -51,7 +51,7 @@ func (p *page) tapTask(title string) {
 func TestPhone_ThePageOfAnEmptyListFits(t *testing.T) {
 	h := newHub(t)
 	h.calm(ran{"Fix the lexer", "a-project-with-a-long-name", []spent{{9, 4, "implementing"}}}, ran{"Read the docs", "docs", []spent{{2, 1, "reviewing"}}})
-	p := h.open(look{width: 390, height: 698, touch: true, zone: midday()})
+	p := h.open(look{width: 390, height: 698, touch: true})
 	p.waitFor(".calm")
 	for _, size := range [][2]int{{390, 698}, {320, 568}, {760, 360}} {
 		p.size(size[0], size[1])
