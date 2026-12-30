@@ -148,7 +148,7 @@ func TestWindow_ASessionOpensATaskOfItsOwnForOtherWork(t *testing.T) {
 		assert.Contains(t, b.says(task, "new", "/nowhere", "docs", "write the docs"), "refused: PROJECT is one of these folders:\n"+b.project)
 		assert.Equal(t, "refused: TITLE is up to 80 plain characters", b.says(task, "new", b.project, "docs\nmore", "write the docs"))
 		cSends(b, task.ID, "looks good\nwrite the user’s docs, after this one")
-		for _, words := range []string{"write the docs", "the brief", "fix the lexer", "looks good and write"} {
+		for _, words := range []string{"write the docs", "the brief", "fix the lexer", "looks good and write", `\n`} {
 			assert.Contains(t, b.says(task, "new", b.project, "write docs", words), "refused: WORDS is one part, copied exactly, of a text the user typed", words)
 		}
 		assert.Contains(t, b.says(task, "new", b.project, "write docs", "write the user's docs, after this one"), "is on the user's page and starts in a session of its own")
@@ -187,6 +187,7 @@ func TestWindow_WhatTheUserTypedCanBecomeATaskOfItsOwn(t *testing.T) {
 			{"with its picture", "first part\n" + one, "first part\n" + one},
 			{"its picture alone", one, "first part\n\nsplit at \"\\n\" too\n" + one},
 			{"another picture", "first part\n" + other, ""},
+			{"a break behind it", `too\n`, "too\n" + one},
 		}
 		for _, tt := range tests {
 			said := b.says(task, "new", b.project, tt.name, tt.words)

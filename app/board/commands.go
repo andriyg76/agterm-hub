@@ -451,6 +451,11 @@ func (w *Window) typedTo(ctx context.Context, c Call, copied string) (string, er
 	if err != nil {
 		return "", err
 	}
+	// a \n is a line break of the command, or the user typed it so
+	forms := []string{part}
+	if broken, failed := prose(copied, sayMax); failed == nil && broken != part {
+		forms = append(forms, broken)
+	}
 	lines, err := w.Store.Told(ctx, c.Caller)
 	if err != nil {
 		return "", err //nolint:wrapcheck // Command says it
@@ -460,8 +465,7 @@ func (w *Window) typedTo(ctx context.Context, c Call, copied string) (string, er
 		if e.Author != store.AuthorUser || e.Kind != store.KindText || e.State == store.StateFailed || e.State == store.StateDropped {
 			continue
 		}
-		// a \n is a line break of the command, or the user typed it so
-		for _, form := range []string{part, strings.ReplaceAll(part, `\n`, "\n")} {
+		for _, form := range forms {
 			if text, err := w.share(e, form); err == nil {
 				return text, nil
 			}
