@@ -1,6 +1,6 @@
-# Texts
+# Prompts for the agents
 
-What the hub tells the supervisor and the sessions stands in text files that are built into the program. A file of the
+What the hub tells the supervisor and the sessions, “Prompts for the agents” in the settings screen, stands in text files that are built into the program. A file of the
 same name in the `texts` folder of your settings takes the place of the built-in one. A change counts from the next text
 on; the supervisor reads its rules when it starts.
 

@@ -1275,7 +1275,7 @@ code { font-family:var(--mono); font-size:.92em }
   let state = { tasks: [], chats: [], find: '', talk: { chat: 0, lines: [], older: [] }, given: [], said: [], completed: [], events: [], day: null, forges: [], projects: [], attention: null, style: {} };
   // where he was before this load. a restarted server has another port, so the browser's own storage would not have it
   const left = /*__PLACE__*/{};
-  // gitea: hosts that run it, own: accounts left out of the name of a repo, clock: seconds until autopilot answers, revmux: it is on this Mac
+  // gitea: hosts that run it, clock: seconds until autopilot answers, revmux: it is on this Mac
   const settings = /*__SETTINGS__*/{};
   const FORGES = { github: 'GitHub', gitlab: 'GitLab' };
   // chat is the open one, 0 while the box starts a new one
@@ -4137,14 +4137,27 @@ code { font-family:var(--mono); font-size:.92em }
     const own = events.map((e) => day(e.at));
     return events.flatMap((e, i) => [...(own[i] === (own[i - 1] || 'Today') ? [] : [el('div', 'day', own[i])]), drawEvent(e, all.get(e.task))]);
   }
+  // the name of each repo that is his, by its address: without the owner, unless two of them have that name
+  let repoNames = new Map();
+  const addressOf = (x) => `${new URL(x.url).host}/${x.repo}`;
+  function nameRepos(d) {
+    const all = new Set([...d.repos, ...[...d.tasks, ...d.completed].map((t) => t.origin), ...d.forges.flatMap((own) => own.rows.map(addressOf))].filter(Boolean));
+    const path = (at) => at.slice(at.indexOf('/') + 1), last = (at) => at.split('/').at(-1), owners = new Map();
+    for (const at of all) owners.set(last(at), (owners.get(last(at)) || new Set()).add(path(at)));
+    repoNames = new Map([...all].map((at) => [at, owners.get(last(at)).size > 1 ? path(at) : last(at)]));
+  }
   // the end of an address: a stranger can have written it, so all of it that is not usual for the project is in front. GitLab sets a “-” after the repo
   function shortName(url, project) {
     const { host, pathname } = new URL(url), item = pathname.match(/^\/(.+?)\/(?:-\/)?(pulls?|merge_requests|issues|work_items|discussions)\/(\d+)(?=\/|$)/), parts = pathname.split('/').filter(Boolean).map((p) => /^[0-9a-f]{40}$/.test(p) ? p.slice(0, 7) : p);
     const number = item && (item[2] === 'merge_requests' ? '!' : '#') + item[3];
+    const depth = parts.findIndex((_, i) => repoNames.has([host, ...parts.slice(0, i + 1)].join('/'))) + 1;
+    if (depth) {
+      const at = parts.slice(0, depth).join('/'), name = repoNames.get(`${host}/${at}`), shown = name === project ? '' : name, end = parts.slice(depth).slice(-2);
+      return item?.[1] === at ? shown + number : [end.length ? shown : name, ...end].filter(Boolean).join('/');
+    }
     if (host !== 'github.com' && !settings.gitea.includes(host)) return item && !item[1].includes('/-/') ? `${host}/${item[1]}${number}` : [host, ...parts.slice(0, Math.max(parts.indexOf('-'), 0)), ...parts.slice(-2)].join('/');
-    const [owner, repo, ...path] = parts, own = settings.own.includes(owner), end = path.slice(-2);
-    if (item?.[1] === `${owner}/${repo}`) return [own ? '' : owner, own && repo === project ? '' : repo].filter(Boolean).join('/') + number;
-    return [own ? '' : owner, own && repo === project && end.length ? '' : repo, ...end].filter(Boolean).join('/') || host;
+    const repo = parts.slice(0, 2).join('/');
+    return item?.[1] === repo ? repo + number : [repo, ...parts.slice(2).slice(-2)].filter(Boolean).join('/') || host;
   }
   // with no project the addresses stay whole
   function shortened(text, project) {
@@ -5665,7 +5678,8 @@ code { font-family:var(--mono); font-size:.92em }
       d.forges ??= [];
       d.projects ??= [];
       if (d.day) d.day.code ??= [];
-      for (const x of d.forges.flatMap((own) => own.rows)) { x.name = x.place = settings.own.includes(x.repo.split('/')[0]) ? x.repo.slice(x.repo.indexOf('/') + 1) : x.repo; x.project = x.cwd; }
+      nameRepos(d);
+      for (const x of d.forges.flatMap((own) => own.rows)) { x.name = x.place = repoNames.get(addressOf(x)); x.project = x.cwd; }
       // an answer for the chat he just left takes nothing from the one he opened since
       state = { ...d, tasks: letGo(d.tasks), find, attention: listAt(d.forges), talk: d.talk.chat === chat ? d.talk : state.talk };
       imageDir = d.images;

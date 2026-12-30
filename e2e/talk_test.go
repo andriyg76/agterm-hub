@@ -397,6 +397,7 @@ func TestResult_ACompletedTaskEndsWithDoneItsStepsAndItsTime(t *testing.T) {
 
 func TestResult_AFinishedTaskTellsHowItRan(t *testing.T) {
 	h := newHub(t)
+	h.checkout("app")
 	flown, plain := h.work("S1", "one", "app"), h.work("S2", "two", "app")
 	h.sql("UPDATE tasks SET flew = 1, origin = 'nightly' WHERE id = ?", flown)
 	h.claude("S1").ends("It works.")

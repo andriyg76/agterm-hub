@@ -36,7 +36,7 @@ const (
 
 // setup is how the hub of a test differs from the usual one.
 type setup struct {
-	settings map[string]string // by name, as in the settings file. The user's own account is owner
+	settings map[string]string // by name, as in the settings file
 	name     string            // of the window
 	// looks is how often the server looks at what is due by itself: the forges, the titles of PRs, how a task ran.
 	// It never does unless a test names a time
@@ -104,7 +104,6 @@ func newHub(t *testing.T, more ...setup) *hub {
 	}
 	h.config, err = config.Load(filepath.Join(root, "config"))
 	require.NoError(t, err)
-	require.NoError(t, h.config.Set("own-owners", new("owner")))
 	for name, value := range s.settings {
 		require.NoError(t, h.config.Set(name, &value))
 	}

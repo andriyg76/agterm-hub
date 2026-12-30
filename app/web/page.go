@@ -26,7 +26,6 @@ const (
 // Settings are those the page itself goes by.
 type Settings struct {
 	Gitea []string `json:"gitea"` // hosts
-	Own   []string `json:"own"`   // accounts left out of the name of a repo
 	Clock int      `json:"clock"` // seconds until autopilot answers
 	// Limits is whether a command reads the weekly limits
 	Limits bool `json:"limits"`
@@ -91,8 +90,8 @@ func (p *Page) render(place store.Place, nonce string) ([]byte, error) {
 		return nil, fmt.Errorf("write the place: %w", err)
 	}
 	set := p.settings()
-	// the page looks into both lists as they come
-	set.Gitea, set.Own = append([]string{}, set.Gitea...), append([]string{}, set.Own...)
+	// the page looks into the list as it comes
+	set.Gitea = append([]string{}, set.Gitea...)
 	settings, err := json.Marshal(set)
 	if err != nil {
 		return nil, fmt.Errorf("write the settings: %w", err)

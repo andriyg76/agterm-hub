@@ -177,6 +177,7 @@ func TestTooltip_ThatOfTheBoxGoesWithTheTaskItNames(t *testing.T) {
 
 func TestLog_TellsWhatHappenedToTheTasks(t *testing.T) {
 	h := newHub(t)
+	h.checkout("web")
 	p, _, two, three := h.three()
 	h.claude("S1").run("stage", "planning", "reading")
 	h.claude("S1").run("need", "Red?")
@@ -417,6 +418,8 @@ func TestResults_RunDownToTheNewestOneAndItsProject(t *testing.T) {
 func TestLinks_AShortOneSaysWhenItLeadsElsewhereAndLeavesRoomForTheResult(t *testing.T) {
 	const merged = "All of the parts of the work are merged now: "
 	h := newHub(t)
+	h.checkout("app")
+	h.checkout("web")
 	for n, one := range [][2]string{
 		{"app", merged + "https://github.com/owner/web/pull/8 https://github.com/other/app/pull/8 https://github.com/owner/app/commit/" + strings.Repeat("ab", 20)},
 		{"web", "Read https://github.com/owner/web and https://docs.example.org/a/long/library/sqlite3-with-a-long-name.html"},
@@ -437,10 +440,15 @@ func TestLinks_AShortOneSaysWhenItLeadsElsewhereAndLeavesRoomForTheResult(t *tes
 }
 
 func TestLinks_ARowNamesAnItemByItsNumberAndNeverByItsAddress(t *testing.T) {
-	h := newHub(t, setup{settings: map[string]string{"gitea-hosts": "gitea.example.com"}})
+	h := newHub(t, setup{settings: map[string]string{"gitea-hosts": "gitea.example.com", "github-repos": "owner/web, group/rest, one/twin, two/twin"}})
+	h.checkout("app")
+	h.session(agtermtest.Session{ID: "T", Name: "tool", Cwd: h.checkout("g/tool", "git.example.com")})
 	says := [][2]string{
 		{"Approved and merged https://github.com/owner/app/pull/1345#pullrequestreview-9.", "Approved and merged #1345."},
-		{"Merged https://gitea.example.com/owner/app/pulls/61 and https://github.com/owner/web/pull/7/files", "Merged #61 and web#7"},
+		{"Merged https://gitea.example.com/owner/app/pulls/61 and https://github.com/owner/web/pull/7/files", "Merged owner/app#61 and web#7"},
+		{"Fixed https://github.com/group/rest/pull/4", "Fixed rest#4"},
+		{"Fixed https://github.com/one/twin/pull/4 and https://github.com/two/twin/pull/4", "Fixed one/twin#4 and two/twin#4"},
+		{"Merged https://git.example.com/g/tool/-/merge_requests/3", "Merged tool!3"},
 		{"Answered https://github.com/stranger/app/discussions/5", "Answered stranger/app#5"},
 		{"See https://git.example.com/g/app/-/merge_requests/3 for https://git.example.com/g/app/-/work_items/256", "See git.example.com/g/app!3 for git.example.com/g/app#256"},
 		{"Wrote https://github.com/owner/app/blob/main/docs/issues/7/README.md", "Wrote 7/README.md"},

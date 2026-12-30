@@ -13,7 +13,7 @@ claude = claude, claude-work=~/.claude-work
 file-minutes = 15
 ```
 
-- A list has commas between its values.
+- A list has commas between its values. The … in its field on the screen opens it with one value on each line.
 - A value stands as it is, with no quotes around it. Quotes in a command are for the shell that runs it.
 - A line that starts with `#` is a comment. The settings screen leaves your comments and the order of your lines alone.
 - `agterm-hub export FOLDER` writes a settings file with every setting and its built-in value commented out, and all
@@ -29,8 +29,7 @@ What the hub tells the agents can be changed too, see [texts](texts.md).
 
 | Setting | Takes | Built in | What it is for |
 |---|---|---|---|
-| `user-name` | text |  | How the texts for the agents call you. Empty for “the user”. |
-| `own-owners` | list |  | Owners left out of the short name of a repo, such as your GitHub account. |
+| `user-name` | text |  | What the agents call you. Empty for “the user”. |
 
 ### Agents
 
@@ -67,7 +66,7 @@ What the hub tells the agents can be changed too, see [texts](texts.md).
 | Setting | Takes | Built in | What it is for |
 |---|---|---|---|
 | `autopilot-seconds` | 3 to 600 s | `10` | How long a question of a task on autopilot stays open before it gets the recommended answer. |
-| `file-minutes` | 1 to 1440 min | `5` | How long a completed task you have not opened stays in the list of tasks. |
+| `file-minutes` | 1 to 1440 m | `5` | How long a completed task you have not opened stays in the list of tasks. |
 | `completed-hours` | 1 to 720 h | `24` | How far back Completed lists tasks. A button shows all of them. |
 | `chat-agents` | 1 to 30 | `8` | How many chats keep the agent that answered them, by when you last wrote there. |
 
@@ -79,7 +78,7 @@ What the hub tells the agents can be changed too, see [texts](texts.md).
 | `gitlab-hosts` | list | `gitlab.com` | Hosts that run GitLab. |
 | `gitea-hosts` | list |  | Hosts that run Gitea or Forgejo. |
 | `checkout-folders` | list |  | Folders with git checkouts, also some levels down. An item whose checkout is there can be started with no session open near it. They are not offered for other tasks. |
-| `forge-minutes` | 2 to 1440 min | `10` | How often they are read. A press on the time of the last look reads them at once. |
+| `forge-minutes` | 2 to 1440 m | `10` | How often they are read. A press on the time of the last look reads them at once. |
 | `judge` | `claude`, `codex`, `agy`, `jev`, `rules` | `claude` | Who decides whether an item of a public repo at GitHub needs you. The agents read its thread on your subscription, jev is a service of typesafe.ai that needs a key, and rules go by who wrote last and send nothing anywhere. |
 | `judge-private` | `same`, `claude`, `codex`, `agy`, `jev`, `rules` | `same` | The same for private repos at GitHub. With jev as the judge, same is claude, so private threads go to jev only when you choose it here. |
 | `judge-gitlab` | `same`, `claude`, `codex`, `agy`, `jev`, `rules` | `same` | The same for GitLab. With jev as the judge, same is claude. |

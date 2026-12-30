@@ -1,9 +1,11 @@
   // the settings and the texts, in a dialog of their own. Each change is saved as it is made
   const openPrefs = (() => {
-    const TEXTS = 'Texts for the agents', prefs = $('prefs');
+    const TEXTS = 'Prompts for the agents', prefs = $('prefs');
     // the page itself goes by these, and it gets them at its load
-    const RELOADS = ['own-owners', 'gitea-hosts', 'autopilot-seconds', 'limits-command'];
+    const RELOADS = ['gitea-hosts', 'autopilot-seconds', 'limits-command'];
     let had = null, group = '', editing = '', opening = '', reloads = false;
+    // the lists that stand with an entry on each line, by name
+    const unfolded = new Set();
     // texts he began to change and did not save, by name
     const begun = {};
     $('to-limits').hidden = !settings.limits;
@@ -52,15 +54,17 @@
     }
 
     function settingRow(o) {
-      const row = el('div', 'setting'), name = el('label', '', o.title), value = el('div', 'value'), err = el('p', 'err');
+      const row = el('div', 'setting'), name = el('label', '', o.title), value = el('div', 'value'), err = el('p', 'err'), lines = unfolded.has(o.name);
       let field;
+      // a list is sent as the file has it
+      const typed = () => lines ? field.value.split('\n').map((x) => x.trim()).filter(Boolean).join(', ') : field.value;
       const renewRow = () => {
         // an answer before this one can have drawn the row anew
         const old = $(`set-${o.name}`)?.closest('.setting');
         if (!old) return;
         const now = settingRow(had.options.find((x) => x.name === o.name)), here = old.contains(document.activeElement);
         old.replaceWith(now);
-        if (here && prefs.open) now.querySelector('input, select, [role=switch]').focus();
+        if (here && prefs.open) now.querySelector('input, select, textarea, [role=switch]').focus();
       };
       const save = async (to) => {
         try {
@@ -83,25 +87,36 @@
         field = el('select', '', ...o.choices.map((c) => new Option(c, c, false, c === o.value)));
         field.onchange = () => save(field.value);
       } else {
-        field = el('input');
-        field.value = o.value;
+        field = el(lines ? 'textarea' : 'input');
+        field.value = lines ? o.value.split(', ').join('\n') : o.value;
         field.spellcheck = false;
         field.autocomplete = 'off';
         if (o.kind === 'number') field.inputMode = 'numeric';
-        if (o.kind === 'list') field.placeholder = 'one, another';
+        if (o.kind === 'list') field.placeholder = lines ? 'one\nanother' : 'one, another';
+        if (lines) { row.classList.add('lines'); field.rows = Math.min(Math.max(o.value.split(', ').length + 1, 4), 16); }
         // Enter and leaving the field both come here, and only one of them saves
         row.pending = () => {
-          if (field.value !== o.value && field.value !== row.sent) { row.sent = field.value; row.saving = save(field.value); }
+          if (typed() !== o.value && typed() !== row.sent) { row.sent = typed(); row.saving = save(typed()); }
         };
         field.onblur = row.pending;
-        field.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) row.pending(); };
+        field.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing && (!lines || e.metaKey)) { e.preventDefault(); row.pending(); } };
         field.oninput = () => { row.sent = undefined; err.remove(); };
       }
       field.id = `set-${o.name}`;
       name.htmlFor = field.id;
-      value.append(field, ...(o.unit ? [el('span', '', o.unit)] : []));
+      if (o.kind === 'list') {
+        row.fold = async () => {
+          row.pending();
+          await row.saving;
+          if (err.isConnected || !prefs.open) return;
+          if (lines) unfolded.delete(o.name); else unfolded.add(o.name);
+          renewRow();
+          $(field.id)?.focus();
+        };
+      }
+      value.append(field, ...(row.fold ? [foldButton(row.fold, lines)] : []), ...(o.unit ? [el('span', 'unit', o.unit)] : []));
       if (o.own) {
-        const back = plain('back', () => { row.sent = field.value; row.saving = save(null); }, 'Back to the default');
+        const back = plain('back', () => { row.sent = typed(); row.saving = save(null); }, 'Back to the default');
         back.title = o.default ? `The default is ${o.default}` : 'The default is empty';
         value.append(back);
       }
@@ -116,6 +131,13 @@
       row.append(name, el('p', '', o.about), value);
       return row;
     }
+    function foldButton(run, open) {
+      const b = plain('tool unfold', run, '…');
+      b.title = open ? 'Back to one line' : 'One entry on each line';
+      b.setAttribute('aria-label', b.title);
+      b.setAttribute('aria-expanded', open);
+      return b;
+    }
     // a dialog that closes does not make its fields say that they were left
     const savePending = () => Promise.all([...prefs.querySelectorAll('.setting')].map((row) => (row.pending?.(), row.saving)));
     // whether all that was typed is saved, or stood there with its error already: the first time he has to see it
@@ -127,7 +149,7 @@
     async function leave() { if (await saved()) prefs.close(); }
 
     function textRows() {
-      const rows = [el('p', '', 'What the hub tells the agents. Your own text takes the place of the built-in one.')];
+      const rows = [el('p', '', 'What the hub tells the agents. Your own prompt takes the place of the built-in one.')];
       let last = '';
       for (const t of had.texts) {
         if (t.group !== last) rows.push(el('h3', '', last = t.group));
@@ -149,7 +171,7 @@
       prefs.querySelector('textarea').focus();
     }
     function keepText() {
-      const area = prefs.querySelector('textarea');
+      const area = prefs.querySelector('.editing textarea');
       if (!area) return;
       if (area.value === text.text) delete begun[editing]; else begun[editing] = area.value;
     }
@@ -168,7 +190,7 @@
       const drift = had.drifts[name];
       if (!drift) return '';
       const since = new Date(drift.since * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-      return Object.assign(el('details', 'drift', el('summary', '', `The built-in text has changed since ${since}. Yours stays in use, and saving it ends this note`),
+      return Object.assign(el('details', 'drift', el('summary', '', `The built-in prompt has changed since ${since}. Yours stays in use, and saving it ends this note`),
         el('pre', '', ...drift.diff.split('\n').map((line) => el('div', { '+': 'add', '-': 'del' }[line[0]] || '', line)))), { open: true });
     }
     function drawEditor(side) {
@@ -194,15 +216,21 @@
       area.onkeydown = (e) => { if (e.key === 'Enter' && e.metaKey) { e.preventDefault(); save(area.value); } };
       side.classList.add('editing');
       side.append(el('p', '', el('code', '', name.replace('texts/', '')), `: ${aboutText(own)}`), driftOf(name), area,
-        el('div', 'below', err, plain('tool', leaveText, 'Back'), own.own ? plain('tool', () => save(null), 'Use the built-in text') : '', was.error ? '' : plain('tool', () => save(area.value), 'Save', el('kbd', '', '⌘↵'))));
+        el('div', 'below', err, plain('tool', leaveText, 'Back'), own.own ? plain('tool', () => save(null), 'Use the built-in prompt') : '', was.error ? '' : plain('tool', () => save(area.value), 'Save', el('kbd', '', '⌘↵'))));
     }
 
-    // Esc leads back from a text to the list, and only then out
-    prefs.addEventListener('cancel', (e) => { e.preventDefault(); if (editing) leaveText(); else leave(); });
+    // Esc leads back from a text to the list and from the lines of a list to one, and only then out
+    prefs.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      const lines = prefs.querySelector('.setting.lines:focus-within');
+      // one with an error he has seen lets him out, like any other field
+      if (editing) leaveText(); else if (lines && !lines.querySelector('.err')) lines.fold(); else leave();
+    });
     prefs.addEventListener('close', async () => {
       savePending();
       keepText();
       editing = opening = '';
+      unfolded.clear();
       await queue;
       if (reloads) { keepPlace(); saveDraft(); await queue; location.reload(); return; }
       focusBox();

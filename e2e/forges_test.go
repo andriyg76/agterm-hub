@@ -33,7 +33,7 @@ func TestForge_ListsWhatNeedsTheUserAndFoldsTheRest(t *testing.T) {
 	assert.Equal(t, []string{"an older one", "a new one"}, p.items())
 	assert.Equal(t, []string{"a new one"}, p.items("#item-list .item.new"))
 	assert.Equal(t, "2", p.text("#github-count"))
-	assert.Equal(t, []string{"Issue 9", "other/lib", "PR 5", "app"}, p.texts("#item-list .number, #item-list .place"))
+	assert.Equal(t, []string{"Issue 9", "lib", "PR 5", "app"}, p.texts("#item-list .number, #item-list .place"))
 	assert.Equal(t, []string{"› Waiting for others 1", "› Hidden 1", "Checked just now"}, p.texts(".list-ends button"))
 	p.click("text=Waiting for others")
 	assert.Equal(t, []string{"waits", "an older one", "a new one"}, p.items())

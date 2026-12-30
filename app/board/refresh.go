@@ -54,7 +54,7 @@ func (w *Window) refresh(ctx context.Context) error {
 
 	shown := slices.DeleteFunc(slices.Clone(tasks), func(t store.Task) bool { return t.Quiet })
 	next := &snapshot{look: l, rows: w.rows, done: w.filedRows(ctx, sorted.done, lines, l, false), older: sorted.older,
-		events: newestEvents(slices.Concat(shown, sorted.done), lines, now), working: w.working, light: w.lit.lit, projects: projects, found: found,
+		events: newestEvents(slices.Concat(shown, sorted.done), lines, now), working: w.working, light: w.lit.lit, projects: projects, repos: w.repos(ctx, projects), found: found,
 		name: w.last.Load().name, oldRules: w.Center.OldRules(), style: styleIn(w.AgtermSettings), ready: true}
 	if len(shown) > 0 {
 		w.daySince = 0
@@ -156,6 +156,22 @@ func (w *Window) settleProjects(ctx context.Context, l *look) (workspaces map[st
 	all := w.Sessions.Projects(projects)
 	w.Items.Settle(ctx, w.id, forge.View{Sessions: folders, Projects: all})
 	return workspaces, projects, len(all)
+}
+
+// repos are the addresses of the projects and of the repos in the settings. The page leaves the owner out of their names,
+// which it shows with any other repo.
+func (w *Window) repos(ctx context.Context, projects []string) []string {
+	var res []string
+	for _, project := range projects {
+		if at := w.Items.Address(ctx, project); at != "" {
+			res = append(res, at)
+		}
+	}
+	for _, repo := range w.Settings().GithubRepos {
+		res = append(res, "github.com/"+repo)
+	}
+	slices.Sort(res)
+	return slices.Compact(res)
 }
 
 // makeRows makes a row for each task that is not filed. One that cannot be made has the error in its place, and no other

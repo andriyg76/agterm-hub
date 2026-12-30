@@ -50,6 +50,50 @@ func TestPrefs_AFieldIsSavedAndTakenBackWhileItsWordsAreNew(t *testing.T) {
 	assert.Equal(t, h.config.Settings().Summaries, p.is("document.querySelector('#set-summaries').getAttribute('aria-checked') === 'true'"))
 }
 
+func TestPrefs_AListOpensWithOneEntryOnEachLine(t *testing.T) {
+	h := newHub(t, setup{settings: map[string]string{"github-repos": "owner/app, owner/web"}})
+	p := h.open()
+	const repos, lines, unfold = "#set-github-repos", "textarea#set-github-repos", ".setting:has(#set-github-repos) .unfold"
+	p.settings("GitHub and GitLab")
+	p.click(unfold)
+	p.waitFor(lines)
+	assert.Equal(t, "owner/app\nowner/web", p.str("document.querySelector('"+lines+"').value"))
+	p.fill(lines, "owner/app\n\n  owner/web\nother/cli\n")
+	p.press("Meta+Enter")
+	p.untilHere("the list is saved", func() bool { return len(h.config.Settings().GithubRepos) == 3 })
+	assert.Equal(t, []string{"owner/app", "owner/web", "other/cli"}, h.config.Settings().GithubRepos)
+
+	p.fill(lines, "owner/app\nno repo")
+	p.press("Escape")
+	p.waitFor(".setting .err")
+	assert.True(t, p.is("!!document.querySelector('"+lines+"')"), "what is wrong stays open")
+	p.fill(lines, "owner/app\nowner/cli")
+	p.press("Escape")
+	p.waitFor("input" + repos)
+	assert.Equal(t, "owner/app, owner/cli", p.str("document.querySelector('"+repos+"').value"))
+	assert.True(t, p.is("document.getElementById('prefs').open && document.activeElement.id === 'set-github-repos'"))
+	assert.Equal(t, []string{"owner/app", "owner/cli"}, h.config.Settings().GithubRepos)
+
+	p.click(unfold)
+	p.waitFor(lines)
+	p.settings("Prompts for the agents")
+	p.waitFor(".prefs .text")
+
+	p.settings("Projects")
+	p.click(".setting:has(#set-project-folders) .unfold")
+	p.waitFor("textarea#set-project-folders")
+	assert.True(t, p.is(`((a, b) => a.bottom <= b.top)(document.querySelector('textarea#set-project-folders').getBoundingClientRect(),
+  document.querySelector('.setting:has(#set-project-folders) .tool:not(.unfold)').getBoundingClientRect())`), "the button for a folder stands under the lines")
+	p.settings("GitHub and GitLab")
+	p.waitFor(lines)
+	p.fill(lines, "no repo")
+	p.press("Escape")
+	p.waitFor(".setting .err")
+	p.press("Escape")
+	p.until("!document.getElementById('prefs').open")
+	assert.Equal(t, []string{"owner/app", "owner/cli"}, h.config.Settings().GithubRepos)
+}
+
 func TestPrefs_ARefusedValueIsSeenBeforeTheDialogCloses(t *testing.T) {
 	h := newHub(t)
 	p := h.open()
@@ -95,7 +139,7 @@ func TestPrefs_ATextThatCannotBeReadIsNotSavedOver(t *testing.T) {
 	require.NoError(t, h.config.SetText("texts/past.md", new("mine")))
 	require.NoError(t, os.Chmod(path, 0))
 	p := h.open()
-	p.settings("Texts for the agents")
+	p.settings("Prompts for the agents")
 	p.click(".prefs .text >> text=past.md")
 	p.waitFor(".prefs textarea")
 	assert.Contains(t, p.text(".prefs .below .err"), "permission denied")
@@ -103,7 +147,7 @@ func TestPrefs_ATextThatCannotBeReadIsNotSavedOver(t *testing.T) {
 	p.press("Meta+Enter")
 	p.quiet()
 	assert.Empty(t, h.front.posts("/api/settings-text"))
-	p.click(".prefs .below .tool >> text=Use the built-in text")
+	p.click(".prefs .below .tool >> text=Use the built-in prompt")
 	p.until("document.querySelector('.prefs textarea') === null")
 	assert.NoFileExists(t, path)
 }
@@ -111,7 +155,7 @@ func TestPrefs_ATextThatCannotBeReadIsNotSavedOver(t *testing.T) {
 func TestPrefs_ATextThatIsLeftWhileItIsSavedIsSaved(t *testing.T) {
 	h := newHub(t)
 	p := h.open()
-	p.settings("Texts for the agents")
+	p.settings("Prompts for the agents")
 	p.click(".prefs .text >> text=past.md")
 	p.waitFor(".prefs textarea")
 	p.fill(".prefs textarea", "mine")
@@ -131,7 +175,7 @@ func TestPrefs_ATextThatIsLeftWhileItIsSavedIsSaved(t *testing.T) {
 func TestPrefs_ATextThatComesLateDoesNotOpen(t *testing.T) {
 	h := newHub(t)
 	p := h.open()
-	p.settings("Texts for the agents")
+	p.settings("Prompts for the agents")
 	release := h.front.hold("/api/settings-text")
 	p.click(".prefs .text >> text=past.md")
 	p.click(".prefs nav button >> text=Agents")
@@ -144,6 +188,7 @@ func TestPrefs_ATextThatComesLateDoesNotOpen(t *testing.T) {
 func TestPrefs_ALoadThatFailsHasTheWholeWidth(t *testing.T) {
 	h := newHub(t)
 	p := h.open()
+	require.NoError(t, os.MkdirAll(h.config.Dir(), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(h.config.Dir(), "config"), []byte("nonsense = 1\n"), 0o600))
 	p.press("Control+,")
 	p.waitFor(".prefs .err")

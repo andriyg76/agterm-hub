@@ -3,7 +3,7 @@
 .no-project { max-width:62ch; margin-top:16px; padding:12px 14px; border-radius:9px; background:var(--raised); color:var(--ink); line-height:1.5 }
 .no-project p { margin-top:3px; color:var(--dim); text-wrap:pretty }
 .no-project .tool { margin-top:10px; background:var(--fill); color:var(--on) }
-.prefs .setting input:has(~ .tool) { flex-basis:100% }
+.prefs .setting :is(input, textarea):has(~ .tool:not(.unfold)) { flex-basis:100% }
 .tool[aria-disabled=true] { opacity:.5; cursor:default }
 .setup { width:100vw; height:100dvh; max-width:none; max-height:none; padding:0; border:none; outline:none; background:var(--bg); color:var(--ink); overflow:auto; font-size:14px; line-height:1.55 }
 .setup .inner { max-width:680px; margin:0 auto; padding:max(28px, 8vh) 24px 40px; text-wrap:pretty }

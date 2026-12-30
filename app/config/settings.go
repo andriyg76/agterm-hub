@@ -14,8 +14,7 @@ import (
 // The tags are all there is to a setting: the file, its template and the settings screen are made from them. `set` is
 // the name in the file, `kind` how the screen asks for it (text, number, switch, list, choice), `of` the choices.
 type Settings struct {
-	UserName  string   `set:"user-name" group:"You" title:"Your name" about:"How the texts for the agents call you. Empty for “the user”."`
-	OwnOwners []string `set:"own-owners" group:"You" title:"Your accounts" about:"Owners left out of the short name of a repo, such as your GitHub account."`
+	UserName string `set:"user-name" group:"You" title:"Your name" about:"What the agents call you. Empty for “the user”."`
 
 	Claude           []string `set:"claude" group:"Agents" title:"Claude Code" default:"claude" about:"Commands that start Claude Code. The first one is for new tasks. Add COMMAND=FOLDER when one uses another config folder than ~/.claude, in quotes when it has a space."`
 	Codex            string   `set:"codex" group:"Agents" title:"Codex" default:"codex" about:"Command that starts Codex."`
@@ -36,7 +35,7 @@ type Settings struct {
 	ShownSources   []string `set:"shown-sources" group:"Projects" title:"Sources shown at once" about:"Tasks other programs add stay out of sight until they need you. Those of these sources show from their start."`
 
 	AutopilotSeconds int `set:"autopilot-seconds" group:"Tasks" title:"Autopilot waits" default:"10" min:"3" max:"600" unit:"s" about:"How long a question of a task on autopilot stays open before it gets the recommended answer."`
-	FileMinutes      int `set:"file-minutes" group:"Tasks" title:"Completed tasks stay" default:"5" min:"1" max:"1440" unit:"min" about:"How long a completed task you have not opened stays in the list of tasks."`
+	FileMinutes      int `set:"file-minutes" group:"Tasks" title:"Completed tasks stay" default:"5" min:"1" max:"1440" unit:"m" about:"How long a completed task you have not opened stays in the list of tasks."`
 	CompletedHours   int `set:"completed-hours" group:"Tasks" title:"Completed goes back" default:"24" min:"1" max:"720" unit:"h" about:"How far back Completed lists tasks. A button shows all of them."`
 	ChatAgents       int `set:"chat-agents" group:"Tasks" title:"Chats kept in mind" default:"8" min:"1" max:"30" about:"How many chats keep the agent that answered them, by when you last wrote there."`
 
@@ -44,7 +43,7 @@ type Settings struct {
 	GitlabHosts     []string `set:"gitlab-hosts" group:"GitHub and GitLab" title:"GitLab hosts" default:"gitlab.com" about:"Hosts that run GitLab."`
 	GiteaHosts      []string `set:"gitea-hosts" group:"GitHub and GitLab" title:"Gitea hosts" about:"Hosts that run Gitea or Forgejo."`
 	CheckoutFolders []string `set:"checkout-folders" group:"GitHub and GitLab" title:"Look for checkouts in" about:"Folders with git checkouts, also some levels down. An item whose checkout is there can be started with no session open near it. They are not offered for other tasks."`
-	ForgeMinutes    int      `set:"forge-minutes" group:"GitHub and GitLab" title:"Look every" default:"10" min:"2" max:"1440" unit:"min" about:"How often they are read. A press on the time of the last look reads them at once."`
+	ForgeMinutes    int      `set:"forge-minutes" group:"GitHub and GitLab" title:"Look every" default:"10" min:"2" max:"1440" unit:"m" about:"How often they are read. A press on the time of the last look reads them at once."`
 	Judge           string   `set:"judge" group:"GitHub and GitLab" title:"Judge" kind:"choice" of:"claude,codex,agy,jev,rules" default:"claude" about:"Who decides whether an item of a public repo at GitHub needs you. The agents read its thread on your subscription, jev is a service of typesafe.ai that needs a key, and rules go by who wrote last and send nothing anywhere."`
 	JudgePrivate    string   `set:"judge-private" group:"GitHub and GitLab" title:"Judge of private repos" kind:"choice" of:"same,claude,codex,agy,jev,rules" default:"same" about:"The same for private repos at GitHub. With jev as the judge, same is claude, so private threads go to jev only when you choose it here."`
 	JudgeGitlab     string   `set:"judge-gitlab" group:"GitHub and GitLab" title:"Judge of GitLab issues" kind:"choice" of:"same,claude,codex,agy,jev,rules" default:"same" about:"The same for GitLab. With jev as the judge, same is claude."`

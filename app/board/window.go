@@ -263,6 +263,7 @@ type snapshot struct {
 	day        *Day // only while there is no task
 	working    map[string]holder
 	projects   []string // those with an open session
+	repos      []string // of the user, as host/owner/repo
 	found      int      // projects that work can start in
 	ready      bool     // a round was done
 	light      string

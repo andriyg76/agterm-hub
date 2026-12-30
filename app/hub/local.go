@@ -170,7 +170,7 @@ func folders(set config.Settings, home string) []string {
 func (s *Server) pageSettings() web.Settings {
 	set := s.Config.Settings()
 	_, err := exec.LookPath("revmux")
-	return web.Settings{Gitea: set.GiteaHosts, Own: set.OwnOwners, Clock: set.AutopilotSeconds, Limits: set.LimitsCommand != "", Revmux: err == nil,
+	return web.Settings{Gitea: set.GiteaHosts, Clock: set.AutopilotSeconds, Limits: set.LimitsCommand != "", Revmux: err == nil,
 		Setup: !s.ready(s.life)}
 }
 
