@@ -582,7 +582,7 @@ func (w *Window) waits(ctx context.Context, r *Row, t store.Task, s found, turn 
 		r.Prompt, r.Line = turn.Ask.ID, strings.Join(questions, " · ")
 	default:
 		if id, command, ok := singleBash(turn); ok {
-			r.Prompt, r.Line = id, "It wants to run: "+command
+			r.Prompt, r.Line = id, "It wants to run: "+screen.Visible(command)
 		}
 	}
 	return true
@@ -596,7 +596,7 @@ func (w *Window) askedRow(ctx context.Context, t store.Task, s found, r *Row) {
 	}
 	r.Prompt = cmp.Or(r.Prompt, keys.Key)
 	if r.Dialog == left {
-		r.Line = keys.Line()
+		r.Line = screen.Visible(keys.Line())
 	}
 }
 

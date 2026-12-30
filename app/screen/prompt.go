@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
+	"unicode"
 )
 
 // Prompt is what a session asks, as the page draws it: at most one of its fields is set, none when nothing can be
@@ -90,7 +92,24 @@ func (p Prompt) MarshalJSON() ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("write a prompt: %w", err)
 	}
+	if p.Permission != nil || p.Keys != nil {
+		return []byte(Visible(string(res))), nil
+	}
 	return res, nil
+}
+
+// Visible is a text with the characters written out that are not drawn themselves. Some of them turn the order of the
+// text around them, so a command would read as another one than runs.
+func Visible(text string) string {
+	var res strings.Builder
+	for _, r := range text {
+		if unicode.Is(unicode.Cf, r) {
+			fmt.Fprintf(&res, "<U+%04X>", r)
+			continue
+		}
+		res.WriteRune(r)
+	}
+	return res.String()
 }
 
 // Key names the very prompt an answer is for, "" for one that takes none.
