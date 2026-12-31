@@ -72,7 +72,8 @@ header h1, .window { overflow:hidden; text-overflow:ellipsis }
 .pilot[aria-pressed=true] { --blue:var(--on); background:var(--fill); color:var(--on) }
 .wheel { flex:none; color:var(--blue) }
 .pilot .wheel { color:inherit }
-.flag { flex:none; color:color-mix(in srgb, var(--slot-1) 80%, var(--ink)) }
+/* a hue that no state and no stage has: the red of a theme can look like the orange of a task that needs him */
+.flag { flex:none; color:oklch(.7 .2 340) }
 .flag svg { display:block; width:14px; height:14px; fill:currentColor; stroke:currentColor; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round }
 .wheel svg { display:block; width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round }
 .attention { background:var(--blocked-fill); color:var(--on); font-weight:700 }
