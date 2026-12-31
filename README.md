@@ -270,8 +270,11 @@ Your tasks and settings stay in the two folders above until you delete them.
 
 ## For developers
 
-`make test`, `make lint`, `make e2e` and `make build`. The rules of the code are in `.claude/rules`. The pictures here
-show made-up tasks, and `e2e/pictures.sh` takes them again.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to propose a change, how to build and test, and which rules the code follows.
+The pictures here show made-up tasks, and `e2e/pictures.sh` takes them again.
+
+Ideas and questions go to [Discussions](https://github.com/umputun/agterm-hub/discussions), bugs to
+[Issues](https://github.com/umputun/agterm-hub/issues).
 
 ## License
 
