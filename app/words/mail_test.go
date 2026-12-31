@@ -69,6 +69,16 @@ func TestShown_WhatIsAddedToAText(t *testing.T) {
 	}
 }
 
+func TestShown_WhatATextIsAboutStandsBeforeTheInstructions(t *testing.T) {
+	w, _ := made(t)
+	first, own := w.fill("answer-first", w.common()), w.fill("own-task", w.common())
+	for kind, rules := range map[string][]string{store.MailForward: {first}, store.MailUser: {first, own}} {
+		got := w.Shown(store.Message{Kind: kind, Text: "fix this", About: "“this” is the header"})
+		_, below, _ := strings.Cut(got, "\n\n"+LabelAdded+"\n")
+		assert.Equal(t, "> “this” is the header\n> \n> "+strings.Join(rules, "\n> "), below)
+	}
+}
+
 func TestShown_AnEmptyTextOfTheUserAddsNothing(t *testing.T) {
 	w, cfg := made(t)
 	for _, name := range []string{"answer-first", "own-task", "skill"} {

@@ -28,7 +28,11 @@ func (w *Words) Shown(m store.Message) string {
 	if m.Kind == store.MailForward {
 		text = LabelForwarded + " " + w.fill("forwarded", w.common()) + "\n" + Quoted(m.Text)
 	}
-	added := splitLines(m.Brief)
+	added := splitLines(m.About)
+	if len(added) > 0 {
+		added = append(added, "")
+	}
+	added = append(added, splitLines(m.Brief)...)
 	users := m.Kind == store.MailUser || m.Kind == store.MailForward
 	// a brief says when to answer in its own order, and has the rule for other work too
 	if users && m.Brief == "" {

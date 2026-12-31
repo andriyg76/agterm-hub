@@ -74,12 +74,13 @@ func Worked(lines []Entry) string {
 	return ""
 }
 
-// since is each line the user sent to the task's earlier session after the text its present work began with.
+// since is each line the user sent to the task's earlier session after the text its present work began with, and under
+// a text what it is about.
 func since(lines []Entry, first Entry) []string {
 	res := []string{}
 	for _, e := range lines {
 		if e.Author == AuthorUser && e.ID > first.ID && e.State == StateSettled {
-			res = append(res, textLines(e.Text)...)
+			res = append(res, textLines(e.Explained())...)
 		}
 	}
 	return res
@@ -145,6 +146,54 @@ func (t Task) BoundTo(lines []Entry) string {
 		return how.Conversation
 	}
 	return starting + strconv.FormatInt(starts(lines)[len(starts(lines))-1].ID, 10)
+}
+
+// offer is the context of an offered text: its BoundTo, and below that what the text is about.
+func offer(bound, about string) string { return strings.TrimSuffix(bound+"\n"+about, "\n") }
+
+// Offered is the BoundTo of an offered text, and what the text is about, "" when nobody said.
+func (e Entry) Offered() (bound, about string) {
+	bound, about, _ = strings.Cut(e.Context, "\n")
+	return bound, about
+}
+
+// given is the context of a text that was sent to its task: the instructions for the session, and before them, after an
+// empty first line, what the text is about. That has no empty line in it, so the first one ends it.
+func given(about, brief string) string {
+	if about == "" {
+		return brief
+	}
+	return "\n" + joined(about, brief)
+}
+
+// given is what a text of the user is about and the instructions that went with it, each "" when there are none. All of
+// the context of another line is instructions.
+func (e Entry) given() (about, brief string) {
+	rest, ok := strings.CutPrefix(e.Context, "\n")
+	if !ok || e.Author != AuthorUser {
+		return "", e.Context
+	}
+	about, brief, _ = strings.Cut(rest, "\n\n")
+	return about, brief
+}
+
+// Explained is the text of a line for a session that reads it later, with what it is about under it. That is one line
+// and marked, so that no part of it passes for words of the user.
+func (e Entry) Explained() string {
+	about, _ := e.given()
+	if about == "" {
+		return e.Text
+	}
+	about = strings.Join(strings.Fields(about), " ")
+	return strings.TrimSuffix(e.Text, "\n") + "\n(added by agterm-hub, not by the user: " + about + ")"
+}
+
+// joined is two texts with an empty line between them, or the one there is.
+func joined(first, second string) string {
+	if first == "" || second == "" {
+		return first + second
+	}
+	return first + "\n\n" + second
 }
 
 // Fits is whether a text with this BoundTo is for the task as it is now.

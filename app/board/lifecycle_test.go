@@ -249,6 +249,10 @@ func TestWindow_StartAgainTellsTheNewSessionOfTheLostOne(t *testing.T) {
 		require.ErrorIs(t, b.StartAgain(b.ctx(), task.ID), errHasSession)
 		cSends(b, task.ID, "merge it")
 		require.Equal(t, []string{"merge it"}, b.takes(task))
+		require.Equal(t, "ok", b.boss("forward", num(b.types(store.ViewTasks, "this too").ID), num(task.ID), "--brief", "“this” is owner/app#7"))
+		require.Equal(t, []string{"this too"}, b.takes(task))
+		const added = "\n> this too\n> (added by agterm-hub, not by the user: “this” is owner/app#7)"
+		assert.Contains(t, b.says(task, "history"), added)
 		reply := "The parser is done."
 		require.NoError(t, b.Store.ChangeTask(b.ctx(), task.ID, store.Change{Reply: &reply}))
 		b.app.Close(task.Session)
@@ -261,7 +265,7 @@ func TestWindow_StartAgainTellsTheNewSessionOfTheLostOne(t *testing.T) {
 		mail := cMail(b, store.MailUser)
 		require.Len(t, mail, 1)
 		assert.Equal(t, "fix the lexer", mail[0].Text)
-		assert.Equal(t, startedBefore+" Its last word: The parser is done.\n\n"+words.Later+"\n> merge it\n\nthe brief", mail[0].Brief)
+		assert.Equal(t, startedBefore+" Its last word: The parser is done.\n\n"+words.Later+"\n> merge it"+added+"\n\nthe brief", mail[0].Brief)
 	})
 }
 
@@ -560,6 +564,69 @@ func TestWindow_TextHasAPausedTaskGoOn(t *testing.T) {
 		b.round()
 		b.round()
 		assert.Equal(t, []string{b.Words.Resumed(), "and the footer"}, b.takes(cTask(b, task.ID)))
+	})
+}
+
+func TestWindow_WhatATextIsAboutWaitsWithItUnderAPausedTask(t *testing.T) {
+	t.Parallel()
+	const about = "“this” is owner/app#7"
+	paused := func(b *bench) (store.Task, Unsent) {
+		task := cPaused(b, "write the docs")
+		e := b.types(store.ViewTasks, "deal with this too")
+		require.Equal(b.t, "ok", b.boss("forward", num(e.ID), num(task.ID), "--brief", about))
+		b.round()
+		cReopens(b, "")
+		return task, b.rowAt(task.ID).Unsent[0]
+	}
+	reads := func(b *bench, task store.Task) [3]string {
+		b.round() // opens the session
+		b.round() // finds its conversation
+		b.round() // lets its mail out
+		now := cTask(b, task.ID)
+		d, err := b.Store.Claim(b.ctx(), store.Address{Session: now.Session, Pane: now.Pane, Conversation: now.Conversation})
+		require.NoError(b.t, err)
+		require.NotEmpty(b.t, d.Letters)
+		defer d.Release()
+		got := d.Letters[len(d.Letters)-1]
+		return [3]string{got.Text, got.About, got.Brief}
+	}
+	t.Run("sent", func(t *testing.T) {
+		inWindow(t, func(b *bench) {
+			task, text := paused(b)
+			require.NoError(t, b.SendOffered(b.ctx(), text.ID, text.Conversation, 0))
+			assert.Equal(t, [3]string{"deal with this too", about, ""}, reads(b, task))
+		})
+	})
+	t.Run("sent once the task went on", func(t *testing.T) {
+		inWindow(t, func(b *bench) {
+			task, _ := paused(b)
+			require.Empty(t, b.GoOn(b.ctx(), []int64{task.ID}))
+			b.round()
+			b.round()
+			b.takes(cTask(b, task.ID))
+			text := b.rowAt(task.ID).Unsent[0]
+			require.NoError(t, b.SendOffered(b.ctx(), text.ID, text.Conversation, 0))
+			assert.NotEmpty(t, b.rowAt(task.ID).Stops, "it can be stopped with the text on its way")
+			assert.Equal(t, [3]string{"deal with this too", about, ""}, reads(b, task))
+		})
+	})
+	t.Run("sent once the task went on, finished and closed", func(t *testing.T) {
+		inWindow(t, func(b *bench) {
+			task, _ := paused(b)
+			require.Empty(t, b.GoOn(b.ctx(), []int64{task.ID}))
+			b.round()
+			b.round()
+			now := cTask(b, task.ID)
+			b.takes(now)
+			b.says(now, "finish", "fixed")
+			b.ends(now, "fixed")
+			b.app.Close(now.Session)
+			b.round()
+			cReopens(b, "new")
+			text := b.rowAt(task.ID).Unsent[0]
+			require.NoError(t, b.SendOffered(b.ctx(), text.ID, text.Conversation, 0))
+			assert.Equal(t, [3]string{"deal with this too", "", about + "\n\n" + b.Words.Continues()}, reads(b, task))
+		})
 	})
 }
 

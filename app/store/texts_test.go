@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -381,7 +382,7 @@ func TestStore_AForwardedRemarkLeavesTheQuestionWaiting(t *testing.T) {
 		e.refused(e.Forward(e.ctx(), Forwarding{Window: "W1", Entry: entry, Task: task.ID}), "not open")
 		remark := e.waiting()
 		told := e.line(Filter{Authors: []string{AuthorClaude}})
-		assert.Equal(t, "Sent to “fix”.", told.Text)
+		assert.Equal(t, fmt.Sprintf("Sent to task %d, “fix”.", task.ID), told.Text)
 		assert.Equal(t, entry, told.ReplyTo)
 		if answered {
 			mid := e.reply(textFor(task.ID, task.Need, "yes"))
@@ -455,9 +456,76 @@ func TestStore_ARemarkForAPausedTaskWaitsUnderIt(t *testing.T) {
 	assert.Empty(t, e.mail())
 	offered := e.failed()[0]
 	assert.Equal(t, [2]string{ReasonOffered, "C1"}, [2]string{offered.Reason, offered.Context})
-	assert.Equal(t, "You paused “fix”, so this waits there until you send it.", e.line(Filter{Authors: []string{AuthorClaude}}).Text)
+	assert.Equal(t, fmt.Sprintf("You paused task %d, “fix”, so this waits there until you send it.", task.ID),
+		e.line(Filter{Authors: []string{AuthorClaude}}).Text)
 	e.do(e.send(Offered{Entry: offered.ID, Conversation: "C1", GoesOn: "go on"}))
 	assert.Equal(t, []string{"go on", "and the footer"}, e.mailTexts())
+}
+
+func TestStore_WhatARemarkIsAboutGoesWithIt(t *testing.T) {
+	const typed, about = "\n“this” is owner/app#7\n \n\nsee chat 3\n", "“this” is owner/app#7\nsee chat 3"
+	forward := func(e *env, task Task) {
+		e.do(e.Forward(e.ctx(), Forwarding{Window: "W1", Entry: e.typed("deal with this too"), Task: task.ID, About: typed}))
+	}
+	read := func(e *env, at Address) [3]string {
+		got, ok := e.deliver(e.waiting(), at)
+		require.True(e.t, ok)
+		return [3]string{got.Text, got.About, got.Brief}
+	}
+	pausedWith := func(e *env) (Task, Entry) {
+		task := e.working()
+		e.do(e.Pause(e.ctx(), task, Reopen{Conversation: "C1"}))
+		forward(e, task)
+		return task, e.failed()[0]
+	}
+	t.Run("to a task at work", func(t *testing.T) {
+		e := newEnv(t)
+		forward(e, e.working())
+		assert.Equal(t, [3]string{"deal with this too", about, ""}, read(e, address))
+	})
+	t.Run("to a paused task", func(t *testing.T) {
+		e := newEnv(t)
+		task, offered := pausedWith(e)
+		conversation, kept := offered.Offered()
+		assert.Equal(t, [3]string{"deal with this too", "C1", about}, [3]string{offered.Text, conversation, kept})
+		e.do(e.send(Offered{Entry: offered.ID, Conversation: "C1", GoesOn: "go on"}))
+		e.bindTo(task.ID, "S2", "C1")
+		assert.Equal(t, [3]string{"deal with this too", about, ""}, read(e, Address{"S2", "P", "C1"}))
+	})
+	t.Run("to a new session of a finished task", func(t *testing.T) {
+		e := newEnv(t)
+		task, offered := pausedWith(e)
+		_, err := e.write.Exec("UPDATE tasks SET stage = '', result = 1 WHERE id = ?", task.ID)
+		require.NoError(t, err)
+		e.do(e.send(Offered{Entry: offered.ID, Conversation: "C1", Brief: "report"}))
+		e.bindTo(task.ID, "S2", "C1")
+		assert.Equal(t, [3]string{"deal with this too", "", about + "\n\nreport"}, read(e, Address{"S2", "P", "C1"}))
+	})
+	t.Run("into the box when it was not read", func(t *testing.T) {
+		e := newEnv(t)
+		forward(e, e.working())
+		e.do(e.FailMessage(e.ctx(), e.waiting(), "it ended"))
+		assert.Equal(t, about+"\n\ndeal with this too", e.takeBack(e.failed()[0].ID).Text)
+	})
+	t.Run("to the next session of work that went on with it", func(t *testing.T) {
+		e := newEnv(t)
+		task := e.working()
+		e.report(KindResult, "fixed", "")
+		forward(e, task)
+		read(e, address)
+		for _, brief := range []string{"how to go on", "not taken"} {
+			e.do(e.Restart(e.ctx(), Again{Task: task.ID, Brief: brief, Words: func(_ []string, brief string) string { return brief }}))
+			assert.Equal(t, about+"\n\nhow to go on", e.mail()[0].Brief)
+			assert.Contains(t, began(e.lines(Filter{Tasks: []int64{task.ID}})).Explained(), "“this” is owner/app#7 see chat 3")
+			e.do(e.FailMessage(e.ctx(), e.waiting(), "no"))
+		}
+		e.bindTo(task.ID, "S2", "C2")
+		d := textFor(task.ID, 0, "and the docs")
+		d.Conversation = "C2"
+		letter, ok := e.deliver(e.reply(d), Address{"S2", "P", "C2"})
+		require.True(t, ok)
+		assert.Equal(t, about+"\n\nhow to go on", letter.Missed.Brief)
+	})
 }
 
 func TestStore_NoTextGoesToASessionWhoseWorkMovedOn(t *testing.T) {

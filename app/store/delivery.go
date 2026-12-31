@@ -130,6 +130,10 @@ func (b *batch) letter(m Message) (Letter, bool) {
 		}
 		b.reopens = t.ID
 	}
+	// instructions already have it in them
+	if line, ok := b.entry(t.Window, m.Log); ok && m.Brief == "" {
+		res.About, _ = line.given()
+	}
 	res.Missed = b.missed(t.ID)
 	return res, true
 }
@@ -165,7 +169,7 @@ func (b *batch) missed(task int64) *Missed {
 	}
 	b.brought[start.ID] = true
 	first := began(lines)
-	return &Missed{Text: first.Text, Again: start.ID != first.ID, Later: since(lines, first), Brief: first.Context, line: start.ID}
+	return &Missed{Text: first.Text, Again: start.ID != first.ID, Later: since(lines, first), Brief: joined(first.given()), line: start.ID}
 }
 
 func (c *conn) deliver(l Letter) {
