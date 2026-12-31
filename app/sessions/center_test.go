@@ -96,6 +96,13 @@ func TestCenter_ShowOpensThePageShowsItOrLeavesItAlone(t *testing.T) {
 		{"under the scratch terminal", func(s *agtermtest.Session) { s.Scratch, s.ScratchShown = &agtermtest.Pane{}, true },
 			[]string{"scratch off", opened}},
 		{"in a split", func(s *agtermtest.Session) { s.Right = &agtermtest.Pane{} }, []string{"focus left", opened}},
+		{"in a split with a session over it", func(s *agtermtest.Session) {
+			s.Right, s.Overlays = &agtermtest.Pane{}, []agtermtest.Overlay{overlay(pageURL, "left"), {Kind: "session", Source: "S1"}}
+		}, []string{}},
+		{"in a split with a hidden session over it", func(s *agtermtest.Session) {
+			s.Right = &agtermtest.Pane{}
+			s.Overlays = []agtermtest.Overlay{overlay(pageURL, "left"), {Kind: "session", Source: "S1", Hidden: true}}
+		}, []string{"focus left"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -243,6 +250,23 @@ func TestCenter_PageOfTheNextServerComesOnceTheReviewOverItIsGone(t *testing.T) 
 	assert.Equal(t, []string{pageURL}, r.pages(c))
 }
 
+func TestCenter_PageOfTheNextServerComesToTheMacThatHadASessionOverIt(t *testing.T) {
+	r := newRig(t)
+	c := r.center(func(s *agtermtest.Session) {
+		s.Left.Lead, s.Mirrors = "follower", 1
+		s.Overlays = []agtermtest.Overlay{overlay(staleURL, "left"), {Kind: "session", Source: "S1", Remote: true}}
+	})
+	c.Restore(t.Context())
+	c.BringBack(t.Context(), r.node(t, c.hub.Session))
+	assert.Equal(t, []string{"overlay.close left"}, r.acts())
+	r.app.ChangeSession(c.hub.Session, func(s *agtermtest.Session) { s.Overlays = nil })
+	c.BringBack(t.Context(), r.node(t, c.hub.Session))
+	assert.Equal(t, []string{pageURL}, r.pages(c))
+	r.app.ChangeSession(c.hub.Session, func(s *agtermtest.Session) { s.Overlays = nil })
+	c.BringBack(t.Context(), r.node(t, c.hub.Session))
+	assert.Empty(t, r.pages(c), "one closed there stays closed")
+}
+
 func TestCenter_PageThatAgtermDidNotOpenComesWithALaterRound(t *testing.T) {
 	r := newRig(t)
 	c := r.center(func(s *agtermtest.Session) { s.Overlays = []agtermtest.Overlay{overlay(staleURL, "left")} })
@@ -299,7 +323,7 @@ func TestCenter_PageThatEndedOnAnotherDeviceComesBack(t *testing.T) {
 func TestCenter_PageThatDidNotComeBackIsTriedAgain(t *testing.T) {
 	r := newRig(t)
 	c := r.center(nil)
-	c.lend(true)
+	c.opened(true)
 	seen := r.node(t, c.hub.Session)
 	r.app.Fail(agtermtest.Fault{Cmd: "session.overlay.open", Refuse: "busy"})
 	c.BringBack(t.Context(), seen)
@@ -320,7 +344,7 @@ func TestCenter_RoundDoesNotWaitForTheOneWhoPlacesThePage(t *testing.T) {
 	// regression: it waited with the lock of its window, for minutes while Claude asked whether to trust its folder
 	r := newRig(t)
 	c := r.center(nil)
-	c.lend(true)
+	c.opened(true)
 	seen := r.node(t, c.hub.Session)
 	require.NoError(t, c.placing.enter(t.Context()))
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)

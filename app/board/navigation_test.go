@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -110,6 +111,99 @@ func TestWindow_JumpNeedsASessionThatIsOpen(t *testing.T) {
 		b.app.Close(task.Session)
 		require.EqualError(t, b.Jump(b.ctx(), task.ID), "Its session was closed")
 		require.ErrorIs(t, b.Jump(b.ctx(), 999), errNotListed)
+	})
+}
+
+func TestWindow_OpenSessionStaysOnThePage(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.app.Select(b.hub)
+		require.NoError(t, b.OpenSession(b.ctx(), task.ID))
+		calls := b.center.OpenViewCalls()
+		require.Len(t, calls, 1)
+		assert.Equal(t, agterm.Overlay{Shown: task.Session, TitleBar: true}, calls[0].O)
+		assert.Equal(t, b.hub, cSelected(b))
+		b.app.Close(task.Session)
+		require.EqualError(t, b.OpenSession(b.ctx(), task.ID), "Its session was closed")
+		require.ErrorIs(t, b.OpenSession(b.ctx(), 999), errNotListed)
+		assert.Len(t, b.center.OpenViewCalls(), 1)
+	})
+}
+
+func TestWindow_OpenSessionStartsInThePaneThatAsks(t *testing.T) {
+	t.Parallel()
+	for _, asks := range []string{left, right} {
+		t.Run(asks, func(t *testing.T) {
+			inWindow(t, func(b *bench) {
+				task := b.task("fix the lexer")
+				cSplit(b, task)
+				if asks == left {
+					cDialog(b, task, cQuestion("Which?", "a", "b"))
+				}
+				b.app.ChangeSession(task.Session, func(s *agtermtest.Session) {
+					s.Status, s.StatusPane, s.SplitFocused = statusBlocked, asks, asks == left
+				})
+				b.round()
+				require.Equal(t, asks, b.dialogOf(task.ID))
+				b.center.OpenViewFunc = func(context.Context, agterm.Overlay) error {
+					s, _ := b.app.Session(task.Session)
+					assert.Equal(t, asks == right, s.SplitFocused)
+					return nil
+				}
+				require.NoError(t, b.OpenSession(b.ctx(), task.ID))
+				assert.Len(t, b.center.OpenViewCalls(), 1)
+			})
+		})
+	}
+}
+
+func TestWindow_OpenSessionOfOneThatShowsAnother(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		cSplit(b, task)
+		b.app.ChangeSession(task.Session, func(s *agtermtest.Session) {
+			s.Overlays = []agtermtest.Overlay{{Kind: "session", Source: b.home}}
+		})
+		require.NoError(t, b.OpenSession(b.ctx(), task.ID))
+		assert.Len(t, b.center.OpenViewCalls(), 1)
+	})
+}
+
+func TestWindow_OpenSessionGoesToOneThatAgtermCannotShow(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.app.Select(b.hub)
+		b.center.OpenViewFunc = func(context.Context, agterm.Overlay) error { return errors.New("no answer") }
+		require.EqualError(t, b.OpenSession(b.ctx(), task.ID), "show the session over the page: no answer")
+		assert.Equal(t, b.hub, cSelected(b))
+		b.center.OpenViewFunc = func(context.Context, agterm.Overlay) error {
+			return fmt.Errorf("open it over the page: %w", &agterm.RefusedError{Text: "that session has no running Live panes to show"})
+		}
+		require.NoError(t, b.OpenSession(b.ctx(), task.ID))
+		assert.Equal(t, task.Session, cSelected(b))
+	})
+}
+
+func TestWindow_OpenSessionStaysOnAPageOfAnotherMac(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.app.Select(b.hub)
+		b.app.ChangeSession(b.hub, func(s *agtermtest.Session) { s.Left.Lead, s.Mirrors = "follower", 1 })
+		b.center.OpenViewFunc = func(context.Context, agterm.Overlay) error {
+			return &agterm.RefusedError{Text: "its agterm is too old"}
+		}
+		require.EqualError(t, b.OpenSession(b.ctx(), task.ID), "agterm cannot show it on this Mac: its agterm is too old")
+		assert.Equal(t, b.hub, cSelected(b))
+	})
+}
+
+func TestWindow_OpenSessionEndsItsSnooze(t *testing.T) {
+	inWindow(t, func(b *bench) {
+		task := b.task("fix the lexer")
+		b.app.ChangeSession(task.Session, func(s *agtermtest.Session) { s.SnoozedUntil = b.now() + 3600 })
+		require.NoError(t, b.OpenSession(b.ctx(), task.ID))
+		s, _ := b.app.Session(task.Session)
+		assert.Zero(t, s.SnoozedUntil)
 	})
 }
 

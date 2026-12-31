@@ -59,6 +59,19 @@ func (w *Window) read(ctx context.Context) (*look, error) {
 	return res, nil
 }
 
+// onScreen tells whether the user has a session before them, by itself or in the panel over the page.
+func (w *Window) onScreen(s *agterm.Session, l *look) bool {
+	if s.Selected {
+		return true
+	}
+	own := l.sessions[w.Hub.Session]
+	if own == nil || own.InPanel() != s.ID || !own.UnderPanel() {
+		return false
+	}
+	// what is selected here says nothing about the Mac that shows a panel of its own
+	return own.Selected || own.Panel.Session == ""
+}
+
 // stem is the conversation a transcript is of.
 func stem(path string) string {
 	if path == "" {
