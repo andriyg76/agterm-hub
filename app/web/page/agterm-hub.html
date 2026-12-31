@@ -507,6 +507,9 @@ div.started > b { color:var(--dim) }
 .menu .at kbd { color:inherit; opacity:.75 }
 .menu .more { margin-left:8px }
 .menu hr { height:1px; margin:5px 9px; border:0; background:var(--line) }
+#switch .menu { top:12%; left:50%; width:min(460px, 100vw - 16px); max-width:none; translate:-50% }
+#switch button > :first-child { flex:none; overflow:visible }
+#switch .at .place { color:inherit }
 .menu-on:not(.turn, .mine, .reply) { box-shadow:inset 0 0 0 1.5px color-mix(in srgb, var(--blue) 75%, transparent) }
 .menu-on:is(.turn, .mine, .reply) { border-radius:7px; background:var(--raised); box-shadow:0 0 0 6px var(--raised) }
 .wait { margin-top:3px; font:11.5px var(--mono); color:var(--faint) }
@@ -1198,6 +1201,7 @@ code { font-family:var(--mono); font-size:.92em }
 <dialog class="large" id="large"><img id="large-image" alt="Picture"></dialog>
 <div class="menu-over" id="menu" hidden><div class="menu" role="menu"></div><div class="menu" id="beside" role="menu" hidden></div></div>
 <dialog class="prefs" id="prefs" tabindex="-1" aria-labelledby="prefs-title"></dialog>
+<div class="menu-over" id="switch" hidden><div class="menu" role="listbox" aria-label="Your last tasks"></div></div>
 <dialog class="stopping" id="stopping" tabindex="-1" aria-labelledby="stopping-title"></dialog>
 <script>/*__MARKDOWN_IT__*/</script>
 <script>/*__HIGHLIGHT__*/</script>
@@ -1928,9 +1932,11 @@ code { font-family:var(--mono); font-size:.92em }
   }
   const overlaid = () => $('large').open || $('stopping').open || $('prefs').open;
   const limitsOpen = () => $('limits').matches(':popover-open'), panel = () => document.querySelector('.limits:popover-open');
-  // what is behind an enlarged picture, a dialog or the limits is not in his sight
   const dragging = () => $('splitter').matches('.held');
-  const looking = () => document.hasFocus() && !overlaid() && !panel() && !dragging();
+  // what is behind an enlarged picture, a dialog, the limits or the list of ⌃⇥ is not in his sight
+  const outOfSight = () => overlaid() || panel() || dragging() || switching;
+  const looking = () => document.hasFocus() && !outOfSight();
+  function inSightAgain() { drawJump(); markSeen(); markChats(); markItem(); }
   const WEEK = 7 * 86400;
   const on = (at) => `${day(at) === 'Today' ? 'today' : new Date(at * 1000).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} ${clock(at)}`;
   // the tone of an account, what the used part of its week means at this moment and when that week ends, a line each
@@ -2756,7 +2762,7 @@ code { font-family:var(--mono); font-size:.92em }
   // what he does not see from where he reads: the question at the end, or what came in under it
   function drawJump() {
     const b = $('jump-to'), ask = $('ask'), asks = ask.childElementCount > 0;
-    if (!overlaid() && !panel() && !dragging()) {
+    if (!outOfSight()) {
       const shown = askShown(), at = talk.getBoundingClientRect(), f = openForm();
       if (shown) {
         askSeen = asked;
@@ -4528,6 +4534,7 @@ code { font-family:var(--mono); font-size:.92em }
     const now = JSON.stringify([state.version, state.find, state.light, state.talk.version, selected, reopens, detail, view, showDone, only, [...without], every, chat, atForge, item, read?.id, query(), Math.floor(Date.now() / 60000)]);
     if (now === drawn && !force) return;
     drawn = now;
+    if (selected) visits = [selected, ...visits.filter((id) => id !== selected)];
     for (const [name, own] of Object.entries(state.style)) if (/^#[0-9A-Fa-f]{6}$/.test(own.color)) document.documentElement.style.setProperty('--' + name, own.color);
     $('name').textContent = view === 'chat' ? 'Chat' : 'agterm-hub';
     $('window').hidden = !state.window;
@@ -4759,17 +4766,56 @@ code { font-family:var(--mono); font-size:.92em }
     const wish = state.wish;
     if (!wish || wish.id === followed || busy || overlaid()) return;
     followed = wish.id;
-    // a click on the row would do all three: the search lets go of a filter that hides the row, and selected text holds the details back.
-    // without a selection a box that kept the focus has no caret and loses what is typed, so it gets the focus anew
+    letGoOfAll();
+    if (menuOpen()) closeMenu(() => followTask(wish.task)); else followTask(wish.task);
+    endSwitch(false);
+  }
+  // a click on the row would do all three: the search lets go of a filter that hides the row, and selected text holds the details back.
+  // without a selection a box that kept the focus has no caret and loses what is typed, so it gets the focus anew
+  function letGoOfAll() {
     document.activeElement?.blur();
     getSelection().removeAllRanges();
     panel()?.hidePopover();
-    if (menuOpen()) closeMenu(() => followTask(wish.task)); else followTask(wish.task);
   }
   // the box can be hidden or move until the details are here. not by post, which waits for what is on its way before it
   function tellOpened() {
     const wish = state.wish;
     if (wish?.id === followed && !busy && selected === wish.task && detail?.id === selected && bound.task === selected && !awaited(current()) && document.activeElement === box) call('/api/opened', { wish: wish.id }).catch(() => {});
+  }
+  // the tasks he looked at, the last one first, and while he holds ⌃ those that ⌃⇥ goes through
+  let visits = [], switching = null;
+  const switchable = () => asGiven(state.tasks.filter((t) => !t.snoozed));
+  function stepSwitch(by) {
+    if (!switching) {
+      // ten rows, as in agterm's own list, fit in any window
+      const on = switchable(), all = [...visits.map((id) => on.find((t) => t.id === id)).filter(Boolean), ...on.filter((t) => !visits.includes(t.id))].slice(0, 10);
+      const at = by < 0 ? all.length - 1 : all[0]?.id === selected ? 1 : 0;
+      if (!all[at] || all[at].id === selected) return;
+      switching = { all, at };
+      // an open one would lie over the list
+      panel()?.hidePopover();
+    } else switching.at = (switching.at + by + switching.all.length) % switching.all.length;
+    $('switch').firstChild.replaceChildren(...switching.all.map((t, i) => {
+      const row = el('button', i === switching.at ? 'at' : '', lamp(t), el('span', '', t.heading), drawPlace(t));
+      row.tabIndex = -1;
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', i === switching.at);
+      return row;
+    }));
+    $('switch').hidden = false;
+  }
+  function endSwitch(opens) {
+    if (!switching) return;
+    const { id } = switching.all[switching.at];
+    $('switch').hidden = true;
+    // it can be filed or snoozed since he pressed the keys
+    if (opens && !busy && switchable().some((t) => t.id === id)) {
+      letGoOfAll();
+      followTask(id);
+    }
+    // not before, or what came in under the list would count as seen as he leaves it
+    switching = null;
+    inSightAgain();
   }
   function openChat(id) {
     if (busy || id === chat) return;
@@ -5128,8 +5174,8 @@ code { font-family:var(--mono); font-size:.92em }
   splitter.onlostpointercapture = () => { splitter.classList.remove('held'); divide(listShare); fitSides(); };
   splitter.ondblclick = () => { divide(.5); fitSides(); };
   $('large').onclick = () => $('large').close();
-  for (const over of [$('large'), $('stopping')]) over.addEventListener('close', () => { focusBox(); drawJump(); markSeen(); markChats(); markItem(); });
-  $('limits').addEventListener('toggle', () => { if (limitsOpen()) readLimits(); else { drawJump(); markSeen(); markChats(); markItem(); } });
+  for (const over of [$('large'), $('stopping')]) over.addEventListener('close', () => { focusBox(); inSightAgain(); });
+  $('limits').addEventListener('toggle', () => { if (limitsOpen()) readLimits(); else inSightAgain(); });
   addEventListener('focus', () => { markSeen(); markChats(); markItem(); });
   $('send').onclick = () => submit();
   $('fresh').onclick = startNew;
@@ -5579,6 +5625,22 @@ code { font-family:var(--mono); font-size:.92em }
     state.light = '';
     post('/api/touched', {}).catch(() => {});
   }, true);
+  // agterm takes ⌃⇥ for its sessions when the page leaves it unused. With the option off nothing here may use it, and with
+  // it on it is used for nothing over a dialog or a menu
+  document.addEventListener('keydown', (e) => {
+    const tab = !touch && e.key === 'Tab' && e.ctrlKey && !e.altKey && !e.metaKey, steps = tab && settings.switch;
+    if (!tab && !switching || ['Control', 'Shift'].includes(e.key)) return;
+    e.stopImmediatePropagation();
+    if (tab && !steps) return;
+    if (!e.metaKey) e.preventDefault();
+    if (!steps) endSwitch(false);
+    else if (!menuOpen() && !document.querySelector('dialog[open]')) stepSwitch(e.shiftKey ? -1 : 1);
+  }, true);
+  document.addEventListener('keyup', (e) => { if (e.key === 'Control') endSwitch(true); }, true);
+  // he can let go of ⌃ where the page does not hear of it
+  addEventListener('blur', () => endSwitch(false));
+  // with ⌃ held a click is one for a menu
+  for (const kind of ['pointerdown', 'mousedown', 'contextmenu']) $('switch').addEventListener(kind, (e) => { e.preventDefault(); e.stopPropagation(); });
   document.addEventListener('keydown', (e) => {
     if (e.isComposing || $('large').open || $('prefs').open) return;
     if ($('stopping').open) { stopKey(e); return; }
