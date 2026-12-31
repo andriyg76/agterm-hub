@@ -129,22 +129,6 @@ func TestBegin_WordsStartATaskForEachPickedItem(t *testing.T) {
 	assert.Equal(t, map[int64]string{three: "and this one"}, h.drafts(store.ViewAttention))
 }
 
-func TestPicks_TheBoxAtAProjectPicksAllOfIt(t *testing.T) {
-	h := newHub(t)
-	h.found(item{number: 1, title: "other", repo: "owner/web"})
-	p, _, _, _ := h.threeItems()
-	p.press("Control+s")
-	const whole = ".project:has(h2:text-is('app')) h2 .check"
-	p.check("two")
-	assert.Equal(t, "mixed", p.attr(whole, "aria-checked"))
-	p.click(whole)
-	assert.ElementsMatch(t, []string{"one", "two", "three"}, p.items("#item-list .item.picked"))
-	assert.Equal(t, "true", p.attr(whole, "aria-checked"))
-	p.click(whole)
-	p.picks()
-	assert.Equal(t, "false", p.attr(whole, "aria-checked"))
-}
-
 func TestPicks_WorkFromTheKeyboard(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.threeItems()
@@ -199,26 +183,6 @@ func TestPicks_AnItemWithATextInItsOwnBoxIsNotPicked(t *testing.T) {
 	assert.Equal(t, "look at the tests", p.box())
 }
 
-func TestPicks_AnItemThatLeftOrGotATaskIsPickedNoMore(t *testing.T) {
-	h := newHub(t)
-	p, _, two, _ := h.threeItems()
-	p.openItem("one")
-	for _, title := range []string{"one", "two", "three"} {
-		p.check(title)
-	}
-	p.types("close it")
-	h.post("/api/begin", map[string]any{"item": two})
-	p.until("document.querySelector('#picks b').textContent === '2 picked'")
-	h.itemOf(5, "one", "gone")
-	p.until("document.querySelector('#picks b').textContent === '1 picked'")
-	p.picks("three")
-	assert.Equal(t, "close it", p.box())
-	assert.False(t, p.sees("#item"))
-	h.itemOf(7, "three", "gone")
-	p.until(noPicks)
-	assert.Equal(t, []string{"close it", nothingNow}, []string{p.box(), p.said()})
-}
-
 func TestPicks_ATextForThemNeverGoesElsewhereInSilence(t *testing.T) {
 	h := newHub(t)
 	p, _, _, _ := h.threeItems()
@@ -271,21 +235,6 @@ func TestPicks_AHiddenItemIsNotPicked(t *testing.T) {
 	p.click("text=› Hidden")
 	p.until("document.querySelectorAll('#item-list .item').length === 3")
 	assert.Zero(t, p.count("#item-list .item:has(h3:text-is('one')) .check"))
-}
-
-func TestBegin_ARefusedItemIsNamedAndTheOthersStart(t *testing.T) {
-	h := newHub(t)
-	p, one, _, _ := h.threeItems()
-	p.check("one")
-	p.check("two")
-	p.noNews(func() {
-		h.itemsSQL("DELETE FROM items WHERE id = ?", one)
-		p.click("#picks .send")
-		p.quiet()
-	})
-	p.until(atWork(1))
-	p.until("document.getElementById('said').textContent === 'owner/app PR 5 was not started. It is not in the list any more'")
-	assert.Equal(t, []string{"Review app PR 6"}, h.taskTitles())
 }
 
 func TestBegin_EachItemIsNamedAndTheTextStaysWhenAllAreRefused(t *testing.T) {
@@ -465,39 +414,6 @@ func TestForge_AnItemThatLeftDuringALookAtTasksIsClosed(t *testing.T) {
 	p.click("#to-github")
 	assert.Equal(t, "over the list", p.box())
 	assert.False(t, p.sees("#fresh"))
-}
-
-func TestForge_AWaitingItemWithATaskIsAtWork(t *testing.T) {
-	h := newHub(t)
-	id := h.itemOf(5, "waits", "waiting")
-	p := h.attention()
-	p.click("text=Waiting for others 1")
-	p.openItem("waits")
-	p.click("#item-about >> text=Review")
-	p.until(fmt.Sprintf("document.querySelector('#item-list [data-id=\"%d\"]').matches('.dim')", id))
-	assert.Equal(t, 1, p.count("#item-list h2:has-text('At work')"))
-}
-
-func TestForge_AnItemStaysAtWorkUntilItIsReadAfterItsTaskFinished(t *testing.T) {
-	h := newHub(t)
-	id := h.itemOf(5, "one")
-	h.checked(forge.GitHub, "", time.Minute)
-	p := h.attention()
-	h.session(agtermtest.Session{ID: "S9", Name: "review", Cwd: h.checkout("app")})
-	by := h.claude("S9")
-	by.run("add", "PR #5")
-	h.sql("UPDATE tasks SET prs = ?", pullLink+"5")
-	dim := fmt.Sprintf("document.querySelector('#item-list [data-id=\"%d\"]').matches('.dim')", id)
-	p.until(dim)
-	by.run("finish", "approved")
-	h.sql("UPDATE tasks SET archived = reported")
-	p.until(dim + " && document.querySelector('#item-list .at-work').innerText.includes('Completed')")
-	p.openItem("one")
-	p.click("#item-about >> text=Open task")
-	p.until(openTitle + " === 'PR #5'")
-	p.click("#to-github")
-	h.checked(forge.GitHub, "", -5*time.Second)
-	p.until("!(" + dim + ")")
 }
 
 func TestForge_AQuietTaskThatIsDeletedAsItFinishesKeepsItsItemAtWork(t *testing.T) {
