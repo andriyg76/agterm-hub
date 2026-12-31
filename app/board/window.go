@@ -180,6 +180,8 @@ type Params struct {
 	ReadFacts func(ctx context.Context, conversations []string, spans []transcript.Span) (transcript.Facts, bool, error)
 	// Account is the name of the command that uses a config folder of Claude Code, "" for none
 	Account func(folder string) string
+	// Others gives the other windows of the same agterm that have a hub
+	Others func() []*Window
 	// Finder shows a file there, and opens and runs nothing of it
 	Finder         func(ctx context.Context, path string) error
 	AgtermSettings string // the file with agterm's own settings
@@ -202,8 +204,8 @@ type Window struct {
 
 	untold map[int64]bool // the results whose facts could not be read, for TellFacts alone
 
-	// busy is held for a round, and by every request that changes what a round goes by. What stands below it is only used
-	// with it.
+	// busy is held for a round, and by every request that changes what a round goes by, but for a task that another window
+	// gives this one. What stands below it is only used with it.
 	busy sync.Mutex
 	rows []*Row
 	// when the reviews of a session's left pane, and those of both panes of a finished one, were first seen gone. It is
