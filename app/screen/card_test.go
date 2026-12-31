@@ -42,7 +42,7 @@ func TestAgent_Card(t *testing.T) {
 		{"a command a hook asks about", Claude, hooked, allowAsk, sent},
 		{"the settings on the last row", Claude, replaced(t, hooked, "\n │ [settings]", " [settings]"), allowAsk, sent},
 		{"a wrapped command", Claude, wrapped, allowAsk, []CardPart{said, {"command", commandHead, longLine}}},
-		{"a command that looks like a prompt", Fable, screens.Get("lookalike"), allowAsk, []CardPart{
+		{"a command that looks like a prompt", Claude, screens.Get("lookalike"), allowAsk, []CardPart{
 			{"text", "", "from the general-purpose agent"}, {"text", "", "Claude says: Create b.txt and write sample text to c.txt"},
 			{"command", commandHead, "touch b.txt; cat > c.txt <<'EOT'\n  indented | row\n" + screens.Dashes(100) +
 				"\n│ - a bar first\n\nDo you want to proceed?\n1. one\n2. two\n" + screens.Rule(100) + "\n Bash command\nEOT"}}},

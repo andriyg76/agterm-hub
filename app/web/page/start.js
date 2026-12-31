@@ -120,7 +120,7 @@
         el('h1', '', document.querySelector('header .mark').cloneNode(true), 'agterm-hub'),
         el('p', '', 'Give work to Claude here. Each task gets a session of its own in this window, and this page shows what it does, asks you what it needs to know and tells how it came out.'),
         ...!plan ? [el('p', 'dim', 'Looking what is on this Mac…')] : plan.error ? [el('p', 'err', plan.error)] : [
-          ...part('Missing', plan.missing, named),
+          ...part('Do this first', plan.missing, named),
           // without what is missing the plan is not all of it
           ...plan.missing.length ? [] : [
             ...part('What setup adds to this Mac', plan.changes, (c) => el('li', '', step(c))),
@@ -130,9 +130,9 @@
           ...part('Recommended', plan.notes, named),
         ],
         failed ? el('p', 'err', failed) : '',
-        el('div', 'below', go, again, el('p', 'dim', blocked && plan && !plan.error ? plan.missing.length ? 'Setup can begin once nothing is missing. This page says first what it adds.' : 'Setup can begin once there is a free key.'
-          : 'Then the hub’s own Claude starts, and this page is gone for some seconds. If Claude asks whether to trust its folder, say yes.')),
-        el('p', 'dim', 'All of it can be taken out again with ', el('code', '', 'agterm-hub setup remove'), '.')));
+        el('div', 'below', go, again, el('p', 'dim', blocked && plan && !plan.error ? plan.missing.length ? 'Once this is done, this page shows what the setup adds to your Mac, and you can start it.' : 'Setup can begin once there is a free key.'
+          : 'Then the hub starts a Claude of its own in this session, and this page goes away for some seconds. If that Claude asks something, answer it, and say yes to trust its folder. The page comes back after that.')),
+        blocked ? '' : el('p', 'dim', 'To undo the setup later, run ', el('code', '', 'agterm-hub setup remove'), '.')));
       over.querySelectorAll('summary').forEach((n) => { n.parentNode.open = open.has(n.textContent); });
       over.scrollTop = top;
       if ($('setup-key') && had !== undefined) $('setup-key').value = had;

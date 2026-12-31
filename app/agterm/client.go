@@ -46,6 +46,24 @@ func (c *Client) Version(ctx context.Context) (string, error) {
 	return res.App.Version, err
 }
 
+// Restoring is what agterm does with its sessions over a restart.
+type Restoring struct {
+	Active     string `json:"active"`     // the mode it runs in
+	Configured string `json:"configured"` // the one of the settings, which counts from the next start
+	Reason     string `json:"unavailableReason"`
+}
+
+// Live is the mode in which the programs of the sessions outlive agterm. Only there it can start one again.
+const Live = "live"
+
+// Restoring reads the restore mode of the running agterm.
+func (c *Client) Restoring(ctx context.Context) (Restoring, error) {
+	res, err := ask[struct {
+		Restore Restoring `json:"restore"`
+	}](ctx, c, request{Cmd: "restore.mode"})
+	return res.Restore, err
+}
+
 type request struct {
 	Cmd    string `json:"cmd"`
 	Target string `json:"target,omitempty"`

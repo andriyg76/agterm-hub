@@ -109,9 +109,6 @@ func (w *Window) agent(s *agterm.Session, slot string) screen.Agent {
 				if name != "" && base == name {
 					return screen.Claude
 				}
-				if name != "" && base == name+"-fable" {
-					return screen.Fable
-				}
 			}
 		}
 	}
@@ -136,8 +133,7 @@ func (w *Window) claude(s *agterm.Session) bool {
 	if s == nil || s.PaneID(left) == "" {
 		return false
 	}
-	agent := w.agent(s, left)
-	return agent == screen.Claude || agent == screen.Fable
+	return w.agent(s, left) == screen.Claude
 }
 
 // owner is the pane the status of a session is of. One that names a pane without an agent stays with that.

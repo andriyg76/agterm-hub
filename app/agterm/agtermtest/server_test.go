@@ -157,6 +157,7 @@ func TestApp_StartsAgain(t *testing.T) {
 	require.ErrorIs(t, err, syscall.ECONNREFUSED)
 	require.NoError(t, app.Listen(app.Socket()))
 	done(t, app, "version", "", `{}`)
+	done(t, app, "restore.mode", "", `{}`)
 	s, there := app.Session(id)
 	assert.True(t, there)
 	assert.Empty(t, s.Left.Mail)

@@ -59,6 +59,6 @@ func TestView_Dialog(t *testing.T) {
 func TestAgent_Waiting(t *testing.T) {
 	screen := view("\n⏺ Running 4 commands\n" + screens.Get("cut"))
 	assert.Equal(t, view(strings.Trim(string(screen), "\n")), Codex.waiting(screen))
-	assert.NotContains(t, Fable.waiting(screen), "1:46")
+	assert.NotContains(t, Claude.waiting(screen), "1:46")
 	assert.NotContains(t, Claude.waiting("⏺ Running\n"+view(screens.Get("edit"))), "Running")
 }

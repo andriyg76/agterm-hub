@@ -15,10 +15,10 @@ import (
 
 const (
 	readyWait = 30 * time.Second
-	trustWait = 10 * time.Minute // the answer is the user's
+	askWait   = 10 * time.Minute // the answer is the user's
 	boxLines  = 40
 	boxColumn = 2 // of the caret in an empty input box
-	trustNote = "Claude asks whether to trust the folder of the hub. Answer it, and the page opens after that"
+	askNote   = "Claude is not ready yet. Answer what it asks, and trust the folder of the hub. The page opens after that"
 )
 
 var (
@@ -32,7 +32,8 @@ type starting struct {
 	command string
 	runs    func(program string) bool // whether a program is Claude Code
 
-	asked    bool // Claude asked whether to trust the folder
+	awaited  bool // the user opened the hub, so its session may come to the front
+	asked    bool // the user was told to answer Claude
 	deadline time.Time
 }
 
@@ -58,7 +59,13 @@ func (w site) ready(ctx context.Context, s starting) error {
 			return err
 		}
 		if !time.Now().Before(s.deadline) {
-			return s.late(node)
+			if s.asked || !s.awaited || !s.runs(program(node.Program(agterm.Left))) {
+				return s.late(node)
+			}
+			// a Claude that never ran asks for more than the folder, such as a login
+			if err := w.ask(ctx, &s); err != nil {
+				return err
+			}
 		}
 		if err := pause(ctx); err != nil {
 			return err
@@ -69,7 +76,7 @@ func (w site) ready(ctx context.Context, s starting) error {
 func (w site) look(ctx context.Context, s *starting, node agterm.Session) (bool, error) {
 	runs := s.runs(program(node.Program(agterm.Left)))
 	if s.asked && !runs {
-		return false, errors.New("the supervisor ended at the question whether to trust the folder of the hub. Open the hub again and answer it with yes")
+		return false, errors.New("the supervisor ended before it was ready. Open the hub again, answer what Claude asks, and trust the folder of the hub")
 	}
 	text, err := w.Text(ctx, agterm.TextRequest{Window: w.window, Session: s.session, Pane: agterm.Left, Lines: boxLines})
 	if err != nil {
@@ -93,16 +100,16 @@ func (w site) look(ctx context.Context, s *starting, node agterm.Session) (bool,
 	return column == boxColumn, nil
 }
 
-// ask brings the question whether to trust the folder in front of the user, once.
+// ask brings a Claude that asks something in front of the user, once.
 func (w site) ask(ctx context.Context, s *starting) error {
 	if s.asked {
 		return nil
 	}
 	if err := w.SelectSession(ctx, w.window, s.session); err != nil {
-		return fmt.Errorf("the supervisor asks in the session %s whether to trust its folder. Answer it there, then open the hub again: %w", hubName, err)
+		return fmt.Errorf("the supervisor asks something in the session %s. Answer it there, then open the hub again: %w", hubName, err)
 	}
-	s.asked, s.deadline = true, time.Now().Add(trustWait)
-	if err := w.OpenHUD(ctx, agterm.HUD{Window: w.window, Session: s.session, Message: hubName, Detail: trustNote}); err != nil {
+	s.asked, s.deadline = true, time.Now().Add(askWait)
+	if err := w.OpenHUD(ctx, agterm.HUD{Window: w.window, Session: s.session, Message: hubName, Detail: askNote}); err != nil {
 		log.Printf("[WARN] say what to answer: %v", err)
 	}
 	return nil
@@ -112,7 +119,7 @@ func (w site) unask(ctx context.Context, session string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupWait)
 	defer cancel()
 	if err := w.CloseHUD(ctx, w.window, session); err != nil {
-		log.Printf("[WARN] take the note about the folder away: %v", err)
+		log.Printf("[WARN] take the note about the question away: %v", err)
 	}
 }
 
@@ -137,8 +144,8 @@ func (s *starting) missing(node agterm.Session, text string) error {
 func (s *starting) late(node agterm.Session) error {
 	switch {
 	case s.asked:
-		return fmt.Errorf("the question whether to trust the folder of the hub was not answered within %.0f minutes. Answer it, then open the hub again",
-			trustWait.Minutes())
+		return fmt.Errorf("the supervisor was not ready within %.0f minutes. Answer what it asks in the session %s, then open the hub again",
+			askWait.Minutes(), hubName)
 	case node.Shell(agterm.Left) != "":
 		return fmt.Errorf("the supervisor did not start with %s. Try that command in a terminal, then open the hub again", s.command)
 	default:

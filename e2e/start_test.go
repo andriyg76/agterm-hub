@@ -164,7 +164,7 @@ func TestStart_WhatIsMissingIsNamedAndLookedAtAgain(t *testing.T) {
 	m.set(func() { m.out = false })
 	p.eval("() => { dispatchEvent(new Event('focus')); }")
 	p.until(canSetUp)
-	assert.NotContains(t, p.text(".setup"), "Missing")
+	assert.NotContains(t, p.text(".setup"), "Do this first")
 }
 
 func TestStart_ATakenKeyIsReplaced(t *testing.T) {

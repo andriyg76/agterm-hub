@@ -15,6 +15,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/umputun/agterm-hub/app/agterm"
+
 	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/setup/mocks"
 )
@@ -54,6 +56,9 @@ type desk struct {
 	now      time.Time
 	failing  string
 	ran      []string
+
+	restoring agterm.Restoring
+	modeless  error
 }
 
 func newDesk(t *testing.T) *desk {
@@ -61,14 +66,14 @@ func newDesk(t *testing.T) *desk {
 	root := t.TempDir()
 	d := &desk{t: t, claudes: map[string]*claudeState{"": {out: "yes"}}, programs: []string{"claude", "agtermctl"},
 		settings: config.Settings{Claude: []string{"claude"}}, conf: filepath.Join(root, "conf"), agterm: "0.50.0",
-		now: time.Unix(1_000_000, 0), keys: map[string]any{}}
+		restoring: agterm.Restoring{Active: agterm.Live, Configured: agterm.Live}, now: time.Unix(1_000_000, 0), keys: map[string]any{}}
 	d.runner = &mocks.RunnerMock{RunFunc: d.fake}
 	app := &mocks.AgtermMock{VersionFunc: func(context.Context) (string, error) {
 		if d.agterm == "" {
 			return "", errors.New("connection refused")
 		}
 		return d.agterm, nil
-	}}
+	}, RestoringFunc: func(context.Context) (agterm.Restoring, error) { return d.restoring, d.modeless }}
 	d.Setup = New(Params{Folder: filepath.Join(root, "state"), Home: filepath.Join(root, "home"),
 		Program: filepath.Join(root, "bin", "agterm-hub"), Runner: d.runner, Agterm: app, Socket: "/tmp/agterm.sock",
 		Settings: func() config.Settings { return d.settings },
@@ -406,8 +411,8 @@ func TestSetup_LookingMakesNoConfigFolder(t *testing.T) {
 	require.NoError(t, os.Remove(own))
 	_, err := d.Plan(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, "not installed", d.check("Plugin in "+own).Found)
-	assert.Equal(t, "Claude Code was never started", d.check("Login in "+own).Found)
+	assert.Equal(t, "not installed", d.check("Plugin for Claude Code").Found)
+	assert.Equal(t, "you are not logged in", d.check(loginCheck).Found)
 	assert.NoDirExists(t, own)
 
 	d.install()

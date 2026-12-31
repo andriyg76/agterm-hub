@@ -352,9 +352,10 @@ func pause(d time.Duration, quit <-chan struct{}) bool {
 
 // commands are all it knows, which is what the hub uses and what a session needs to play its part.
 var commands = map[string]handler{
-	"version":     command((*App).version),
-	"window.list": command((*App).windowList),
-	"tree":        command((*App).tree),
+	"version":      command((*App).version),
+	"restore.mode": command((*App).restoreMode),
+	"window.list":  command((*App).windowList),
+	"tree":         command((*App).tree),
 
 	"window.select":         command((*App).windowSelect),
 	"session.new":           command((*App).sessionNew),

@@ -9,12 +9,19 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/umputun/agterm-hub/app/agterm"
 )
 
 // TriedClaude is the version of Claude Code the hooks were tried with.
 const TriedClaude = "2.1.358"
 
-const loginCheck = "Login in "
+const (
+	loginCheck = "Claude account"
+	bySetup    = "Run `agterm-hub setup`" // how a check begins that setup itself takes care of
+
+	settingsFile = "settings.json"
+)
 
 // State is how a check came out.
 type State string
@@ -34,6 +41,9 @@ type Check struct {
 	Do    string `json:"do"` // what to do about it, empty when all is well
 }
 
+// BySetup tells whether setup itself takes care of it.
+func (c Check) BySetup() bool { return strings.HasPrefix(c.Do, bySetup) }
+
 func ok(name, found string) Check       { return Check{Name: name, State: OK, Found: found} }
 func warn(name, found, do string) Check { return Check{Name: name, State: Warn, Found: found, Do: do} }
 func fail(name, found, do string) Check { return Check{Name: name, State: Fail, Found: found, Do: do} }
@@ -45,6 +55,9 @@ func (s *Setup) Doctor(ctx context.Context) []Check {
 	app, runs := s.checkAgterm(ctx)
 	tool := s.agtermctl()
 	res := []Check{app}
+	if runs {
+		res = append(res, s.checkLive(ctx))
+	}
 	if tool == "" {
 		res = append(res, fail("agtermctl", "not found", "Choose Help ▸ Install Command Line Tool… in agterm."))
 	} else {
@@ -74,11 +87,30 @@ func (s *Setup) checkAgterm(ctx context.Context) (c Check, runs bool) {
 	}
 }
 
+// checkLive looks for the mode without which agterm starts no program again in a pane, so neither a supervisor nor a task.
+func (s *Setup) checkLive(ctx context.Context) Check {
+	const title = "Live sessions in agterm"
+	const again = "restart agterm. That ends what runs in its terminals now. After it, run `agterm-hub open` again."
+	mode, err := s.Agterm.Restoring(ctx)
+	switch {
+	case err != nil:
+		return warn(title, "agterm does not say whether they are on", "In the settings of agterm, under General, “Restore sessions” has to be “Live sessions”.")
+	case mode.Active == agterm.Live:
+		return ok(title, "on")
+	case mode.Configured == agterm.Live && mode.Reason != "":
+		return fail(title, "agterm cannot use them: "+mode.Reason, "The hub does not work without them.")
+	case mode.Configured == agterm.Live:
+		return fail(title, "they begin with the next start of agterm", "To turn them on, "+again)
+	default:
+		return fail(title, "turned off", "Without them the hub cannot start Claude. In the settings of agterm, under General, set “Restore sessions” to “Live sessions”, then "+again)
+	}
+}
+
 func (s *Setup) checkClaude(ctx context.Context, r receipt) []Check {
 	const title = "Claude Code"
 	claude := s.claude()
 	if claude == "" {
-		return []Check{fail(title, "not found", "Install Claude Code, then run `agterm-hub setup`.")}
+		return []Check{fail(title, "not found", "Install Claude Code, then run `agterm-hub setup`. If `claude` is an alias of your shell, the hub does not see it: write `claude = ` and the path of the program into ~/.config/agterm-hub/config.")}
 	}
 	var res []Check
 	out, err := s.run(ctx, Command{Program: claude, Args: []string{"--version"}})
@@ -109,21 +141,28 @@ func (s *Setup) checkClaude(ctx context.Context, r receipt) []Check {
 func (s *Setup) checkConfig(ctx context.Context, claude, config string, r receipt) []Check {
 	dir := s.configPath(config)
 	if config != "" && !isFolder(config) {
-		return []Check{fail("Plugin in "+dir, "the folder is not there", "Correct the setting “claude”, or start Claude Code once with this folder.")}
+		return []Check{fail("Plugin for Claude Code in "+dir, "the folder is not there", "Correct the setting “claude”, or start Claude Code once with this folder.")}
 	}
 	var res []Check
-	title := loginCheck + dir
+	title, login := loginCheck, "Run `claude` in a terminal and log in there."
+	if config != "" {
+		title += " in " + dir
+		login = "Run `" + Command{Program: "claude", ConfigDir: config}.String() + "` in a terminal and log in there."
+	}
 	in, known := s.loggedIn(ctx, claude, config)
 	switch {
 	case !isFolder(dir):
-		res = append(res, fail(title, "Claude Code was never started", "Run `claude` in a terminal and log in there."))
+		res = append(res, fail(title, "you are not logged in", login))
 	case known && in:
-		res = append(res, ok(title, "logged in"))
+		res = append(res, ok(title, "you are logged in"))
 	case known:
-		res = append(res, fail(title, "not logged in", "Start Claude Code with this folder and run /login there."))
+		res = append(res, fail(title, "you are not logged in", login))
 	}
 
-	title = "Plugin in " + dir
+	title = "Plugin for Claude Code"
+	if config != "" {
+		title += " in " + dir
+	}
 	has, err := s.ask(ctx, claude, config)
 	version := s.written()
 	changed, _, broken := s.pluginFiles(&r)
@@ -141,15 +180,23 @@ func (s *Setup) checkConfig(ctx context.Context, claude, config string, r receip
 		res = append(res, ok(title, has.version))
 	}
 
-	title = "agterm’s status hooks in " + dir
-	if s.statusHooks(dir) {
+	title = "Agent status in agterm"
+	if config != "" {
+		title += " for " + dir
+	}
+	status, off := s.hooks(dir)
+	if off {
+		// it silences agterm's hooks too
+		return append(res, fail("Hooks of Claude Code", "turned off", "The hub works through them. Take “disableAllHooks” out of "+filepath.Join(dir, settingsFile)+"."))
+	}
+	if status {
 		return append(res, ok(title, "installed"))
 	}
-	do := "Choose Help ▸ Install Agent Status Hooks… in agterm."
+	do := "With them the hub knows at once when Claude works and when it waits for you. In the menu of agterm, choose Help ▸ Install Agent Status Hooks…"
 	if config != "" {
 		do = "agterm installs them for ~/.claude alone, so copy the hooks with agterm-claude-status.sh from its settings.json into the one here."
 	}
-	return append(res, warn(title, "not installed", do))
+	return append(res, warn(title, "its hooks for Claude Code are not installed", do))
 }
 
 // loggedIn is not known when this Claude Code has no such command, nor without the folder, which the question would make.
@@ -168,16 +215,21 @@ func (s *Setup) loggedIn(ctx context.Context, claude, config string) (in, known 
 	return *status.LoggedIn, true
 }
 
-// statusHooks looks for agterm's own script in the hooks of a settings file, and takes nothing else out of that file.
-func (s *Setup) statusHooks(dir string) bool {
-	data, err := os.ReadFile(filepath.Join(dir, "settings.json")) //nolint:gosec // a config folder of the user's setting
+// hooks tells whether the settings of a config folder have agterm's own script in their hooks, and whether they turn all
+// hooks off. It takes nothing else out of that file.
+func (s *Setup) hooks(dir string) (status, off bool) {
+	data, err := os.ReadFile(filepath.Join(dir, settingsFile)) //nolint:gosec // a config folder of the user's setting
 	if err != nil {
-		return false
+		return false, false
 	}
 	var settings struct {
 		Hooks json.RawMessage `json:"hooks"`
+		Off   bool            `json:"disableAllHooks"`
 	}
-	return json.Unmarshal(data, &settings) == nil && strings.Contains(string(settings.Hooks), "agterm-claude-status.sh")
+	if json.Unmarshal(data, &settings) != nil {
+		return false, false
+	}
+	return strings.Contains(string(settings.Hooks), "agterm-claude-status.sh"), settings.Off
 }
 
 func (s *Setup) checkSkills(r receipt) []Check {

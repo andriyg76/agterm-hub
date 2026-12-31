@@ -6,6 +6,8 @@ package mocks
 import (
 	"context"
 	"sync"
+
+	"github.com/umputun/agterm-hub/app/agterm"
 )
 
 // AgtermMock is a mock implementation of setup.Agterm.
@@ -14,6 +16,9 @@ import (
 //
 //		// make and configure a mocked setup.Agterm
 //		mockedAgterm := &AgtermMock{
+//			RestoringFunc: func(ctx context.Context) (agterm.Restoring, error) {
+//				panic("mock out the Restoring method")
+//			},
 //			VersionFunc: func(ctx context.Context) (string, error) {
 //				panic("mock out the Version method")
 //			},
@@ -24,18 +29,59 @@ import (
 //
 //	}
 type AgtermMock struct {
+	// RestoringFunc mocks the Restoring method.
+	RestoringFunc func(ctx context.Context) (agterm.Restoring, error)
+
 	// VersionFunc mocks the Version method.
 	VersionFunc func(ctx context.Context) (string, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// Restoring holds details about calls to the Restoring method.
+		Restoring []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+		}
 		// Version holds details about calls to the Version method.
 		Version []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 		}
 	}
-	lockVersion sync.RWMutex
+	lockRestoring sync.RWMutex
+	lockVersion   sync.RWMutex
+}
+
+// Restoring calls RestoringFunc.
+func (mock *AgtermMock) Restoring(ctx context.Context) (agterm.Restoring, error) {
+	if mock.RestoringFunc == nil {
+		panic("AgtermMock.RestoringFunc: method is nil but Agterm.Restoring was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+	}{
+		Ctx: ctx,
+	}
+	mock.lockRestoring.Lock()
+	mock.calls.Restoring = append(mock.calls.Restoring, callInfo)
+	mock.lockRestoring.Unlock()
+	return mock.RestoringFunc(ctx)
+}
+
+// RestoringCalls gets all the calls that were made to Restoring.
+// Check the length with:
+//
+//	len(mockedAgterm.RestoringCalls())
+func (mock *AgtermMock) RestoringCalls() []struct {
+	Ctx context.Context
+} {
+	var calls []struct {
+		Ctx context.Context
+	}
+	mock.lockRestoring.RLock()
+	calls = mock.calls.Restoring
+	mock.lockRestoring.RUnlock()
+	return calls
 }
 
 // Version calls VersionFunc.

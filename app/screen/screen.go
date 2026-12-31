@@ -45,15 +45,14 @@ type Pane struct {
 // Agent is what runs in a pane, by the name the page shows for it.
 type Agent string
 
-// The agents whose dialogs can be read. A second Claude can run as Fable, whose dialogs are the same.
+// The agents whose dialogs can be read.
 const (
 	Claude Agent = "Claude"
-	Fable  Agent = "Fable"
 	Codex  Agent = "Codex"
 	Agy    Agent = "agy"
 )
 
-func (a Agent) claude() bool { return a == Claude || a == Fable }
+func (a Agent) claude() bool { return a == Claude }
 
 // TurnState is how far a turn is.
 type TurnState string

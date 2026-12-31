@@ -35,6 +35,8 @@ You need:
 - a Mac with Apple Silicon and macOS 14 or later, as [agterm](https://github.com/umputun/agterm) does, and agterm 0.50.0
   or later
 - [Claude Code](https://claude.com/claude-code), up to date and logged in. Codex and the Antigravity CLI are optional
+- Live sessions in agterm: in Settings ▸ General set “Restore sessions” to “Live sessions”, then restart agterm. The hub
+  starts no Claude without them
 - the status hooks of agterm, in its menu Help ▸ Install Agent Status Hooks…: from them the hub knows whether a session
   is at work or waits
 - `gh` or `glab`, logged in, only for the lists of GitHub and GitLab

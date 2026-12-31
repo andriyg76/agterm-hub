@@ -28,10 +28,7 @@ type Setup interface {
 	Doctor(ctx context.Context) []setup.Check
 }
 
-const (
-	bySetup     = "Run `agterm-hub setup`" // how a check begins that setup itself takes care of
-	serverCheck = "Server"
-)
+const serverCheck = "Server"
 
 var (
 	// what a check says for a terminal
@@ -137,7 +134,7 @@ func planned(ctx context.Context, with Setup, home string) (setupPlan, error) {
 		return setupPlan{}, fmt.Errorf("look what setup would change: %w", err)
 	}
 	for _, c := range checks {
-		if c.State == setup.OK || c.Name == serverCheck || strings.HasPrefix(c.Do, bySetup) {
+		if c.State == setup.OK || c.Name == serverCheck || c.BySetup() {
 			continue
 		}
 		c.Name, c.Found, c.Do = short.Replace(c.Name), short.Replace(c.Found), forPage.Replace(c.Do)

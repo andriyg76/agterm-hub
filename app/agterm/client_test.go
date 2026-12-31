@@ -64,6 +64,7 @@ func TestClient_Requests(t *testing.T) {
 		args   string
 	}{
 		{"version", func(ctx context.Context, c *Client) error { _, err := c.Version(ctx); return err }, "version", "", `{}`},
+		{"restore mode", func(ctx context.Context, c *Client) error { _, err := c.Restoring(ctx); return err }, "restore.mode", "", `{}`},
 		{"windows", func(ctx context.Context, c *Client) error { _, err := c.Windows(ctx); return err }, "window.list", "", `{}`},
 		{"select window", func(ctx context.Context, c *Client) error { return c.SelectWindow(ctx, windowID) },
 			"window.select", windowID, `{}`},
@@ -243,6 +244,13 @@ func TestClient_ReplyWithoutItsNewline(t *testing.T) {
 	version, err := c.Version(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, "0.51.0", version)
+}
+
+func TestClient_RestoringSaysWhyLiveSessionsAreOff(t *testing.T) {
+	c, _ := replying(t, `{"result":{"restore":{"requestedAtLaunch":"live","configured":"live","active":"none","unavailableReason":"the shell is not supported"}},"ok":true}`)
+	mode, err := c.Restoring(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, Restoring{Active: "none", Configured: Live, Reason: "the shell is not supported"}, mode)
 }
 
 func TestClient_AgtermIsGone(t *testing.T) {

@@ -53,6 +53,13 @@ func (p place) setup(ctx context.Context, key string, yes, remove bool, stdin io
 		}
 		_, _ = fmt.Fprintf(stdout, "%s\n    %s\n", c, c.About)
 	}
+	if !remove {
+		for _, c := range s.Doctor(ctx) {
+			if c.State == setup.Fail && !c.BySetup() {
+				_, _ = fmt.Fprintf(stdout, "still missing: %s: %s\n    %s\n", c.Name, c.Found, c.Do)
+			}
+		}
+	}
 	if changes == 0 {
 		return "There is nothing to change.", nil
 	}

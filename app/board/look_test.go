@@ -177,7 +177,6 @@ func TestWindow_AnAgentIsKnownByItsProgram(t *testing.T) {
 			{"Claude Code", []string{"/usr/local/bin/claude", "--resume", "x"}, screen.Claude},
 			{"a launcher from the settings", []string{"/bin/sh", "/usr/local/bin/work-claude"}, screen.Claude},
 			{"the one of the supervisor", []string{"boss"}, screen.Claude},
-			{"its other model", []string{"/bin/sh", "/usr/local/bin/work-claude-fable"}, screen.Fable},
 			{"a script line", []string{"/bin/sh", "-c", "env A=1 exec work-claude --resume x"}, screen.Claude},
 			{"a quoted one", []string{"/bin/sh", "-c", `"claude" -p`}, screen.Claude},
 			{"a line that only names it", []string{"/bin/sh", "-c", "cat claude"}, ""},

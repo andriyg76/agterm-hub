@@ -126,7 +126,7 @@ func TestSite_AttachedGivesUpAfterTenSeconds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, w := still(agterm.Session{ID: "S", Surfaces: []agterm.Surface{{Kind: agterm.Left, PaneID: "P"}}})
 		began := time.Now()
-		require.EqualError(t, w.attached(t.Context(), "S"), "the companion's left pane did not attach")
+		require.EqualError(t, w.attached(t.Context(), "S"), "the terminal of the session did not attach. The hub needs Live sessions in agterm, and `agterm-hub doctor` says whether they are on")
 		assert.Equal(t, paneWait, time.Since(began))
 		assert.LessOrEqual(t, len(m.TreeCalls()), 51)
 	})

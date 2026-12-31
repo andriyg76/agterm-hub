@@ -152,7 +152,7 @@ func (w site) until(ctx context.Context, id string, wanted func(agterm.Session) 
 func (w site) attached(ctx context.Context, id string) error {
 	_, ok, err := w.until(ctx, id, leads)
 	if err == nil && !ok {
-		err = errors.New("the companion's left pane did not attach")
+		err = errors.New("the terminal of the session did not attach. The hub needs Live sessions in agterm, and `agterm-hub doctor` says whether they are on")
 	}
 	return err
 }

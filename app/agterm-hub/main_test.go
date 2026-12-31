@@ -167,6 +167,17 @@ func TestRun_ExportsWhatIsBuiltIn(t *testing.T) {
 	assert.FileExists(t, filepath.Join(to, "texts", "report.md"))
 }
 
+func TestRun_SetupNamesWhatItCannotDoItself(t *testing.T) {
+	clean(t)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	t.Setenv("AGT_SOCKET", agtermtest.Start(t).Socket())
+	code, out, failed := do(t, "n\n", "setup")
+	require.Zero(t, code, failed)
+	assert.Contains(t, out, "still missing: Claude Code: not found\n    Install Claude Code")
+	assert.NotContains(t, out, "still missing: agterm")
+	assert.Contains(t, out, "There is nothing to change.")
+}
+
 func TestRun_TheKeyStartsAServerThatOutlivesIt(t *testing.T) {
 	state := clean(t)
 	app := agtermtest.Start(t, func(a *agtermtest.App) {

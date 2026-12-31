@@ -173,12 +173,12 @@ func TestDriver_KeysKeepTheWordsOfAQuestion(t *testing.T) {
 		assert.Nil(t, got.Card)
 	})
 	inBubble(t, "from the other pane", func(t *testing.T, f *fake) {
-		look := otherLook(screen.Fable)
+		look := otherLook(screen.Claude)
 		f.asks("q", size)
 		f.turn.Context, f.turn.Log = "One thing is open.", look.Log
 		f.shows(screens.Get("size"), 2)
 		got := f.keys(t, look)
-		assert.Equal(t, []string{"Fable", size.Text, "", "One thing is open.", ""}, asked(got))
+		assert.Equal(t, []string{"Claude", size.Text, "", "One thing is open.", ""}, asked(got))
 		assert.True(t, got.Stays)
 		f.turn.AskID = "q2"
 		assert.NotEqual(t, got.Key, f.keys(t, look).Key)

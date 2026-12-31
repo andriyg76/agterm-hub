@@ -133,7 +133,7 @@ func (c *Center) replace(ctx context.Context, node agterm.Session) error {
 	c.mu.Lock()
 	c.oldRules = ""
 	c.mu.Unlock()
-	return c.w.ready(ctx, starting{session: c.hub.Session, command: with.Command, runs: own.isClaude})
+	return c.w.ready(ctx, starting{session: c.hub.Session, command: with.Command, runs: own.isClaude, awaited: c.showing.Load()})
 }
 
 // keep lets the page open over a supervisor that could not be replaced and still runs. It tells the user once for each

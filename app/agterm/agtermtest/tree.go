@@ -15,6 +15,10 @@ func (a *App) version(_ *call, _ noArgs) (out, error) {
 	return out{"app": appInfo()}, nil
 }
 
+func (a *App) restoreMode(_ *call, _ noArgs) (out, error) {
+	return out{"restore": out{"active": "live", "configured": "live", "requestedAtLaunch": "live", "restartRequired": false}}, nil
+}
+
 func appInfo() out { return out{"version": "0.50.0", "commit": "abababa"} }
 
 func (a *App) windowList(_ *call, _ noArgs) (out, error) {

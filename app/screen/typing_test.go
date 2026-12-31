@@ -27,7 +27,7 @@ func TestDriver_Typing(t *testing.T) {
 		{"no box", screen.Codex, "", 2, false},
 		{"a text", screen.Claude, folded + "yes\n───────────\n", 5, true},
 		{"a space", screen.Claude, folded + " \n───────────\n  ? for shortcuts\n", 3, false},
-		{"spaces that are not drawn", screen.Fable, folded + "\n───────────\n", 5, false},
+		{"spaces that are not drawn", screen.Claude, folded + "\n───────────\n", 5, false},
 		{"spaces over two rows", screen.Claude, folded + "\n  \n───────────\n", 4, false},
 		{"spaces before a text", screen.Claude, folded + "  a\n───────────\n", 4, true},
 		{"spaces before a folded paste", screen.Claude, folded + "  [Pasted text #2 +3 lines]\n───────────\n", 4, true},

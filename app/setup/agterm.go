@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/umputun/agterm-hub/app/agterm"
 )
 
 //go:generate moq -out mocks/agterm.go -pkg mocks -skip-ensure -fmt goimports . Agterm
@@ -23,6 +25,7 @@ const (
 // Agterm is the running agterm.
 type Agterm interface {
 	Version(ctx context.Context) (string, error)
+	Restoring(ctx context.Context) (agterm.Restoring, error)
 }
 
 var versionNumbers = regexp.MustCompile(`(\d+)(?:\.(\d+))?(?:\.(\d+))?`)
