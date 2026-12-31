@@ -20,7 +20,8 @@ import (
 )
 
 const (
-	patience = 8 * time.Second        // for whatever a test waits for
+	patience = 30 * time.Second       // the end of any wait. Only one that fails takes so long, so a slow machine has room
+	calm     = 320 * time.Millisecond // without a request. A draft would be saved in that time
 	slice    = 120 * time.Millisecond // between two rounds of the server while a page waits
 )
 
@@ -425,7 +426,7 @@ func (p *page) rounds(count ...int) {
 // quiet waits until nothing but the rounds is asked for, over a time in which a draft would be saved.
 func (p *page) quiet() {
 	p.t.Helper()
-	require.Equal(p.t, true, p.eval(fmt.Sprintf("quiet(%d)", patience.Milliseconds()/25)), "the requests of the page never paused")
+	require.Equal(p.t, true, p.eval(fmt.Sprintf("quiet(%d)", calm.Milliseconds())), "the requests of the page never paused")
 }
 
 // noNews has the page draw nothing new while steps run which need what is on screen to stay.

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/umputun/agterm-hub/app/agterm/agtermtest"
 	"github.com/umputun/agterm-hub/app/forge"
@@ -182,8 +181,11 @@ func TestDay_EachPressOnBarsThatOverlapOpensTheNextTask(t *testing.T) {
 						p.waitFor(".hours .runs i")
 					}
 				}
-				require.NoError(t, p.Locator(".hours .runs i:last-child").Hover())
-				p.until("document.querySelector('.hours .runs i:last-child').title.split('\\n').length === 3")
+				// regression: a chart drawn again after one move of the pointer had the short tooltip for good
+				p.untilHere("the tooltip names all three", func() bool {
+					_ = p.Locator(".hours .runs i:last-child").Hover()
+					return p.is("document.querySelector('.hours .runs i:last-child').title.split('\\n').length === 3")
+				})
 				slices.Sort(opened)
 				assert.Equal(t, []string{"", "Task 0", "Task 1", "Task 2"}, opened)
 			})

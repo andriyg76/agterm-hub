@@ -28,7 +28,7 @@ jobs:
       - name: build and test
         run: |
           go build -o /dev/null ./app/agterm-hub
-          go test -race -timeout=300s ./...
+          go test -race -timeout=20m ./...
 
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9

@@ -174,7 +174,7 @@ func TestRun_SetupNamesWhatItCannotDoItself(t *testing.T) {
 	code, out, failed := do(t, "n\n", "setup")
 	require.Zero(t, code, failed)
 	assert.Contains(t, out, "still missing: Claude Code: not found\n    Install Claude Code")
-	assert.NotContains(t, out, "still missing: agterm")
+	assert.NotContains(t, out, "still missing: agterm:")
 	assert.Contains(t, out, "There is nothing to change.")
 }
 
