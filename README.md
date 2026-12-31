@@ -32,8 +32,11 @@ session, which reads what was said and decided before.
 
 You need:
 
-- macOS with [agterm](https://github.com/umputun/agterm) 0.50.0 or later
-- [Claude Code](https://claude.com/claude-code), logged in. Codex and the Antigravity CLI are optional
+- a Mac with Apple Silicon and macOS 14 or later, as [agterm](https://github.com/umputun/agterm) does, and agterm 0.50.0
+  or later
+- [Claude Code](https://claude.com/claude-code), up to date and logged in. Codex and the Antigravity CLI are optional
+- the status hooks of agterm, in its menu Help ▸ Install Agent Status Hooks…: from them the hub knows whether a session
+  is at work or waits
 - `gh` or `glab`, logged in, only for the lists of GitHub and GitLab
 
 ```sh
@@ -50,7 +53,9 @@ After that ⌘⇧H in agterm opens the hub. Another key is `agterm-hub setup --k
 work, `agterm-hub doctor` checks all that the hub needs and says what to do.
 
 Without Homebrew, take the binary from the [releases](https://github.com/umputun/agterm-hub/releases) or build it with
-`make build`, and put it into a folder of your `PATH` before you run `open`.
+`make build`, and put it into a folder of your `PATH` before you run `open`. The binary has no Apple signature, so macOS
+stops one that a browser downloaded. `xattr -d com.apple.quarantine agterm-hub` lets it run, and the cask of Homebrew
+does the same.
 
 ## The way of a task
 
@@ -234,8 +239,9 @@ session of Claude Code is enough: the agent finds the setting, changes it and ch
 
 - **Cost.** The supervisor, each task and each chat run on your Claude subscription, and so do the summaries and the
   judge of the lists. The supervisor adds little: in daily use it takes less than 3% of all tokens.
-- **Approvals.** The hub adds none and takes none away. The agents ask before what your own rules and settings make them
-  ask for, and you answer, or autopilot does where you switched it on.
+- **Approvals.** The agents ask before what your own rules and settings make them ask for, and you answer, or autopilot
+  does where you switched it on. The hub allows two things by itself: a session runs the commands of `agterm-hub` that
+  report to the page, and the supervisor reads and searches files, both without asking you.
 - **What leaves your Mac.** There is no service behind the hub that gets your data. Your agents send what they always
   send. Beside them the hub starts Claude by itself for two things: to judge the threads of the lists, and to sum up
   reviews and long commands. `judge = rules` and `summaries = false` switch these off. With `gh` and `glab` it checks that

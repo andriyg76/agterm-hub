@@ -110,7 +110,8 @@ A script calls it once its session is open and recorded:
 - `--from` names the script: lowercase letters, digits and dashes. Such a task stays off the page until it first needs
   the user, and leaves no record when it never did, unless the user has set its name in the setting `shown-sources`:
   those show at once and are kept when done. Without `--from` the task shows at once.
-- `--handoff` instead of `--from` is for a companion a handoff opened: the page closes it after its result.
+- `--handoff` instead of `--from` is for a companion made just now for this work alone: the page closes it after its
+  result.
 - agterm-hub itself tells the session how to finish, and only that with `--from`, so the script's prompt does not
   change.
 - The name holds the kind and number only, never a title or text somebody else wrote.

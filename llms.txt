@@ -6,7 +6,7 @@ One program for one user on macOS: it is the server of the page, and with other 
 
 ## Install
 
-Needs macOS, agterm 0.50.0 or later and Claude Code, logged in. `gh` and `glab` are only for the lists of GitHub and GitLab. In a terminal of agterm:
+Needs a Mac with Apple Silicon, macOS 14 or later, agterm 0.50.0 or later with its status hooks installed, and Claude Code, logged in. `gh` and `glab` are only for the lists of GitHub and GitLab. In a terminal of agterm:
 
 ```sh
 brew install umputun/apps/agterm-hub
