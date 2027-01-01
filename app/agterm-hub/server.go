@@ -9,12 +9,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	log "github.com/go-pkgz/lgr"
 
 	"github.com/umputun/agterm-hub/app/hub"
+	"github.com/umputun/agterm-hub/app/proc"
 )
 
 const (
@@ -114,7 +114,7 @@ func (p place) start() error {
 	defer out.Close()
 	server := exec.Command(p.program, "server") //nolint:gosec,noctx // this program, which goes on after this process
 	server.Stdout, server.Stderr, server.Dir = out, out, p.state
-	server.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	proc.Detach(server)
 	server.Env = ofNoSession(os.Environ())
 	if err = server.Start(); err != nil {
 		return fmt.Errorf("start the server: %w", err)
@@ -142,8 +142,7 @@ func loginPath(ctx context.Context, shell string) string {
 	defer cancel()
 	// fish joins its list with colons only for a program such as printenv
 	run := exec.CommandContext(ctx, shell, "-l", "-i", "-c", "echo; echo "+pathMark+"; /usr/bin/printenv PATH") //nolint:gosec // the shell of the user
-	run.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	run.Cancel = func() error { return syscall.Kill(-run.Process.Pid, syscall.SIGKILL) }
+	proc.Session(run)
 	run.WaitDelay = time.Second
 	out, err := run.Output()
 	if err != nil {

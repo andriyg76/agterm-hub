@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/umputun/agterm-hub/app/agterm"
@@ -327,9 +326,9 @@ func (s *Setup) checkFolder() Check {
 		return ok(title, "not there yet, the first start makes it")
 	case err != nil || !info.IsDir():
 		return fail(title, s.Folder+" is no folder that can be read", "Move what is there out of the way.")
-	case syscall.Access(s.Folder, 2|1) != nil:
+	case !writable(s.Folder):
 		return fail(title, s.Folder+" cannot be written", "Run `chmod u+rwx "+quote(s.Folder)+"`.")
-	case info.Mode().Perm()&0o077 != 0:
+	case shared(info):
 		return warn(title, s.Folder+" is open to other users of this Mac", "Run `chmod 700 "+quote(s.Folder)+"`.")
 	default:
 		return ok(title, s.Folder)

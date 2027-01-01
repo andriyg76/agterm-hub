@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -177,14 +176,13 @@ func TestImages_KeepLooksIntoFewFolders(t *testing.T) {
 
 func TestImages_KeepLeavesOutWhatIsNoPicture(t *testing.T) {
 	im, root := newImages(t)
-	require.NoError(t, syscall.Mkfifo(filepath.Join(root, "pipe.png"), 0o600))
 	require.NoError(t, os.Mkdir(filepath.Join(root, "folder.png"), 0o700))
 	picture(t, root, "page.png", "<html>")
 	large := picture(t, root, "large.png", png)
 	require.NoError(t, os.Truncate(large, sizeMax+1))
 	later := picture(t, root, "later.png", png)
 	require.NoError(t, os.Chtimes(later, time.Time{}, time.Now().Add(time.Minute)))
-	for _, name := range []string{"pipe", "folder", "page", "large", "later", "gone", "a\x00b"} {
+	for _, name := range append(special(t, root), "folder", "page", "large", "later", "gone", "a\x00b") {
 		im.Keep(named(1, root+"/"+name+".png"), "")
 		assert.Empty(t, im.Copies(1), name)
 	}

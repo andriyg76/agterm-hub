@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	log "github.com/go-pkgz/lgr"
@@ -21,6 +20,7 @@ import (
 	"github.com/umputun/agterm-hub/app/board"
 	"github.com/umputun/agterm-hub/app/config"
 	"github.com/umputun/agterm-hub/app/forge"
+	"github.com/umputun/agterm-hub/app/proc"
 	"github.com/umputun/agterm-hub/app/screen"
 	"github.com/umputun/agterm-hub/app/store"
 	"github.com/umputun/agterm-hub/app/summary"
@@ -126,8 +126,7 @@ func (s *Server) delivered(m store.Message) {
 			run.Env = append(run.Env, "AGTERM_HUB_TASK="+strconv.FormatInt(*m.Task, 10))
 		}
 		// what it starts ends with it
-		run.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		run.Cancel = func() error { return syscall.Kill(-run.Process.Pid, syscall.SIGKILL) }
+		proc.Group(run)
 		run.WaitDelay = time.Second
 		if err := run.Run(); err != nil {
 			log.Printf("[WARN] delivered-command: %v", err)

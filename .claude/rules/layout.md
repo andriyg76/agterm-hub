@@ -20,6 +20,7 @@ One program. It is the server, and with other arguments the command that session
 | `app/hooks` | what the hooks of the sessions report, mail to a session, questions held for the page, reviews stopped beside a question |
 | `app/sessions` | opens, pauses and closes sessions, the supervisor, the page in agterm |
 | `app/images` | pasted and copied pictures |
+| `app/proc` | starts programs so that what they start ends with them, on Unix and on Windows |
 | `app/ctl` | the Unix socket the commands and the hooks use |
 | `app/updates` | looks for a newer release and installs it with Homebrew |
 | `app/hub` | the running server that holds all windows and puts the other packages together |
