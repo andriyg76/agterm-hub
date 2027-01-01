@@ -12,21 +12,9 @@ import (
 	"github.com/umputun/agterm-hub/app/store"
 )
 
-const (
-	projectFolders = "project-folders"
-	// osascript is no app, so its dialog would open behind the others
-	toFront = `tell me to activate`
-	choose  = `POSIX path of (choose folder with prompt "Pick a git project, or a folder that has some in it.")`
-	// closed is the error of AppleScript for a dialog that was canceled, in every language
-	closed = "(-128)"
-)
+const projectFolders = "project-folders"
 
-// PickFolder has the user pick a folder in the Mac's own dialog, "" when it was canceled. The dialog closes with the
-// context.
-func PickFolder(ctx context.Context) (string, error) {
-	return picked(exec.CommandContext(ctx, "/usr/bin/osascript", "-e", toFront, "-e", choose))
-}
-
+// picked is the folder a dialog printed, "" when it was canceled.
 func picked(dialog *exec.Cmd) (string, error) {
 	out, err := dialog.Output()
 	if failed, ok := errors.AsType[*exec.ExitError](err); ok && bytes.Contains(failed.Stderr, []byte(closed)) {
