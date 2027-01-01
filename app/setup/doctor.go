@@ -228,7 +228,9 @@ func (s *Setup) hooks(dir string) (status, off bool) {
 	if json.Unmarshal(data, &settings) != nil {
 		return false, false
 	}
-	return strings.Contains(string(settings.Hooks), "agterm-claude-status.sh"), settings.Off
+	// agterm-win's script is a .ps1
+	return strings.Contains(string(settings.Hooks), "agterm-claude-status.sh") || strings.Contains(string(settings.Hooks), "agterm-claude-status.ps1"),
+		settings.Off
 }
 
 func (s *Setup) checkSkills(r receipt) []Check {

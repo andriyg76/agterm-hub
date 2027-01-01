@@ -17,6 +17,7 @@ import (
 
 	"github.com/umputun/agterm-hub/app/agterm"
 	"github.com/umputun/agterm-hub/app/config"
+	"github.com/umputun/agterm-hub/app/proc"
 	"github.com/umputun/agterm-hub/app/store"
 )
 
@@ -208,8 +209,8 @@ func (g gate) leave() { <-g }
 
 // shell runs a command line of the settings and gives what it prints.
 func shell(ctx context.Context, command string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command) //nolint:gosec // the user's own setting
-	cmd.WaitDelay = time.Second                               // a child of it can hold its output open
+	cmd := proc.Shell(ctx, command)
+	cmd.WaitDelay = time.Second // a child of it can hold its output open
 	res, err := cmd.Output()
 	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
 		said := strings.Split(strings.TrimSpace(string(exit.Stderr)), "\n")

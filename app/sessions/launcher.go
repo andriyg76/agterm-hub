@@ -3,6 +3,7 @@ package sessions
 import (
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -111,10 +112,14 @@ func nameOf(line string) string {
 	return ""
 }
 
-// quoted makes one word of a text for a shell.
+// quoted makes one word of a text for a shell. agterm-win types the line into PowerShell, Git Bash or cmd, which all
+// take a double-quoted word without quotes of its own in it.
 func quoted(text string) string {
 	if plain.MatchString(text) {
 		return text
+	}
+	if runtime.GOOS == "windows" {
+		return `"` + strings.ReplaceAll(text, `"`, "") + `"`
 	}
 	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }

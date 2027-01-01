@@ -112,10 +112,10 @@ func placeFrom(env func(string) string) (place, error) {
 		p.config = filepath.Join(home, ".config", "agterm-hub")
 	}
 	if p.state == "" {
-		p.state = filepath.Join(home, "Library", "Application Support", "agterm-hub")
+		p.state = stateOf(home, env)
 	}
 	if p.socket == "" {
-		p.socket = filepath.Join(home, "Library", "Application Support", "agterm", "agterm.sock")
+		p.socket = agtermSocket(home, env)
 	}
 	return p, nil
 }

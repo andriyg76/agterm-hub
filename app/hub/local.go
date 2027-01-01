@@ -30,9 +30,8 @@ import (
 )
 
 const (
-	agtermSettings = "Library/Application Support/agterm/settings.json" // in the home folder
-	deliveredTime  = 30 * time.Second
-	zoneEvery      = time.Minute
+	deliveredTime = 30 * time.Second
+	zoneEvery     = time.Minute
 )
 
 // labels tell the mail of the hub from what the user typed in a session.
@@ -120,7 +119,7 @@ func (s *Server) delivered(m store.Message) {
 		defer s.telling.Add(-1)
 		ctx, cancel := context.WithTimeout(s.life, deliveredTime)
 		defer cancel()
-		run := exec.CommandContext(ctx, "/bin/sh", "-c", command) //nolint:gosec // it is a setting of the user
+		run := proc.Shell(ctx, command)
 		run.Env = append(os.Environ(), "AGTERM_HUB_SESSION="+m.Session, "AGTERM_HUB_PANE="+m.Pane, "AGTERM_HUB_CONVERSATION="+m.Conversation)
 		if m.Task != nil {
 			run.Env = append(run.Env, "AGTERM_HUB_TASK="+strconv.FormatInt(*m.Task, 10))

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -80,11 +81,20 @@ func (s *Setup) keyLine(key string) string {
 	if key != "" {
 		key += " "
 	}
-	return fmt.Sprintf("command %q %s--error-hud %s open %s", name, key, quote(s.Program), marker)
+	return fmt.Sprintf("command %q %s--error-hud %s open %s", name, key, lineQuote(s.Program), marker)
 }
 
 func (s *Setup) startLine() string {
-	return "on app.launched " + quote(s.Program) + " restore " + marker
+	return "on app.launched " + lineQuote(s.Program) + " restore " + marker
+}
+
+// lineQuote quotes a path for a line of keymap.conf or hooks.conf, which agterm-win runs under cmd.exe: it takes double
+// quotes only, and no path has one.
+func lineQuote(path string) string {
+	if runtime.GOOS == "windows" && !plain.MatchString(path) {
+		return `"` + path + `"`
+	}
+	return quote(path)
 }
 
 // confPath is where agterm keeps a file when nobody set another folder.

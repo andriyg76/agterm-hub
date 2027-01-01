@@ -58,8 +58,7 @@ func (e Exec) Run(ctx context.Context, cmd Command) ([]byte, error) {
 		defer func() { _ = os.RemoveAll(dir) }()
 		cmd.Dir = dir
 	}
-	// the command is a line for a shell, with quotes and variables. What follows it is never read by the shell
-	cmd.Args = append([]string{"/bin/sh", "-c", cmd.Model.Line + ` "$@"`, "sh"}, cmd.Args...)
+	cmd.Args = withLine(cmd.Model.Line, cmd.Args)
 	home, _ := os.UserHomeDir()
 	return e.run(ctx, cmd, ownAccount(os.Environ(), cmd.Model.Folder, home))
 }

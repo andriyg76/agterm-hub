@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -25,7 +26,6 @@ const (
 	pathMark  = "AGTERM-HUB-PATH"
 	// settled says that the PATH is that of the user already: a shell can take longer than a report waits for a server
 	settled = "AGTERM_HUB_PATH_SETTLED"
-	usual   = "/opt/homebrew/bin:/usr/local/bin" // for a shell that does not say its own
 )
 
 func (p place) serve(ctx context.Context) error {
@@ -40,7 +40,8 @@ func (p place) serve(ctx context.Context) error {
 		return err //nolint:wrapcheck // for the user
 	}
 	defer lock.Release()
-	if os.Getenv(settled) == "" {
+	// a Windows program has the user's PATH already and no login shell to ask
+	if os.Getenv(settled) == "" && runtime.GOOS != "windows" {
 		_ = os.Setenv("PATH", joined(loginPath(ctx, os.Getenv("SHELL")), os.Getenv("PATH"), usual, filepath.Join(p.home, ".local", "bin")))
 	}
 	_ = os.Unsetenv(settled)

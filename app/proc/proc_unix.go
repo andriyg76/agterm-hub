@@ -3,9 +3,15 @@
 package proc
 
 import (
+	"context"
 	"os/exec"
 	"syscall"
 )
+
+// Shell runs a command line of the user's settings.
+func Shell(ctx context.Context, line string) *exec.Cmd {
+	return exec.CommandContext(ctx, "/bin/sh", "-c", line) //nolint:gosec // the user's own setting
+}
 
 // Group starts run as a process group of its own, and its cancel ends the whole group: a script can have started
 // others, which end with it only as one group. run is made by exec.CommandContext.

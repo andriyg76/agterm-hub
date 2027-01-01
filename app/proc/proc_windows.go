@@ -16,11 +16,31 @@ import (
 // killTime bounds taskkill: the caller's WaitDelay starts only after cancel returns.
 const killTime = 5 * time.Second
 
+// Shell runs a command line of the user's settings under cmd.exe, as agterm-win runs the lines of its hooks: /d skips
+// AutoRun, and /s with the outer quotes hands the line over as it is.
+func Shell(ctx context.Context, line string) *exec.Cmd {
+	shell := os.Getenv("ComSpec")
+	if shell == "" {
+		shell = filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
+	}
+	run := exec.CommandContext(ctx, shell)
+	run.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + shell + `" /d /s /c "` + line + `"`}
+	return run
+}
+
 // Group starts run as a process group of its own, and its cancel ends run with all it started. run is made by
 // exec.CommandContext.
 func Group(run *exec.Cmd) {
-	run.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
+	attrs(run).CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP
 	run.Cancel = func() error { return killTree(run) }
+}
+
+// attrs keeps a command line that Shell set.
+func attrs(run *exec.Cmd) *syscall.SysProcAttr {
+	if run.SysProcAttr == nil {
+		run.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	return run.SysProcAttr
 }
 
 // Session is Group without the console of this process.
@@ -31,7 +51,7 @@ func Session(run *exec.Cmd) {
 
 // Detach starts run without the console of this process, so that it outlives it.
 func Detach(run *exec.Cmd) {
-	run.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS}
+	attrs(run).CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS
 }
 
 // killTree ends run and its descendants, which Windows knows by their parent only. The handle exec holds on run
