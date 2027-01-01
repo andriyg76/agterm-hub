@@ -85,8 +85,9 @@ func TestSetup_PluginVersionAlwaysRises(t *testing.T) {
 
 func TestSetup_HookIsSilentWithoutTheProgramAndKeepsItsCode(t *testing.T) {
 	d := newDesk(t)
+	line, _ := hookCommand(d.Program, "wait")
 	run := func() ([]byte, error) {
-		return Programs{}.Run(t.Context(), "", "/bin/sh", []string{"-c", d.hook("wait")})
+		return Programs{}.Run(t.Context(), "", "/bin/sh", []string{"-c", line})
 	}
 	out, err := run()
 	require.NoError(t, err)

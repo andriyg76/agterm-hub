@@ -53,19 +53,26 @@ func (s *Setup) fill(file, version string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("copy the built-in files: %w", err)
 	}
-	t.Funcs(template.FuncMap{"hook": func(hook string) (string, error) { return asJSON(s.hook(hook)) }})
+	t.Funcs(template.FuncMap{"hook": s.hookFields})
 	var buf bytes.Buffer
-	if err := t.ExecuteTemplate(&buf, file, struct{ Hub, Version string }{quote(s.Program), version}); err != nil {
+	if err := t.ExecuteTemplate(&buf, file, struct{ Hub, Version string }{programWord(s.Program), version}); err != nil {
 		return "", fmt.Errorf("fill %s: %w", file, err)
 	}
 	return buf.String(), nil
 }
 
-// hook is the shell line of a hook. It stays silent in every Claude session once the program was deleted without its
-// setup being removed, and leaves no shell beside a hook that waits for days.
-func (s *Setup) hook(hook string) string {
-	hub := quote(s.Program)
-	return "[ -x " + hub + " ] || exit 0; exec " + hub + " hook " + hook
+// hookFields are the fields of a hook in hooks.json that start the program.
+func (s *Setup) hookFields(hook string) (string, error) {
+	command, args := hookCommand(s.Program, hook)
+	res, err := asJSON(command)
+	if err != nil || len(args) == 0 {
+		return `"command": ` + res, err
+	}
+	list, err := json.Marshal(args)
+	if err != nil {
+		return "", fmt.Errorf("encode the arguments of a hook: %w", err)
+	}
+	return `"command": ` + res + `, "args": ` + string(list), nil
 }
 
 func (s *Setup) pluginFolder() string { return filepath.Join(s.Folder, "plugin") }
