@@ -161,8 +161,8 @@ func (c *Center) clear(ctx context.Context, node agterm.Session) error {
 func (c *Center) uncover(ctx context.Context, tree agterm.Tree, node agterm.Session) error {
 	switch {
 	case slices.ContainsFunc(node.Pages, c.own):
-		if slices.Contains(node.HiddenOverlays, agterm.Left) {
-			return c.unhide(ctx, agterm.Left)
+		if slices.Contains(node.HiddenOverlays, pagePane.hidden) {
+			return c.unhide(ctx, pagePane.pane)
 		}
 	case tree.ReviewOver(node.ID) != "":
 		// it goes home by itself, and the page has to come then
@@ -187,7 +187,7 @@ func (c *Center) unhide(ctx context.Context, pane string) error {
 }
 
 func (c *Center) openPage(ctx context.Context) error {
-	_, err := c.w.OpenOverlay(ctx, agterm.Overlay{Window: c.w.window, Session: c.hub.Session, Pane: agterm.Left, URL: c.url,
+	_, err := c.w.OpenOverlay(ctx, agterm.Overlay{Window: c.w.window, Session: c.hub.Session, Pane: pagePane.pane, URL: c.url,
 		Chromeless: true, JavaScript: true, CtrlTab: true})
 	if err != nil {
 		return fmt.Errorf("open the page: %w", err)

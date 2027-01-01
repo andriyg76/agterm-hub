@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	log "github.com/go-pkgz/lgr"
 
@@ -150,7 +151,8 @@ func (s *Server) show(ctx context.Context, id, socket, pressed string) error {
 		}
 		defer s.running.Go(func() { s.run(w) })
 	}
-	if err = client.SelectSession(ctx, id, w.hub.Session); err != nil {
+	// agterm-server has no window of its own to select in: its clients show what they like
+	if err = client.SelectSession(ctx, id, w.hub.Session); err != nil && !strings.Contains(err.Error(), "not available on agterm-server") {
 		return fmt.Errorf("select the hub: %w", err)
 	}
 	w.Show(w.life)
