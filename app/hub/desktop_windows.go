@@ -10,14 +10,17 @@ import (
 )
 
 const (
-	// the dialog of Windows Forms over a form of its own that stays on top, or it would open behind agterm. A canceled
-	// one prints nothing
+	// the dialog of Windows Forms over a shown, see-through form of its own that stays on top: a background process may
+	// not take the front, and over a form that was never shown the dialog stays out of sight. A canceled one prints
+	// nothing
 	choose = `[Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms
 $d = New-Object System.Windows.Forms.FolderBrowserDialog
 $d.Description = 'Pick a git project, or a folder that has some in it.'
-$top = New-Object System.Windows.Forms.Form -Property @{TopMost = $true}
-if ($d.ShowDialog($top) -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }`
+$top = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false; Opacity = 0; StartPosition = 'CenterScreen'; Width = 1; Height = 1}
+$top.Show(); $top.Activate()
+if ($d.ShowDialog($top) -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }
+$top.Close()`
 	// closed is never printed: picked takes no output as a canceled dialog
 	closed = "\x00"
 )
