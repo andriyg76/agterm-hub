@@ -30,7 +30,7 @@ func shortName(path string) (string, error) {
 		return "", err //nolint:wrapcheck // the caller keeps the long name
 	}
 	buf := make([]uint16, windows.MAX_LONG_PATH)
-	n, err := windows.GetShortPathName(long, &buf[0], uint32(len(buf)))
+	n, err := windows.GetShortPathName(long, &buf[0], windows.MAX_LONG_PATH)
 	if err != nil {
 		return "", err //nolint:wrapcheck // the caller keeps the long name
 	}

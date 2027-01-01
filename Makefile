@@ -17,6 +17,11 @@ build:
 	go build -ldflags "-X main.revision=$(REV) -s -w" -o .bin/agterm-hub.tmp ./app/agterm-hub
 	mv -f .bin/agterm-hub.tmp .bin/agterm-hub
 
+# forceposix keeps the options --long on Windows, where go-flags would read /long
+build-windows:
+	GOOS=windows GOARCH=amd64 go build -tags forceposix -ldflags "-X main.revision=$(REV) -s -w" -o .bin/agterm-hub-x64.exe ./app/agterm-hub
+	GOOS=windows GOARCH=arm64 go build -tags forceposix -ldflags "-X main.revision=$(REV) -s -w" -o .bin/agterm-hub-arm64.exe ./app/agterm-hub
+
 # four cores at most, one for each package, so that other work goes on beside it: more of them make it dearer and no faster
 test:
 	mkdir -p .bin
@@ -34,4 +39,4 @@ e2e-install:
 lint:
 	golangci-lint run --max-issues-per-linter=0 --max-same-issues=0
 
-.PHONY: all build test e2e e2e-install lint
+.PHONY: all build build-windows test e2e e2e-install lint

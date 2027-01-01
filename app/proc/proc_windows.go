@@ -23,7 +23,7 @@ func Shell(ctx context.Context, line string) *exec.Cmd {
 	if shell == "" {
 		shell = filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
 	}
-	run := exec.CommandContext(ctx, shell)
+	run := exec.CommandContext(ctx, shell) //nolint:gosec // cmd.exe, the line is the user's own setting
 	run.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + shell + `" /d /s /c "` + line + `"`}
 	return run
 }
