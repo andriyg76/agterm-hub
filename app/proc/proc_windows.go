@@ -46,12 +46,13 @@ func attrs(run *exec.Cmd) *syscall.SysProcAttr {
 // Session is Group without the console of this process.
 func Session(run *exec.Cmd) {
 	Group(run)
-	run.SysProcAttr.CreationFlags |= windows.DETACHED_PROCESS
+	run.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
 }
 
-// Detach starts run without the console of this process, so that it outlives it.
+// Detach starts run without the console of this process, so that it outlives it. It gets a console of its own that is
+// never shown: with none at all, each console program it starts, such as git or PowerShell, would open a window.
 func Detach(run *exec.Cmd) {
-	attrs(run).CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS
+	attrs(run).CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW
 }
 
 // killTree ends run and its descendants, which Windows knows by their parent only. The handle exec holds on run

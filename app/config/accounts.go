@@ -86,8 +86,9 @@ func takeFolder(entry string) (line, folder string) {
 	return entry, usual
 }
 
+// isFolder is whether a text is a full path, or one in the home folder. Windows has C:\ and \\server\ too.
 func isFolder(text string) bool {
-	return text == "~" || strings.HasPrefix(text, "~/") || strings.HasPrefix(text, "/")
+	return text == "~" || strings.HasPrefix(text, "~/") || strings.HasPrefix(text, "/") || filepath.IsAbs(text)
 }
 
 // shellWord is one word of a line as a shell reads it.

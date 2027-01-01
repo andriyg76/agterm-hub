@@ -159,7 +159,7 @@ func (o Option) takes(entry string) error {
 		}
 	case "project-folders", "checkout-folders", "jev-key-file", "hidden-folder":
 		if !isFolder(entry) {
-			return fmt.Errorf("“%s”: %q does not begin with / or ~/", o.Title, entry)
+			return fmt.Errorf("“%s”: %q is no full path and does not begin with ~/", o.Title, entry)
 		}
 	case "github-repos":
 		if !repoEntry.MatchString(entry) {
